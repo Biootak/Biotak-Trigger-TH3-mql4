@@ -223,13 +223,18 @@ void GetAllBlocksForCurrentSession(datetime &blocks[], datetime currentTime)
     datetime blockTime = StructToTime(dt);
     
     // Generate blocks up to current time
+    // P-HANG-03: a session is ONE trading day, so 48 half-hour blocks is the
+    // whole list. An invalid start (0 / ahead of now) used to walk from 1970 at
+    // one ArrayResize per step; the cap makes that a short list, never a hang.
     ArrayResize(blocks, 0);
-    while(blockTime <= currentTime)
+    int guard = 0;
+    while(blockTime <= currentTime && guard < 48)
     {
         int size = ArraySize(blocks);
         ArrayResize(blocks, size + 1);
         blocks[size] = blockTime;
         blockTime += 30 * 60;
+        guard++;
     }
 }
 

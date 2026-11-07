@@ -209,13 +209,15 @@ bool DrawStripMoreIsCur(const int r)
 //--- has exactly one owner, the same way the tab list did.
 int DrawStripGearGroups()
 {
+   //--- the array holds DSTRIP_GEAR_GRP_MAX seats; the sixth group must never
+   //--- write [6] of a [6] array (P-LOG-03: a fixed array is a crash, not a row).
    int n = 0;
-   s_dsGearGrp[n + 1] = DSTRIP_GEAR_PAINT; n++;
-   s_dsGearGrp[n + 1] = DSTRIP_GEAR_STYLE; n++;
-   if(DrawKindHasLevels(s_dsKind)) { s_dsGearGrp[n + 1] = DSTRIP_GEAR_LEVELS; n++; }
-   else if(s_dsKind == DK_TEXT || s_dsKind == DK_ARROW) { s_dsGearGrp[n + 1] = DSTRIP_GEAR_MARK; n++; }
-   s_dsGearGrp[n + 1] = DSTRIP_GEAR_TPL; n++;
-   s_dsGearGrp[n + 1] = DSTRIP_GEAR_STRIP; n++;
+   if(n < DSTRIP_GEAR_GRP_MAX) { s_dsGearGrp[n + 1] = DSTRIP_GEAR_PAINT; n++; }
+   if(n < DSTRIP_GEAR_GRP_MAX) { s_dsGearGrp[n + 1] = DSTRIP_GEAR_STYLE; n++; }
+   if(DrawKindHasLevels(s_dsKind)) { if(n < DSTRIP_GEAR_GRP_MAX) { s_dsGearGrp[n + 1] = DSTRIP_GEAR_LEVELS; n++; } }
+   else if(s_dsKind == DK_TEXT || s_dsKind == DK_ARROW) { if(n < DSTRIP_GEAR_GRP_MAX) { s_dsGearGrp[n + 1] = DSTRIP_GEAR_MARK; n++; } }
+   if(n < DSTRIP_GEAR_GRP_MAX) { s_dsGearGrp[n + 1] = DSTRIP_GEAR_TPL; n++; }
+   if(n < DSTRIP_GEAR_GRP_MAX) { s_dsGearGrp[n + 1] = DSTRIP_GEAR_STRIP; n++; }
    s_dsGearGrp[0] = n;
    if(s_dsGear != 0)
    {

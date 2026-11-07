@@ -345,7 +345,7 @@ void DrawStripPalPreview(const int cell)
 {
    color c = DrawStripColorHoverValue(cell);
    if(c == clrNONE) return;
-   for(int i = 0; i < s_dsPalN; i++)
+   for(int i = 0; i < s_dsPalN && i < DRAW_SEL_MAX; i++)
    {
       if(s_dsPicker == DRAW_SLOT_FILLCLR) DrawSlotPreviewFillColor(s_dsPalName[i], c);
       else DrawSlotPreviewColor(s_dsPalName[i], c);
@@ -367,7 +367,7 @@ void DrawStripPalTo(const int cell)
    if(s_dsPalCell >= 0) DrawStripColorHoverFace(s_dsPalCell, false);
    s_dsPalCell = cell;
    if(cell >= 0) { DrawStripPalPreview(cell); return; }
-   for(int i = 0; i < s_dsPalN; i++) DrawSlotRenderRestore(s_dsPalName[i]);
+   for(int i = 0; i < s_dsPalN && i < DRAW_SEL_MAX; i++) DrawSlotRenderRestore(s_dsPalName[i]);
    ChartRedraw();
 }
 

@@ -228,9 +228,17 @@ void CacheAddObject(const string name, const double price,
         }
     }
     
+    // P-HANG-03: the retry is BOUNDED. A saturated probe window re-entered this
+    // function once per eviction, so a size counter that disagreed with the table
+    // could recurse without a floor. Past four tries the name is simply not cached —
+    // a cache miss re-reads the chart, it never draws a wrong pixel.
+    static int s_cacheAddRetry = 0;
+    if(s_cacheAddRetry >= 4) return;
     _LOG_GATE_W Print("[W][SYNC] Object cache collision - forcing LRU eviction");
     EvictLRUEntry();
+    s_cacheAddRetry++;
     CacheAddObject(name, price, clr, style, width);
+    s_cacheAddRetry--;
 }
 
 void CacheRemoveObject(const string name) {

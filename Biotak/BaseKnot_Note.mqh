@@ -210,6 +210,7 @@ string BaseKnotOwnerTag(BaseKnotNode &nd, const double boxPips)
 {
    if(nd.nodeTF <= 0 || boxPips <= 0.0 || nd.abTrig <= 0.0) return "";
    int tfs[6]; double atrs[6]; int n = 0;
+   int tfsCap = ArraySize(tfs);   // one ladder rung can never index past the array
    int d1 = BaseKnotPrevTFMin(nd.nodeTF);
    int d2 = (d1 > 0 ? BaseKnotPrevTFMin(d1) : 0);
    int d3 = (d2 > 0 ? BaseKnotPrevTFMin(d2) : 0);
@@ -217,19 +218,20 @@ string BaseKnotOwnerTag(BaseKnotNode &nd, const double boxPips)
    for(int i = 0; i < 3; i++)
    {
       double a = 0.0;
-      if(down[i] > 0 && BaseKnotOwnerATRGet(down[i], nd.anchor, a) && a > 0.0)
+      if(down[i] > 0 && BaseKnotOwnerATRGet(down[i], nd.anchor, a) && a > 0.0 && n < tfsCap)
       {
          tfs[n] = down[i]; atrs[n] = a; n++;
       }
    }
+   if(n >= tfsCap) return "";
    tfs[n] = nd.nodeTF; atrs[n] = nd.abTrig; n++;
    int up1 = BaseKnotNextTFMin(nd.nodeTF);
    int up2 = (up1 > 0 ? BaseKnotNextTFMin(up1) : 0);
-   if(up1 > 0 && nd.abPatRead && nd.abPat > 0.0)
+   if(up1 > 0 && nd.abPatRead && nd.abPat > 0.0 && n < tfsCap)
    {
       tfs[n] = up1; atrs[n] = nd.abPat; n++;
    }
-   if(up2 > 0 && nd.abStrRead && nd.abStr > 0.0)
+   if(up2 > 0 && nd.abStrRead && nd.abStr > 0.0 && n < tfsCap)
    {
       tfs[n] = up2; atrs[n] = nd.abStr; n++;
    }
@@ -707,13 +709,13 @@ void BaseKnotPipInk(const string id, const double entry, const double sl, const 
    //--- is dropped, never nudged: the tooltip still carries that number, and a tight knot then
    //--- reads three clean rows instead of five smudged ones.
    int yy = 0;
-   if(hPips > 0.0 && ChartTimePriceToXY(0, 0, edge, sl, ax, yy))
+   if(hPips > 0.0 && nu < ArraySize(used) && ChartTimePriceToXY(0, 0, edge, sl, ax, yy))
    {
       BaseKnotPipInkRow(BaseKnotPipInkName(pfx, 1), x, yy, "-" + DoubleToString(hPips, 1) + "p " + BaseKnotMoneyText(hPips * per * lot), g_bkStopColor);
       used[nu] = yy; nu++;
    }
    else ObjectDelete(0, BaseKnotPipInkName(pfx, 1));
-   if(offPips > 0.0 && ChartTimePriceToXY(0, 0, edge, entry, ax, yy) && !BaseKnotPipClash(yy, used, nu, lineH))
+   if(offPips > 0.0 && nu < ArraySize(used) && ChartTimePriceToXY(0, 0, edge, entry, ax, yy) && !BaseKnotPipClash(yy, used, nu, lineH))
    {
       BaseKnotPipInkRow(BaseKnotPipInkName(pfx, 0), x, yy, DoubleToString(offPips, 1) + "p " + BaseKnotMoneyText(offPips * per * lot), g_bkEntryColor);
       used[nu] = yy; nu++;
@@ -723,7 +725,7 @@ void BaseKnotPipInk(const string id, const double entry, const double sl, const 
    {
       string nm = BaseKnotPipInkName(pfx, 2, tk);
       double lv = (tk <= BaseKnotTPCount() ? BaseKnotTPLevel(entry, dir, tpTF, tk, anchor, hPips) : 0.0);   // P-BK-132: the ink rides the graded stop, so its pips match the tick
-      if(lv > 0.0 && ChartTimePriceToXY(0, 0, edge, lv, ax, yy) && !BaseKnotPipClash(yy, used, nu, lineH))
+      if(lv > 0.0 && nu < ArraySize(used) && ChartTimePriceToXY(0, 0, edge, lv, ax, yy) && !BaseKnotPipClash(yy, used, nu, lineH))
       {
          double pp = BaseKnotToPips(MathAbs(lv - entry));
          BaseKnotPipInkRow(nm, x, yy, "+" + DoubleToString(pp, 1) + "p " + BaseKnotMoneyText(pp * per * lot), g_bkTargetColor);

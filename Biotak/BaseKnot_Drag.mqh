@@ -741,7 +741,7 @@ void BaseKnotCommit(const datetime t2, const double p2raw)
    }
    int tfMin = Period();
    string id = IntegerToString((long)tfMin) + "_" + IntegerToString((long)GetTickCount());
-   while(BaseKnotFind(id) >= 0) id += "r" + IntegerToString(MathRand() % 1000);
+   for(int idTry = 1; BaseKnotFind(id) >= 0; idTry++) id += "r" + IntegerToString(idTry);   // P-HANG-03: the id only grows, so the loop is finite
    string pfx = BaseKnotPrefix(id);
    if(pfx == "") return;
    string box = BaseKnotBoxName(pfx);
@@ -764,7 +764,7 @@ void BaseKnotCommit(const datetime t2, const double p2raw)
    g_bkState = BK_IDLE;   // single-shot: tool OFF after one box — stray clicks draw nothing
    g_bkHeld = false;
    BaseKnotUnlockChart();
-   g_bkRestoreReq = true;   // UI side re-shows the hidden ring menu
+   DrawStripDiagEmit("[P-BK-160] commit box=" + id + " restore=0 ring stays hidden");   // P-BK-160 (2026-11-04, user: «نباید باز بکنه دیگه»): the commit no longer stores g_bkRestoreReq — the ring it hid at arm STAYS hidden (doors back: the ORB, or the base knot's key), which is what the old store spent; MEASURED before it, `[BK-KNOT] box=…` was followed in the SAME frame by `[P-UI-168] placed=15 built=16` and `[P-UI-195] seats=15` on every box. CANCEL is not this path: BaseKnotCancel (ESC, the key's second press, the orb) still restores. To undo: put the store back.
    // No bottom hint: the info lives ON the box (INFO badge + hover tooltips).
    // To look again: tap the box (re-opens the badge grace) or hover it.
    // P-BK-73: and the box is handed ITS OWN selection, exactly as MT4's own
