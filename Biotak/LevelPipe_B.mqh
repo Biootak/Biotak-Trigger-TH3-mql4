@@ -893,6 +893,10 @@ SPipelineResult ExecutePipeline(
     //                 writer owns it (F / L / a per-TF rule).
     // A still picture prints nothing: the guard is the shape itself, so this costs
     // one string compare per rebuild and one line of log per SHAPE change.
+#ifdef DEBUG_BUILD
+    // P-PERF-179's law, the FIFTH walk: a witness-only census is compiled out of a
+    // shipped build. It costs one ObjectFind (plus one ObjectGetInteger) PER LINE on
+    // every render whose shape moved — 288 lines measured at a 281 ms frame.
     {
         static string s_lastViewCensus = "";
         string shape = IntegerToString(result.lineCount) + ":" + IntegerToString(result.zoneCount) + ":" +
@@ -946,6 +950,7 @@ SPipelineResult ExecutePipeline(
                   " stage=", buildStage);
         }
     }
+#endif
 
     result.success = true;
     return result;

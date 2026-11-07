@@ -288,8 +288,11 @@ bool CreateOrUpdateZoneBoundary(const string name, const double price,
         objectExists = (ObjectFind(0, name) >= 0);
     }
     
-    // Migrate old full-width HLINE leftovers to bounded segments
-    if(objectExists) {
+    // Migrate old full-width HLINE leftovers to bounded segments. Only a name the
+    // cache does NOT vouch for can be one: every boundary this function created is
+    // OBJ_TREND (line 304), so the probe is for the first touch of an older build's
+    // chart — 2 probes per zone per render were spent re-asking a fact we own.
+    if(objectExists && !hasCached) {
         int objType = (int)ObjectGetInteger(0, name, OBJPROP_TYPE);
         if(objType != OBJ_TREND) {
             ObjectDelete(0, name);
