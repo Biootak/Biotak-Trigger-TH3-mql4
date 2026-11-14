@@ -835,7 +835,10 @@ void PalDrawHexRow(const int px,const int hy)
    PnlSetLabel(p+"hl", px+PAL_PAD, hy+6, "HEX", PNL_CLR_LABEL, 7);
    ObjectSetInteger(0,p+"hl",OBJPROP_ZORDER,Z_PANEL_POP_BG);
    string en=p+"hex";
-   ObjectCreate(0,en,OBJ_EDIT,0,0,0);
+   if(ObjectFind(0,en)<0)
+   {
+      if(!ObjectCreate(0,en,OBJ_EDIT,0,0,0)) return;   // name taken by an incompatible type — the HEX field is skipped, not hijacked
+   }
    ObjectSetInteger(0,en,OBJPROP_CORNER,CORNER_LEFT_UPPER);
    ObjectSetInteger(0,en,OBJPROP_XDISTANCE,fx);
    ObjectSetInteger(0,en,OBJPROP_YDISTANCE,hy+3);

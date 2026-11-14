@@ -68,6 +68,12 @@
     #define BUILD_MODE_EMOJI "[P]"
 #endif
 
+//--- P-PERF-178: this is the FIRST include of both entries, so arming the
+//--- diagnostic gate HERE reaches every DrawStripDiagEmit call site, including
+//--- the ones in BaseKnotTool / PathTool / FibPen that come before DrawStrip.
+//--- Shipped builds are silent; DEBUG_BUILD re-enables the flushed channel.
+#include "DiagGate.mqh"
+
 //+------------------------------------------------------------------+
 //| Debug Macros - Zero overhead in Production                       |
 //+------------------------------------------------------------------+

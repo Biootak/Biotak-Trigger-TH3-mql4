@@ -177,8 +177,11 @@ void OnChartEvent(const int id,
   g_inChartEvent = true;
   // P-PERF-04: interaction budget (Lite has no menu/panel half to time).
   uint p4t = GetTickCount();
-  uint p4a = GetTickCount() - p4t;
   OnChartEventHandler(id,lparam,dparam,sparam);
+  // P-PERF-04 parity with the Full entry: the handler's own cost is timed AFTER it
+  // runs. Reading the clock before measured p4a=0 on every event forever, which
+  // emptied the ledger's settle half while the pump half carried everything.
+  uint p4a = GetTickCount() - p4t;
   g_inChartEvent = false;
   // P-PERF-40: a user action settles the frame it owes, in the SAME event — see
   // the full note in "Biotak Trigger TH3.mq4". An event that only SCHEDULED its
@@ -217,6 +220,11 @@ void OnTimer()
     CoopOwe(COOP_JOB_LABEL_EXPIRY);
     CoopOwe(COOP_JOB_STATUS_TEXT);
     CoopPump();
+
+    // P-PERF-174: a repaint that a heavy chart deferred (Util_A's pace) is OWED to
+    // this beat. One compare when nothing is owed; the paint lands here, never in the
+    // event handler that asked for it, so the pointer queue can drain.
+    RepaintOwedSpend();
 
     // P-UI-100 (2026-09-22): the selection net of the two hand-set lines — the
     // custom price line and the step-1 pair exist in this entry too, so the law

@@ -329,6 +329,15 @@ int LoadBasePriceHistory(int year, int dayOfYear, string &history[])
         // Read all lines from file
         int count = 0;
         ArrayResize(history, 0);
+        // Chunked growth: one ArrayResize(count+1) per line turned every load O(n^2)
+        // and a resize failure mid-file would leave `history` SHORTER than `count`,
+        // i.e. the next line's `history[count] =` would be out of bounds.
+        int histCap = 512;
+        if(ArrayResize(history, histCap) != histCap)
+        {
+            // No memory at all: report nothing and grow by one per line instead — slower, never wrong.
+            histCap = 0;
+        }
         int emptyLines = 0;
         int invalidLines = 0;
         
@@ -369,10 +378,23 @@ int LoadBasePriceHistory(int year, int dayOfYear, string &history[])
                 continue;
             }
             
-            ArrayResize(history, count + 1);
+            if(count >= histCap)
+            {
+                // Cap grows geometrically; on refusal we stop accepting entries
+                // rather than corrupt past the buffer (histCap halves back).
+                histCap = (histCap <= 0) ? 1 : histCap * 2;
+                if(ArrayResize(history, histCap) != histCap)
+                {
+                    histCap = (histCap > 0) ? histCap / 2 : 0;
+                    break;
+                }
+            }
             history[count] = line;
             count++;
         }
+
+        // Shrink the tail back to what was actually read.
+        if(count > 0) ArrayResize(history, count);
         
         // CRITICAL: Guaranteed file handle cleanup
         if(fileHandle != INVALID_HANDLE) {
@@ -687,20 +709,32 @@ int RepairHistoryFile(int year, int dayOfYear)
         return -1;
     }
     
-    // Read and validate each line
+    // Read and validate each line (histories restored here can be big — chunk,
+    // never one ArrayResize(count+1) per line, and never past the allocated cap).
+    int histCap = 512;
+    if(ArrayResize(history, histCap) != histCap) histCap = 0;
     while(!FileIsEnding(fileHandle))
     {
         string line = FileReadString(fileHandle);
         line = StringTrimLeft(line);
         line = StringTrimRight(line);
-        
+
         if(StringLen(line) > 0 && StringFind(line, "|") > 0)
         {
-            ArrayResize(history, count + 1);
+            if(count >= histCap)
+            {
+                histCap = (histCap <= 0) ? 1 : histCap * 2;
+                if(ArrayResize(history, histCap) != histCap)
+                {
+                    histCap = (histCap > 0) ? histCap / 2 : 0;
+                    break;
+                }
+            }
             history[count] = line;
             count++;
         }
     }
+    if(count > 0) ArrayResize(history, count);
     
     FileClose(fileHandle);
     

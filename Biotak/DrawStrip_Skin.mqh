@@ -584,7 +584,12 @@ bool DrawStripDrawingBox(const string name, int &x1, int &y1, int &x2, int &y2)
    for(int i = 0; i < 3; i++)
    {
       int ax = 0, ay = 0;
-      if(!DrawAnchorXY(name, i, ax, ay)) break;   // anchors are contiguous 0..n-1
+      //--- P-DRAW-150: ONE ANCHOR OFF THE WINDOW IS NOT THE WHOLE DRAWING OFF IT.
+      //--- `break` let the first unprojectable anchor (a fibo drawn from an old
+      //--- swing, scrolled off the left edge) discard the anchors that DID project,
+      //--- so the box read as unmeasurable and the plate fell back to a corner for
+      //--- a drawing it could see perfectly well. Each anchor answers for itself.
+      if(!DrawAnchorXY(name, i, ax, ay)) continue;
       if(!have) { x1 = ax; x2 = ax; y1 = ay; y2 = ay; have = true; continue; }
       if(ax < x1) x1 = ax;
       if(ax > x2) x2 = ax;

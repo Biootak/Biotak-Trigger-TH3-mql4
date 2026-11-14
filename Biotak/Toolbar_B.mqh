@@ -222,9 +222,11 @@ bool DrawSlotWrite(const string name, const int slot, const double v, const bool
          // path's OWN opacity (P-UI-137: the pick and the TR step share one writer, so
          // choosing a colour can never drop the fade the user just set).
          if(DrawIsPathSeg(name)) { string pid = ""; PathIdOfName(name, pid); PathInkApply(pid, c, PathInkOpacityGet(pid)); break; }
+         DrawColorTraceAt("tag-store", name, slot);
          color rc = DrawSlotColorStore(name, c);   // P-DRAW-48: pure on the desc, blend on the chart
          //--- P-DRAW-BODY: for a LEVEL kind this cell is the LEVELS' — the body has its own
          //--- seat (`DRAW_SLOT_BODYCOLOR`) and the two may never write each other's half.
+         DrawColorTraceAt("color-write", name, slot);
          if(!DrawKindHasLevels(k)) ObjectSetInteger(0, name, OBJPROP_COLOR, rc);
          //--- P-DRAW-128: the writer that owns the value owns its witness — the blend
          //--- it just put on the chart is noted, so the OBJECT_CHANGE our own write
@@ -234,10 +236,13 @@ bool DrawSlotWrite(const string name, const int slot, const double v, const bool
          //--- P-DRAW-64: an interior the user has NOT coloured follows the border,
          //--- so a border write re-inks it too — the child, or the levels.
          color ip;
+         DrawColorTraceAt("levels", name, slot);
          if(DrawKindHasLevels(k))
             DrawLevelsSetColor(name, DrawSlotFillPure(name, ip) ? DrawSlotRenderFillColor(name, ip) : rc);
+         DrawColorTraceAt("fill", name, slot);
          if(DrawKindHasFillBody(k)) FillChildSync(name);
          //--- P-DRAW-74c: and a line's rows wear the same ink - one write reaches the stack.
+         DrawColorTraceAt("pen", name, slot);
          PenStackSync(name, false);
          //--- P-DRAW-130: a preview writes the drawing and learns nothing; only the
          //--- hand's own pick teaches the kind what it last wore.
@@ -354,6 +359,7 @@ bool DrawSlotWrite(const string name, const int slot, const double v, const bool
       {
          color bc = (color)(int)MathRound(v);
          if((int)bc < 0) return false;              // no colour, no write (P-DRAW-48)
+         DrawColorTraceAt("body-color", name, slot);
          ObjectSetInteger(0, name, OBJPROP_COLOR, bc);
          break;
       }
@@ -422,13 +428,17 @@ bool DrawSlotWrite(const string name, const int slot, const double v, const bool
          if((int)ic < 0) return false;   // no colour, no write (P-DRAW-48's lesson)
          //--- P-DRAW-136: same carrier as the border's `[CL…]` — a painted description
          //--- never carries a tag, so this write lands in the store on the fibo family.
+         DrawColorTraceAt("fill-tag", name, slot);
          DrawTagPut(name, DrawDescTag(DrawTagBlob(name), "[FL", DrawDescColorHex(ic)));
          if(remember) s_dkFillClr[k] = ic;   // P-DRAW-130: a preview's fill is not a remembered fill
+         DrawColorTraceAt("fill-child", name, slot);
          if(DrawKindHasFillBody(k)) FillChildSync(name);
          //--- P-PEN-ALL: the interior's own colour is a pick like the FILL switch, and
          //--- on a shape it can bring the fill child into being (FillChildSync ensures
          //--- it) — so the pen is re-stated in the same frame, above the new pixel.
+         DrawColorTraceAt("fill-pen", name, slot);
          PenStackSync(name, false);
+         DrawColorTraceAt("fill-levels", name, slot);
          if(DrawKindHasLevels(k)) DrawLevelsSetColor(name, DrawSlotRenderFillColor(name, ic));
          break;
       }
@@ -558,6 +568,7 @@ bool DrawSlotWrite(const string name, const int slot, const double v, const bool
       //--- survives the session. One write per user act; a still frame never reaches here.
       //--- P-DRAW-132: EXCEPT while an apply holds the pen — a template apply writes the
       //--- whole look (5..9 slots) and pays the file write ONCE, after its last slot.
+      DrawColorTraceAt("save", name, slot);
       if(s_dkTplHold <= 0) DrawTplSave();
    }
    return true;
@@ -645,6 +656,32 @@ bool DrawStylePairCoerce(const string name)
 //--- only on a real write, so `w=0` at every stage is the measured "nothing moved" case.
 static bool g_diagCreateTrace = false;
 static int  g_diagCreateWrites = 0;
+
+// P-PERF-184: the last stage survives a killed terminal on the flushed channel.
+static bool g_diagColorTrace = false;
+void DrawColorTrace(const string stage, const string name, const int slot)
+{
+   DrawColorTraceEmit("[P-COLOR] stage=" + stage + " obj=\"" + name + "\" slot=" +
+                      IntegerToString(slot) + " objs=" + IntegerToString(ObjectsTotal(0, -1, -1)));
+}
+void DrawColorTraceAt(const string stage, const string name, const int slot)
+{
+   if(g_diagColorTrace) DrawColorTrace(stage, name, slot);
+}
+bool DrawColorTraceBegin(const string name, const int slot)
+{
+   static int left = 3;
+   g_diagColorTrace = (left > 0);
+   if(!g_diagColorTrace) return false;
+   left--;
+   DrawColorTrace("in", name, slot);
+   return true;
+}
+void DrawColorTraceEnd(const string name, const int slot)
+{
+   if(g_diagColorTrace) DrawColorTrace("done", name, slot);
+   g_diagColorTrace = false;
+}
 
 //--- P-COPY-GUARD (2026-11-01, user: «با دکمه کنترل میخوام کپی بکنم اینطوری میشه»):
 //--- write ONLY on drift. MT4's own copy (Ctrl+C / Ctrl+drag) hands the duplicate the

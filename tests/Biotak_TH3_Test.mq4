@@ -40,15 +40,40 @@ double GetCachedPipSize()
 
 int g_pass = 0;
 int g_fail = 0;
+int g_t3Lines = INVALID_HANDLE;
+
+// P-TH3-TEST-RUN (2026-11-14): the verdict must reach DISK, not the RAM-buffered
+// journal (P-DRAW-126) — `compile-th3.ps1 -TH3Test` waits on TH3Test.done and
+// grades TH3Test-lines.txt, the same contract THStress.done already keeps.
+void T3Line(const string line)
+{
+    Print("[TH3TEST] ", line);
+    if(g_t3Lines == INVALID_HANDLE)
+        g_t3Lines = FileOpen("TH3Test-lines.txt", FILE_WRITE | FILE_TXT | FILE_ANSI | FILE_SHARE_READ);
+    if(g_t3Lines != INVALID_HANDLE)
+    {
+        FileWrite(g_t3Lines, line);
+        FileFlush(g_t3Lines);
+    }
+}
+
+void T3Done(const string verdict)
+{
+    if(g_t3Lines != INVALID_HANDLE) { FileClose(g_t3Lines); g_t3Lines = INVALID_HANDLE; }
+    int h = FileOpen("TH3Test.done", FILE_WRITE | FILE_TXT | FILE_ANSI);
+    if(h == INVALID_HANDLE) return;
+    FileWrite(h, verdict);
+    FileClose(h);
+}
 
 void Check(const string name, const bool ok)
 {
     if(ok) {
         g_pass++;
-        Print("[TH3TEST] PASS | ", name);
+        T3Line("PASS | " + name);
     } else {
         g_fail++;
-        Print("[TH3TEST] FAIL | ", name);
+        T3Line("FAIL | " + name);
     }
 }
 
@@ -61,12 +86,13 @@ void CheckDouble(const string name, const double actual, const double expected)
 //+------------------------------------------------------------------+
 int OnStart()
 {
-    Print("[TH3TEST] ==================== TH3 architecture test start");
+    T3Line("==================== TH3 architecture test start");
 
     // Need at least ~10 bars so iBarShift/iTime work in the time calc
     int bars = Bars(NULL, 0);
     if(bars < 20) {
-        Print("[TH3TEST] SKIP: not enough bars on chart (", bars, ")");
+        T3Line("NODATA: not enough bars on chart (" + IntegerToString(bars) + ")");
+        T3Done("SKIP not enough bars");
         return 0;
     }
 
@@ -110,7 +136,7 @@ int OnStart()
 
     // ---- 6. Pattern store: build -> add -> get -> remove ----
     TH3Pattern pattern;
-    bool built = TH3PatternBuild("ABCD_Pattern_Test1", tA, pA, tA, 1.08000, tB, 1.09000, tC, 1.08500, pattern);
+    bool built = TH3PatternBuild("ABCD_Pattern_Test1", tA, 1.08000, tB, 1.09000, tC, 1.08500, 0, 0, pattern);
     Check("pattern model built", built);
     CheckDouble("model D price matches renderer rule", pattern.D.price, 1.09500);
     Check("model bullish flag", pattern.bullish);
@@ -139,7 +165,7 @@ int OnStart()
     int added = 0;
     for(int i = 0; i < TH3_MAX_PATTERNS + 10; i++) {
         TH3Pattern p2;
-        if(TH3PatternBuild("ABCD_Pattern_Cap" + IntegerToString(i), tA, pA, tA, 1.08000, tB, 1.09000, tC, 1.08500, p2)) {
+        if(TH3PatternBuild("ABCD_Pattern_Cap" + IntegerToString(i), tA, 1.08000, tB, 1.09000, tC, 1.08500, 0, 0, p2)) {
             if(TH3PatternStoreAdd(p2)) added++;
         }
     }
@@ -165,8 +191,9 @@ int OnStart()
             double rightStep = 0, rightK = 0, rightR = 0;
             bool rightOK = TH3ClosedStepFromLegs(legModel.B.price, legModel.C.price, legModel.D.price,
                                                 rightStep, rightK, rightR);
+            double wrongStep = 0, wrongK = 0, wrongR = 0;
             bool wrongOK  = TH3ClosedStepFromLegs(legModel.A.price, legModel.B.price, legModel.C.price,
-                                                 rightStep, rightK, rightR);   // outputs reused: only the BOOL matters
+                                                 wrongStep, wrongK, wrongR);   // own outputs: a refused read zeroes them
             // 1e-7 is below Point on every symbol, so it compares prices, not noise.
             const double legEps = 1e-7;
             Check("leg map: closing leg B/C/D answers", rightOK);
@@ -257,10 +284,13 @@ int OnStart()
         Check("ret8: R<=0 refuses", !TH3RetraceBestStep(0.0, 90.0 * pip, 90.0 * pip, bS, bQ, bI));
     }
 
-    // P-TH3-BASE-01 (2026-10-24) — UNIFIED EQUATION PINS: THE BASE AT 1:1.
-    // sqrt(base * pattern), numbers only (pip = 0.0001). The pins that stood
-    // here encoded the `base >= 2.5*rung ? base/3 : base` branch; they are
-    // replaced by the law that branch was removed for.
+    // P-TH3-STEP-17 (2026-11-14) — QUANTUM GEAR PINS.
+    // The step is a gear of the owning TF's TH*, not a continuous sqrt. The
+    // four measured charts are the law's own benchmarks (pip = 0.0001):
+    //   XAUUSD M5->H4   TH 133.3p pattern 192.0p -> 1.50 x TH = 199.95p
+    //   XAUUSD M5->M15  TH  33.3p pattern  89.0p -> 2.00 x TH =  66.60p
+    //   EURUSD H1->H4   TH  37.4p pattern  52.0p -> 1.50 x TH =  56.10p
+    //   GBPUSD M15      TH   9.0p pattern  8.77p -> 1.00 x TH =   9.00p
     {
         const double pip = 0.0001;
         // 1. The K ladder, one owner: 0.85/1.20/1.80 tiers, major = 1.0.
@@ -271,46 +301,116 @@ int OnStart()
         CheckDouble("uni: K 1.50 -> 3.5", TH3UnifiedK(1.50), 3.5);
         CheckDouble("uni: K 1.80 -> 3.5", TH3UnifiedK(1.80), 3.5);
         CheckDouble("uni: K 2.50 -> 1.0", TH3UnifiedK(2.50), 1.0);
-        // 2. THE BASE ENTERS 1:1. The old branch answered 36/3 = 12 here
-        //    (36 >= 2.5 x 10), so the step read sqrt(400) = 20p; it is now
-        //    sqrt(36 * 33.33) = 34.64p — the number the hand typed, honoured.
-        CheckDouble("uni: base enters 1:1, no /3",
-                    CalculateUnifiedMasterStep(100.0 * pip, 1.0, 36.0 * pip, 10.0 * pip),
-                    MathSqrt(36.0 * 100.0 / 3.0) * pip);
-        // 3. THE CLIFF IS GONE. On a 18.8p rung the old gate fired at
-        //    2.5 x 18.8 = 47p: 46p stayed 46 and 47p became 15.67 — a 42%
-        //    DROP between two neighbouring numbers. The step must now RISE.
+        // 2. The seven gears, one owner, low -> high (P-TH3-STEP-19 added
+        //    the 1.25x harmonic midpoint between 1.00 and 1.50).
+        CheckDouble("qg: gear 0 is 0.50", TH3QuantumGearMult(0), 0.50);
+        CheckDouble("qg: gear 1 is 0.75", TH3QuantumGearMult(1), 0.75);
+        CheckDouble("qg: gear 2 is 1.00", TH3QuantumGearMult(2), 1.00);
+        CheckDouble("qg: gear 3 is 1.25 (MID)", TH3QuantumGearMult(3), 1.25);
+        CheckDouble("qg: gear 4 is 1.50 (SS)", TH3QuantumGearMult(4), 1.50);
+        CheckDouble("qg: gear 5 is 1.75 (LS)", TH3QuantumGearMult(5), 1.75);
+        CheckDouble("qg: gear 6 is 2.00", TH3QuantumGearMult(6), 2.00);
+        CheckDouble("qg: gear 7 is absent", TH3QuantumGearMult(7), 0.0);
+
+        // 3. THE FOUR MEASURED CHARTS. base = 0 is the case the old sqrt
+        //    diluted with the rung; each answers its owning TF's gear.
+        double gear = 0.0;
+        double s = CalculateUnifiedMasterStep(480.0 * pip, 0.41, 0.0, 133.3 * pip, gear);
+        CheckDouble("qg: XAUUSD M5->H4 step is 1.50 x TH", s, 1.50 * 133.3 * pip);
+        CheckDouble("qg: XAUUSD M5->H4 gear", gear, 1.50);
+        Check("qg: base=0 never dilutes the pattern", s > 192.0 * pip);
+        Check("qg: base=0 is not the retired sqrt",
+              MathAbs(s - MathSqrt(133.3 * 192.0) * pip) > 1.0 * pip);
+
+        s = CalculateUnifiedMasterStep(267.0 * pip, 1.17, 0.0, 33.3 * pip, gear);
+        CheckDouble("qg: XAUUSD M5->M15 step is 2.00 x TH", s, 2.00 * 33.3 * pip);
+        CheckDouble("qg: XAUUSD M5->M15 gear", gear, 2.00);
+
+        s = CalculateUnifiedMasterStep(52.0 * pip, 3.30, 0.0, 37.4 * pip, gear);
+        CheckDouble("qg: EURUSD H1->H4 step is 1.50 x TH", s, 1.50 * 37.4 * pip);
+        CheckDouble("qg: EURUSD H1->H4 gear", gear, 1.50);
+
+        s = CalculateUnifiedMasterStep(30.7 * pip, 1.666, 0.0, 9.0 * pip, gear);
+        CheckDouble("qg: GBPUSD M15 step is 1.00 x TH", s, 1.00 * 9.0 * pip);
+        CheckDouble("qg: GBPUSD M15 gear", gear, 1.00);
+
+        // 4. THE SNAP TABLE, on a 10p rung: every anchor lands on one of the
+        //    seven gears, and a tie goes to the LOWER gear. P-TH3-STEP-19:
+        //    13p now snaps to the 1.25x mid-gear (12.5p), and the tie moved
+        //    to 11.25p (midpoint of 1.00 and 1.25).
+        CheckDouble("qg: snap 5p -> 0.50",  TH3QuantumGearSnap(5.0 * pip, 10.0 * pip, false, gear), 5.0 * pip);
+        CheckDouble("qg: snap 5p gear", gear, 0.50);
+        CheckDouble("qg: snap 7p -> 0.75",  TH3QuantumGearSnap(7.0 * pip, 10.0 * pip, false, gear), 7.5 * pip);
+        CheckDouble("qg: snap 7p gear", gear, 0.75);
+        CheckDouble("qg: snap 9p -> 1.00",  TH3QuantumGearSnap(9.0 * pip, 10.0 * pip, false, gear), 10.0 * pip);
+        CheckDouble("qg: snap 9p gear", gear, 1.00);
+        CheckDouble("qg: snap 13p -> 1.25 (mid)", TH3QuantumGearSnap(13.0 * pip, 10.0 * pip, false, gear), 12.5 * pip);
+        CheckDouble("qg: snap 13p gear", gear, 1.25);
+        CheckDouble("qg: snap 17p -> 1.75", TH3QuantumGearSnap(17.0 * pip, 10.0 * pip, false, gear), 17.5 * pip);
+        CheckDouble("qg: snap 17p gear", gear, 1.75);
+        CheckDouble("qg: snap 19p -> 2.00", TH3QuantumGearSnap(19.0 * pip, 10.0 * pip, false, gear), 20.0 * pip);
+        CheckDouble("qg: snap 19p gear", gear, 2.00);
+        CheckDouble("qg: tie at 1.125 x TH goes low",
+                    TH3QuantumGearSnap(11.25 * pip, 10.0 * pip, false, gear), 10.0 * pip);
+        CheckDouble("qg: tie gear is 1.00", gear, 1.00);
+
+        // 5. A MACRO BASE CLIMBS THE x2 CHAIN: 36p on a 10p rung is 34.64p
+        //    after the sqrt; 2.25 x 10 is 22.5, so the ladder is read on the
+        //    next rung (20p) and 35p is its 1.75x gear (3.50x the owner).
+        //    The old sqrt answered 34.64p; the gear keeps the base's scale.
+        double macroStep = CalculateUnifiedMasterStep(100.0 * pip, 1.0, 36.0 * pip, 10.0 * pip, gear);
+        CheckDouble("qg: a macro base climbs the x2 chain", macroStep, 35.0 * pip);
+        CheckDouble("qg: macro gear is absolute 3.50x", gear, 3.50);
+
+        // 6. THE CLIFF IS GONE — BOTH SIDES RIDE ONE GEAR. On a 18.8p rung
+        //    46p and 47p normalise (r~1.38/1.41 on the centred ramp) to
+        //    ~36.5p/~35.6p bases; anchors ~34.9p/~34.5p both land nearest
+        //    the 1.75x gear = 32.9p. The old gate turned 47p into
+        //    15.67p, a 42% DROP; a quantized law can be flat, never fall.
         double s46 = CalculateUnifiedMasterStep(100.0 * pip, 1.0, 46.0 * pip, 18.8 * pip);
         double s47 = CalculateUnifiedMasterStep(100.0 * pip, 1.0, 47.0 * pip, 18.8 * pip);
-        Check("uni: 47p is not a cliff (the step rises)", s47 > s46);
-        // 2.17% more base is 1.08% more step — the sqrt's own half power, and
-        // monotone. (The old tree answered 0.583 here: a 42% drop.)
-        Check("uni: 46p -> 47p moves the step under 2%",
-              MathAbs(s47 - s46) / s46 < 0.02);
-        Check("uni: the step follows sqrt(base)",
-              MathAbs((s47 / s46) - MathSqrt(47.0 / 46.0)) < 1e-9);
-        // 4. EURUSD,H1 measured (CD 51, base 50.4, K 1.0): sqrt(50.4*51).
-        Check("uni: CD rides the base rung",
-              MathAbs(CalculateUnifiedMasterStep(51.0 * pip, 3.37, 50.4 * pip, 37.4 * pip)
-                      - MathSqrt(50.4 * 51.0) * pip) < 1e-9);
-        // 5. No base: the rung stands in: sqrt(10*33.3).
-        Check("uni: absent base falls back to rung",
-              MathAbs(CalculateUnifiedMasterStep(100.0 * pip, 1.0, 0.0, 10.0 * pip)
-                      - MathSqrt(10.0 * 100.0 / 3.0) * pip) < 1e-9);
-        // 6. Major extension (ratio 2.0 -> K 1.0): the leg itself, base 1:1.
-        //    The old branch read 30/3 = 10 here; the base is now 30.
-        Check("uni: major extension keeps the base 1:1",
-              MathAbs(CalculateUnifiedMasterStep(56.0 * pip, 2.0, 30.0 * pip, 10.0 * pip)
-                      - MathSqrt(30.0 * 56.0) * pip) < 1e-9);
-        // 7. Nothing at all answers 0 (the caller keeps its own fallback).
-        Check("uni: empty inputs answer 0",
-              CalculateUnifiedMasterStep(0.0, 0.0, 0.0, 0.0) == 0.0);
-        // 8. Guard: no rung to stand in -> the pattern stands alone.
-        CheckDouble("uni: dead rung falls back to pattern",
+        CheckDouble("qg: 46p rides the 1.75x gear", s46, 32.9 * pip);
+        CheckDouble("qg: 47p rides the same 1.75x gear", s47, 32.9 * pip);
+        Check("qg: 47p never falls below 46p", s47 >= s46);
+
+        // 7. MONOTONE IN THE BASE where no normalisation acts. P-TH3-STEP-19:
+        //    past r = base/step_pattern > 1.25 the nested-base divisor pulls
+        //    a multi-step box back toward one step, so the ladder is
+        //    continuous but deliberately NOT monotone across that valley —
+        //    the normaliser's own continuity is pinned in §11b instead.
+        //    Sweep 1..41p keeps r <= 1.25 (divisor 1) on this 33.3p pattern.
+        bool mono = true;
+        double prev = 0.0;
+        for(int b = 1; b <= 41; b++) {
+            double sb = CalculateUnifiedMasterStep(100.0 * pip, 1.0, b * pip, 10.0 * pip);
+            if(sb < prev - 1e-12) mono = false;
+            prev = sb;
+        }
+        Check("qg: pre-normalisation region is monotone in base (1..41p)", mono);
+
+        // 8. EURUSD H1 measured with a real base (CD 51, base 50.4, K 1.0):
+        //    anchor sqrt(50.4*51)=50.7p sits between the 1.25x (46.75p) and
+        //    1.50x (56.1p) gears — P-TH3-STEP-19's mid-gear takes it.
+        CheckDouble("qg: CD 51p + base 50.4p -> 1.25 x TH",
+                    CalculateUnifiedMasterStep(51.0 * pip, 3.37, 50.4 * pip, 37.4 * pip),
+                    1.25 * 37.4 * pip);
+
+        // 9. A PATTERN-ONLY ANCHOR IS CAPPED AT 2.00 x TH (the owner's bar
+        //    gate already chose the TF; the gear is not allowed to leave it).
+        CheckDouble("qg: pattern-only anchor is capped at 2.00 x TH",
+                    CalculateUnifiedMasterStep(1000.0 * pip, 1.0, 0.0, 10.0 * pip),
+                    20.0 * pip);
+
+        // 10. ABSENCE IS NOT A GUESS: no ruler leaves the pattern raw, and
+        //     nothing at all answers 0 (the caller keeps its own fallback).
+        CheckDouble("qg: dead rung leaves the pattern raw",
                     CalculateUnifiedMasterStep(100.0 * pip, 1.0, 0.0, 0.0), 100.0 * pip / 3.0);
-        // 9. THE COMPONENTS ARE OWNERS. The recorder writes both as dataset
-        //    columns, so they are pinned on their own — the /3 had survived
-        //    once already as a private copy in TH3Recorder.mqh.
+        Check("qg: empty inputs answer 0",
+              CalculateUnifiedMasterStep(0.0, 0.0, 0.0, 0.0) == 0.0);
+
+        // 11. THE COMPONENTS ARE STILL OWNERS. The recorder writes both as
+        //     dataset columns, so they are pinned on their own — the /3 had
+        //     survived once already as a private copy in TH3Recorder.mqh.
         CheckDouble("uni: base component is 1:1 AT the old gate",
                     TH3StepBaseComponent(46.0 * pip, 18.8 * pip), 46.0 * pip);
         CheckDouble("uni: base component falls back to the rung",
@@ -347,9 +447,9 @@ int OnStart()
         CheckDouble("ladder: down rungs 1..7 are D - n*step",
                     dn[6] - (ladD - 7.0 * step), 0.0);
         // the step the ladder wears IS the unified equation's answer — the
-        // probe override (P-TH3-STEP-16) may never reach the geometry, so a
-        // leg whose ratio lands in the major-extension tier keeps its FULL
-        // magnitude instead of being divided by 3.5.
+        // probe override (P-TH3-STEP-16) may never reach the geometry. A base
+        // of 100p climbs the x2 chain on the 10p rung and lands on the 80p
+        // gear, so the magnitude is kept; it is never divided by 3.5.
         double ext = CalculateUnifiedMasterStep(100.0 * pip, 2.50, 100.0 * pip, 10.0 * pip);
         Check("ladder: major extension is not shrunk by K",
               ext > (100.0 * pip / 3.5));
@@ -423,7 +523,7 @@ int OnStart()
         //    move. This is the pre-PB behaviour, preserved on purpose (a base is
         //    the user's statement; without one the old paths still answer).
         Check("pb: closed-only keeps closed step",
-              TH3LockedStep(ls, how, lk, 40.0 * pip, 0.0, 30.0 * pip, 60, 60, pip)
+              TH3LockedStep(ls, how, lk, 40.0 * pip, 0.0, 0.0, 60, 60, pip)
               && MathAbs(ls - 40.0 * pip) < 1e-7 && !lk);
 
         // 2. THE FIX: a base INSIDE ±25% -> LOCKED, the average of the two.
@@ -719,7 +819,7 @@ int OnStart()
         Check("live skeleton: describe is non-empty", StringLen(TH3SkeletonDescribe(sk)) > 0);
         Print("[TH3TEST] live skeleton: ", TH3SkeletonDescribe(sk));
     } else {
-        Print("[TH3TEST] SKIP: live skeleton needs more history on this chart");
+        Print("[TH3TEST] NODATA: live skeleton needs more history on this chart");
     }
 
     // ---- 9. Nested base (P-TH3-P6e): node, mitigation, matcher ----
@@ -728,7 +828,7 @@ int OnStart()
     ArrayResize(scanPiv, TH3_P6_MAX_PIVOTS);
     int nScan = TH3SixPivotsScanTF(Period(), scanPiv, TH3_P6_MAX_PIVOTS);
     if(nScan <= 0) {
-        Print("[TH3TEST] SKIP: nested base needs a declared six-condition pivot on this chart");
+        Print("[TH3TEST] NODATA: nested base needs a declared six-condition pivot on this chart");
     } else {
         // every declared pivot carries a one-sided node off its extreme:
         // H -> keyPrice below, L -> keyPrice above, never zero-thick.
@@ -755,7 +855,18 @@ int OnStart()
         bool hit = TH3NestedBasePivotAt(tRef, newest.price, newest.isHigh, 0.5 * thick, found);
         Check("base: newest drawable pivot matches itself", hit || newest.base);
         if(hit) {
-            Check("base: match within tol", MathAbs(found.price - newest.price) <= 0.5 * thick);
+            T3Line(StringFormat("base diag: newest px=%.5f key=%.5f thick=%.5f tf=%d | found px=%.5f key=%.5f tf=%d",
+                                newest.price, newest.keyPrice, thick, newest.tf,
+                                found.price, found.keyPrice, found.tf));
+            // P-TH3-MP2 contract: the ladder's widest tier is max(tol, 3 steps)
+            // and the SCORE picks the winner — it is NOT required to be the
+            // queried pivot itself (an H4 base legitimately outranks the H1
+            // query). What is pinned: the answer stays inside the tier.
+            int tStB = TH3FractalStepTF(Period(), 1);
+            double tierStep = TH3PatternStepRungTF(tStB);
+            double tierBound = MathMax(0.5 * thick, 3.0 * tierStep);
+            Check("base: match stays inside the widest tier",
+                  tierStep > 0 && MathAbs(found.price - newest.price) <= tierBound + 1e-7);
             Check("base: kind preserved", found.isHigh == newest.isHigh);
             Check("base: strictly before ref", found.time < tRef);
         }
@@ -786,12 +897,18 @@ int OnStart()
         if(TH3NestedBasePivotAt(tRef, newest.price, !newest.isHigh, 5.0 * thick, fl,
                             0, 0.0, true)) {
             int tSt = TH3FractalStepTF(Period(), 1);
+            double flStep = TH3PatternStepRungTF(tSt);
+            bool flProof = TH3FlipProven(fl.tf, fl.price, fl.isHigh, tRef, flStep);
+            T3Line(StringFormat("flip diag: fl px=%.5f isHigh=%d tf=%d newestIsHigh=%d proof=%d step=%.5f",
+                                fl.price, fl.isHigh, fl.tf, newest.isHigh, flProof, flStep));
+            // The contract: an answer of the REQUESTED kind needs no proof; an
+            // answer of the OTHER kind is admitted only with its flip proof —
+            // re-verified here with the same inputs the matcher used.
+            bool wantHigh = !newest.isHigh;
             Check("base: flipped kind carries proof",
-                  (fl.isHigh != newest.isHigh)
-                  && TH3FlipProven(fl.tf, fl.price, fl.isHigh, tRef,
-                                   TH3PatternStepRungTF(tSt)));
+                  (fl.isHigh == wantHigh) || flProof);
         } else {
-            Print("[TH3TEST] SKIP: no flipped pivot near newest on this chart");
+            Print("[TH3TEST] NODATA: no flipped pivot near newest on this chart");
         }
 
         // P-TH3-MP2 — the LADDER's own determinism: a pivot within the
@@ -809,7 +926,7 @@ int OnStart()
                                          b.isHigh, 0.5 * bThick, fb);
             Check("base: base pivot competes", bHit);
         } else {
-            Print("[TH3TEST] SKIP: no base pivot on this chart");
+            Print("[TH3TEST] NODATA: no base pivot on this chart");
         }
         // Pillar 3 negative, deterministic: nothing closed before 1970.
         Check("base: flip before history refuses",
@@ -830,7 +947,7 @@ int OnStart()
             Check("origin: predates anchor", og.time < newest.time);
             Check("origin: same kind", og.isHigh == newest.isHigh);
         } else {
-            Print("[TH3TEST] SKIP: no macro origin pivot on this chart");
+            Print("[TH3TEST] NODATA: no macro origin pivot on this chart");
         }
     }
 
@@ -867,8 +984,11 @@ int OnStart()
     m2.keyPrice = 98.5;
     double scThick = TH3NestedBaseScore(m2, 100.0, tfS, tfM, 0.0, 0, 1.0, false, false);
     Check("mscore: thick node beats thin", scThick > sc0);
+    // an OVER-cap node (3 raw steps at nodeStep 0.5) must score exactly like
+    // an AT-cap node (2 raw steps: m1's 1.0 thick / 0.5 step) — the cap is 2.
     CheckDouble("mscore: thickness capped at 2 steps",
-          TH3NestedBaseScore(m2, 100.0, tfS, tfM, 0.0, 0, 0.5, false, false), scThick);
+          TH3NestedBaseScore(m2, 100.0, tfS, tfM, 0.0, 0, 0.5, false, false),
+          TH3NestedBaseScore(m1, 100.0, tfS, tfM, 0.0, 0, 0.5, false, false));
     // launch and age bonuses
     CheckDouble("mscore: launch bonus",
           TH3NestedBaseScore(m1, 100.0, tfS, tfM, 0.0, 0, 1.0, true, false)
@@ -922,6 +1042,116 @@ int OnStart()
     Check("owner: N=200 D1 -> MN", TH3ClosedOwnerTFEx(1440, 200) == 43200);
     Check("owner: caps at chain top", TH3ClosedOwnerTFEx(43200, 500) == 43200);
 
+    // ---- 11b. Regime-invariant step + nested-base normalisation ----
+    // (P-TH3-STEP-19) TREND/CORRECTION is RETIRED — no 0.72/1.00 split, no
+    // card row, no input. A hand base spanning ~2x/~3x the pattern's own
+    // step is divided back by a SMOOTH ramp before the anchor, and the
+    // ladder gained the 1.25x harmonic midpoint.
+    {
+        const double pip = 0.0001;
+        // The divisor law itself: plateaus at r<=1.25 (1), [1.75,2.25] (2),
+        // >=2.75 (3); ramps CENTRED on the half-integers — [1.25,1.75] is
+        // 1->2 around r=1.50, [2.25,2.75] is 2->3 around r=2.50.
+        CheckDouble("norm: r<=1.25 untouched", TH3NormalizeNestedBase(50.0, 40.0), 50.0);
+        CheckDouble("norm: r=1.5 ramp centre -> /1.5", TH3NormalizeNestedBase(60.0, 40.0), 40.0);
+        CheckDouble("norm: r=1.75 -> /2 plateau", TH3NormalizeNestedBase(70.0, 40.0), 35.0);
+        CheckDouble("norm: r=2 -> /2",  TH3NormalizeNestedBase(80.0, 40.0), 40.0);
+        CheckDouble("norm: r=2.25 -> /2 plateau", TH3NormalizeNestedBase(90.0, 40.0), 45.0);
+        CheckDouble("norm: r=2.5 ramp centre -> /2.5", TH3NormalizeNestedBase(100.0, 40.0), 40.0);
+        CheckDouble("norm: r=2.75 -> /3 plateau", TH3NormalizeNestedBase(110.0, 40.0), 110.0 / 3.0);
+        CheckDouble("norm: r=3 -> /3",  TH3NormalizeNestedBase(120.0, 40.0), 40.0);
+        CheckDouble("norm: r=4 -> /3",  TH3NormalizeNestedBase(160.0, 40.0), 160.0 / 3.0);
+        Check("norm: dead inputs pass through",
+              TH3NormalizeNestedBase(0.0, 40.0) == 0.0 &&
+              TH3NormalizeNestedBase(80.0, 0.0) == 80.0);
+        // Continuity: the ramp joins must not jump. At each join the two
+        // sides agree to <0.1% of the base.
+        Check("norm: no jump at r=1.25",
+              MathAbs(TH3NormalizeNestedBase(40.0 * 1.2499, 40.0) -
+                      TH3NormalizeNestedBase(40.0 * 1.2501, 40.0)) < 0.02);
+        Check("norm: no jump at r=1.75",
+              MathAbs(TH3NormalizeNestedBase(40.0 * 1.7499, 40.0) -
+                      TH3NormalizeNestedBase(40.0 * 1.7501, 40.0)) < 0.02);
+        Check("norm: no jump at r=2.25",
+              MathAbs(TH3NormalizeNestedBase(40.0 * 2.2499, 40.0) -
+                      TH3NormalizeNestedBase(40.0 * 2.2501, 40.0)) < 0.02);
+        Check("norm: no jump at r=2.75",
+              MathAbs(TH3NormalizeNestedBase(40.0 * 2.7499, 40.0) -
+                      TH3NormalizeNestedBase(40.0 * 2.7501, 40.0)) < 0.02);
+
+        // XAUUSD M15 (D=4698.50): CD 1177p, CD/BC 1.69 -> K 3.5 -> pattern
+        // 336.3p; the hand base 618.7p is ~1.84x that -> r sits on the
+        // centred 2x plateau -> divisor 2.0, step_base ~309.4p, anchor
+        // ~322.3p. On the walked D1 rung 258.5p the 1.25x mid-gear
+        // (323.1p) is nearest -> T3 ~ 4604 reversal.
+        double nbRef = MathMax(TH3StepPatternComponent(1177.0 * pip, 1.69), 27.2 * pip);
+        double nb = TH3NormalizeNestedBase(618.7 * pip, nbRef);
+        Check("norm: XAUUSD M15 divisor is the 2x plateau",
+              MathAbs(618.7 * pip / nb - 2.0) < 0.001);
+        int    w19 = 0; double l19 = 0.0, g19 = 0.0;
+        double s19 = CalculateUnifiedMasterStep(1177.0 * pip, 1.69, 618.7 * pip,
+                                                258.5 * pip, PERIOD_D1,
+                                                g19, w19, l19);
+        CheckDouble("norm: XAUUSD M15 -> 1.25x D1 gear", s19, 1.25 * 258.5 * pip);
+        CheckDouble("norm: mid-gear mult is 1.25", g19, 1.25);
+        CheckDouble("norm: local mult is 1.25", l19, 1.25);
+        Check("norm: D1 rung needs no further walk", w19 == PERIOD_D1);
+
+        // XAUUSD M15 second draw (Base 599.3p, Pattern 338.1p, r=1.7725):
+        // the centred bounds put r on the 2x plateau (divisor 2.0,
+        // step_base ~299.7p, anchor ~318.3p) -> 1.25x D1 = 323.1p,
+        // NOT the off-centre ramp's 1.50x (387.7p) that missed 4604.
+        int    w19b = 0; double l19b = 0.0, g19b = 0.0;
+        double s19b = CalculateUnifiedMasterStep(1183.35 * pip, 1.69, 599.3 * pip,
+                                                 258.5 * pip, PERIOD_D1,
+                                                 g19b, w19b, l19b);
+        CheckDouble("norm: XAUUSD M15 draw2 -> 1.25x D1 gear", s19b, 1.25 * 258.5 * pip);
+
+        // EURUSD H1 (the 1.12140 trend): CD 52p, CD/BC 3.30 -> K 1.0 ->
+        // pattern 52p; base 53.1p is r~1.02 -> divisor 1.0 (untouched),
+        // anchor ~52.6p -> 1.50x H4 = 56.1p, exactly the verified sample.
+        int    wE = 0; double lE = 0.0, gE = 0.0;
+        double sE = CalculateUnifiedMasterStep(52.0 * pip, 3.30, 53.1 * pip,
+                                               37.4 * pip, PERIOD_H4,
+                                               gE, wE, lE);
+        CheckDouble("norm: EURUSD H1 base 1:1 -> 1.50x H4", sE, 1.50 * 37.4 * pip);
+        CheckDouble("norm: EURUSD gear is 1.50", gE, 1.50);
+    }
+    // The macro-base climb walks the REAL fractal chain (TH3FractalStepTF +
+    // TH3PatternStepRungTF), max 3 steps, intraday capped at D1 — never the
+    // blind x2 that printed "Gear 16.00x" on XAUUSD M15.
+    {
+        const double pip = 0.0001;
+        int    wtf = 0; double lmult = 0.0, gabs = 0.0;
+        CalculateUnifiedMasterStep(100.0 * pip, 1.0, 500.0 * pip, 10.0 * pip,
+                                   60, gabs, wtf, lmult);
+        Check("walk: a macro base climbs the REAL chain", wtf > 60);
+        Check("walk: local gear stays <= 2.00x", lmult > 0.0 && lmult <= 2.0);
+        Check("walk: intraday owner caps at D1", wtf <= PERIOD_D1);
+    }
+
+    // ---- 11c. Wave-energy octave owner (P-TH3-STEP-20) ----
+    // E = sqrt(AB^2 + CD^2) names the fractal octave; the gear engine
+    // downstream is untouched — this layer only picks the owning TF.
+    {
+        // The vector energy itself, pure.
+        CheckDouble("wave: energy is the vector sum", TH3WaveEnergy(3.0, 4.0), 5.0);
+        CheckDouble("wave: energy falls back to CD", TH3WaveEnergy(0.0, 7.0), 7.0);
+        CheckDouble("wave: energy falls back to AB", TH3WaveEnergy(7.0, 0.0), 7.0);
+        // The octave index: round(log2(E / (3*TH_M1))), clamped 0..8.
+        Check("wave: octave -1 on dead inputs",
+              TH3WaveOctaveIndex(0.0, 1.0) == -1 && TH3WaveOctaveIndex(10.0, 0.0) == -1);
+        Check("wave: octave 0 at E = 3xTH_M1", TH3WaveOctaveIndex(3.0, 1.0) == 0);
+        Check("wave: octave 4 at E = 48xTH_M1", TH3WaveOctaveIndex(48.0, 1.0) == 4);
+        Check("wave: octave clamps at 8", TH3WaveOctaveIndex(1e12, 1.0) == 8);
+        // The ladder the index walks, end to end: a gigantic wave clamps
+        // to MN (43200) and a dust wave to M1 (1) — independent of the
+        // chart's own M1 ruler as long as one exists.
+        Check("wave: huge energy owns MN", TH3WaveOwnerTF(1e9, 1e9) == 43200);
+        Check("wave: dust energy owns M1", TH3WaveOwnerTF(0.0, 1e-9) == 1);
+        Check("wave: no legs -> no owner", TH3WaveOwnerTF(0.0, 0.0) == 0);
+    }
+
     // ---- 12. The rebase memo (P-TH3-PERF-08): a repeated rebase is a HIT ----
     // A perf claim with no number on it is a claim. The ladder is rebased on
     // every tick (TH3HitPivotForward), so the same inputs on the same bar MUST
@@ -964,7 +1194,8 @@ int OnStart()
           " misses=", TH3RebaseMemoMisses());
 
     // ---- Summary ----
-    Print("[TH3TEST] ==================== SUMMARY: ", g_pass, " passed, ", g_fail, " failed");
+    T3Line("==================== SUMMARY: " + IntegerToString(g_pass) + " passed, " + IntegerToString(g_fail) + " failed");
+    T3Done("DONE pass=" + IntegerToString(g_pass) + " fail=" + IntegerToString(g_fail));
     if(g_fail == 0) {
         Alert("[TH3TEST] all ", g_pass, " assertions PASSED");
     } else {

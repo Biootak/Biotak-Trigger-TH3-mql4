@@ -7,20 +7,20 @@
 // reading with a number: every sample already carries the market's turn, so a
 // candidate K can be scored instead of argued about.
 //
-// THE MODEL IS THE MQL4's, PORTED (Biotak/TH3/TH3Pivots_B.mqh:405-430), because a
-// tuner that scores a DIFFERENT formula than the one on the chart would be a
-// number about nothing:
+// THE MODEL IS THE MQL4's, PORTED (Biotak/TH3/TH3Pivots_B.mqh:353-520), because
+// a tuner that scores a DIFFERENT formula than the one on the chart would be a
+// number about nothing. P-TH3-STEP-17 is the shipped law:
 //
-//   step_base = base (1:1, or the rung when nothing was entered)  // P-TH3-BASE-01
 //   step_pattern = legCD / K
-//   step = sqrt(step_base * step_pattern)                        // the resonance
+//   anchor       = sqrt(base * step_pattern)  when a base was typed
+//                = step_pattern                when base = 0   (no rung dilution)
+//   step         = the nearest gear of the owning TF's rung:
+//                  {0.50, 0.75, 1.00, 1.50, 1.75, 2.00} x Rung_Pips
 //
-// Only K moves in the search, which is the point: step_base does not depend on
-// K, so holding it fixed isolates the one thing being tuned. Where the row has
-// no Rung_Pips (the samples recorded before the column existed) step_base is
-// RECOVERED from the recorded step and the recorded K — the same identity the
-// formula states — and the tool says so in its output rather than guessing
-// silently.
+// Only K moves in the search, which is the point: the base and the rung do not
+// depend on K, so holding them fixed isolates the one thing being tuned. A row
+// with no Rung_Pips (recorded before that column existed) cannot be snapped;
+// the tool says so and scores its raw anchor instead of pretending to a gear.
 //
 // THE SCORE is the same quantity the recorder measures: the distance from the
 // actual turn to the THIRD rung, in pips (MARKET_REACTION/Error_Margin_Pips).
@@ -72,10 +72,40 @@ function unifiedK(ratio) {
   return 1.0;                     // major extension: the leg itself is the unit
 }
 
-function stepBaseOf(basePrice, rung) {
-  if (basePrice > 0) return basePrice;          // 1:1 — the typed base IS the base
-  if (rung && rung > 0) return rung;            // nothing entered: the rung stands
-  return null;
+// P-TH3-STEP-17 — THE QUANTUM GEAR SNAP, ported line for line from the MQL4.
+const GEARS = [0.50, 0.75, 1.00, 1.50, 1.75, 2.00];
+const GEAR_CEIL = 2.25;
+const GEAR_CLIMB = 4;
+
+function gearSnap(anchorPips, rungPips, allowClimb) {
+  if (!(anchorPips > 0)) return { step: 0, gear: 0 };
+  if (!(rungPips > 0)) return { step: anchorPips, gear: 0 };
+  let active = rungPips;
+  if (allowClimb) {
+    let climb = 0;
+    while (anchorPips > GEAR_CEIL * active && climb < GEAR_CLIMB) {
+      active *= 2;
+      climb++;
+    }
+  }
+  let best = active;
+  let bestDiff = Infinity;
+  for (const g of GEARS) {
+    const gear = g * active;
+    const diff = Math.abs(anchorPips - gear);
+    if (diff < bestDiff - 1e-12) { bestDiff = diff; best = gear; }
+  }
+  return { step: best, gear: best / rungPips };
+}
+
+function masterStep(legCdPips, ratio, basePips, rungPips, k) {
+  const pattern = legCdPips / k;
+  let anchor;
+  if (basePips > 0 && pattern > 0) anchor = Math.sqrt(basePips * pattern);
+  else if (basePips > 0) anchor = basePips;
+  else anchor = pattern;
+  if (!(anchor > 0)) return { step: (rungPips > 0 ? rungPips : 0), gear: 0 };
+  return gearSnap(anchor, rungPips, basePips > 0);
 }
 
 /** Turn one CSV row into a scoreable sample, or a reason it cannot be scored. */
@@ -85,32 +115,23 @@ function prepare(row, reviews) {
   const dPrice = num(row.D_Price);
   const turn = num(row.Actual_Turn);
   const legCdPips = num(row.Leg_CD);
-  const motherPips = num(row.Mother_Pips);
-  const rungPips = num(row.Rung_Pips);
-  const stepPips = num(row.Step_Pips);
+  const motherPips = num(row.Mother_Pips) || 0;   // 0 = auto (the pattern anchors)
+  const rungPips = num(row.Rung_Pips);            // null on pre-Rung_Pips rows
   const recK = num(row.K);
   const ratio = num(row.Ratio_CD_BC);
   const verdict = (reviews.get(row.Sample_ID) || {}).Verdict || 'unreviewed';
 
   if (!(pip > 0) || dPrice === null || turn === null) why.push('no turn/pip/price');
-  if (!(legCdPips > 0) || !(motherPips > 0)) why.push('no legs');
+  if (!(legCdPips > 0)) why.push('no CD leg');
   if (ratio === null) why.push('no ratio');
 
-  let smPips = null;
-  let recovered = false;
-  if (motherPips > 0 && rungPips !== null && rungPips > 0) {
-    smPips = stepBaseOf(motherPips * pip, rungPips * pip) / pip;
-  } else if (stepPips && recK && legCdPips > 0) {
-    // step = sqrt(sm * legCD/K)  =>  sm = step^2 * K / legCD
-    smPips = (stepPips * stepPips * recK) / legCdPips;
-    recovered = true;
-  } else {
-    why.push('cannot recover step_base');
-  }
+  // A row without Rung_Pips cannot be snapped; the raw anchor is scored and
+  // the caller is told (no silent gear claim).
+  const recovered = !(rungPips > 0);
 
   return {
     id: row.Sample_ID, symbol: row.Symbol, tf: row.TF, verdict,
-    ratio, legCdPips, motherPips, rungPips, smPips, recovered, recK,
+    ratio, legCdPips, motherPips, rungPips, recovered, recK,
     direction: row.Direction === 'down' ? -1 : 1,
     dPrice, turn, pip,
     scoredError: num(row.Error_Pips),
@@ -120,7 +141,8 @@ function prepare(row, reviews) {
 
 /** |turn - (D - dir*3*step)| in pips — the recorder's own error measure. */
 function errorFor(s, k) {
-  const step = Math.sqrt(s.smPips * (s.legCdPips / k)) * s.pip;
+  const r = masterStep(s.legCdPips, s.ratio, s.motherPips, s.rungPips, k);
+  const step = r.step * s.pip;
   const rung3 = s.dPrice + s.direction * 3 * step;
   return Math.abs(s.turn - rung3) / s.pip;
 }
@@ -190,7 +212,7 @@ function main() {
   const recovered = usable.filter((s) => s.recovered).length;
   if (recovered) {
     console.log(`  ${recovered}/${usable.length} row(s) have no Rung_Pips: ` +
-      'step_base was recovered from the recorded step (step^2*K/legCD)');
+      'the gear cannot be snapped, so the raw anchor is scored');
   }
 
   //--- the table as it stands, scored the same way

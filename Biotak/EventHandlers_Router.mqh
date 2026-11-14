@@ -190,7 +190,7 @@ void OnChartEventHandler(const int id, const long &lparam, const double &dparam,
            DrawStyleCopyQueuePush(sparam, crTrace);
            uint crB = GetTickCount();
            if(crTrace) DrawStripDiagEmit("[P-COPY] st=seen");
-           CustomPriceForeignDrawSeen();
+           ForeignDrawSeen(sparam);
            uint crC = GetTickCount();
            if(crB > crA) s_crStyle = (crB - crA > s_crStyle ? crB - crA : s_crStyle);
            if(crC > crB) s_crSeen = (crC - crB > s_crSeen ? crC - crB : s_crSeen);
@@ -604,29 +604,17 @@ void OnChartEventHandler(const int id, const long &lparam, const double &dparam,
         //
         // V key   Toggle TH3 Tool — TH3TOOL-ON (2026-09-19): restored.
         //
-        // TH3TOOL-OFF (2026-10-24): the ABCD drawing tool is PARKED, not deleted —
-        // the user's call («ابزار th3tool … کامنت بشه»، «فعلا این ابزار خوب توسعه
-        // پیدا نکرده … نمیخوام توی محصول اصلی باشه»، «فقط ABCD، لگ‌متر بماند»,
-        // «حذف نمیخوام کامنت بشه بعد شاید بخوام روش کار بکنم»).
-        //
-        // WHY THE ARM AND NOT THE DISPATCHER: `ToggleTH3Tool` here and the ring
-        // cell (`CircCatRetired`) are the ONLY two ways a draw session can start,
-        // and both are now commented — so `TH3SessionActive()` can never be true
-        // and every drawing branch inside `OnABCDMouseEvent` goes cold on its own.
-        // The dispatcher itself MUST stay: the leg meter (P-LM-17), the caption
-        // delete (P-TH3-DEL4) and the pattern selection all ride the same call.
-        //
-        // TO BRING IT BACK: uncomment this block and drop the CAT_TH3 line in
-        // `CircCatRetired` (BiotakMenu_Ring.mqh). Nothing else moved.
-        //
-        //#ifndef BUILD_LITE
-        //if(IsHotkeyPressed(lparam, sparam, inpTH3ToolKey))
-        //{
-        //    ToggleTH3Tool();
-        //    ThrottledChartRedraw();
-        //    return;
-        //}
-        //#endif
+        // TH3TOOL-ON (2026-11-14): the V arm is live again — the tool left
+        // comment by the user's own ask. `CircCatRetired` no longer parks
+        // CAT_TH3, so the ring cell and the Tools grid seat it too.
+#ifndef BUILD_LITE
+        if(IsHotkeyPressed(lparam, sparam, inpTH3ToolKey))
+        {
+            ToggleTH3Tool();
+            ThrottledChartRedraw();
+            return;
+        }
+#endif
 
         //
         // P key   Arm the leg meter (a measurement only).
@@ -820,6 +808,7 @@ void OnChartEventHandler(const int id, const long &lparam, const double &dparam,
             g_thStartPointType = inpTHStartPointType;
             g_startPointOverride = -1;   // panel START POINT row: Q restores the dialog seed
             g_customTHStartPrice = inpCustomTHStartPrice;
+            if(inpTHStartPointType != TH_START_POINT_CUSTOM_PRICE) ObjectDelete(0, g_customPriceHorizontalLineName);
             string chartIdStr = GetCachedChartIdStr();
             GlobalVariableDel("Biotak_StepMode_" + chartIdStr);
             // P-UI-67: the reset drops the override through its owner (state + key),
@@ -856,9 +845,10 @@ void OnChartEventHandler(const int id, const long &lparam, const double &dparam,
             g_s1LinesArmed = true;
             g_s1MarkAbovePrice = 0.0;
             g_s1MarkBelowPrice = 0.0;
-            ObjectDelete(0, g_cpMarkerName);      CacheRemoveObject(g_cpMarkerName);
-            ObjectDelete(0, S1MarkName(1));       CacheRemoveObject(S1MarkName(1));
-            ObjectDelete(0, S1MarkName(-1));      CacheRemoveObject(S1MarkName(-1));
+            // P-DEL-BULK reset door: the S1 marks are OUR names — 5 x [P-DEL] last=THLevels_Mark_Above_1 in the 2026-11-04 journal
+            g_suppressDeleteEvents = true;
+            ObjectDelete(0, g_cpMarkerName); CacheRemoveObject(g_cpMarkerName); ObjectDelete(0, S1MarkName(1)); CacheRemoveObject(S1MarkName(1)); ObjectDelete(0, S1MarkName(-1)); CacheRemoveObject(S1MarkName(-1));
+            g_suppressDeleteEventsUntilMs = GetTickCount() + 250; g_suppressDeleteEvents = false;
             // TH3TOOL-ON (2026-09-19): restored from TH3TOOL-OFF.
 #ifndef BUILD_LITE
             GlobalVariableDel("Biotak_TH3Freq_" + chartIdStr);
@@ -1268,13 +1258,16 @@ void OnChartEventHandler(const int id, const long &lparam, const double &dparam,
             }
             // A double-click on Custom Price is a fast SS/LS start selector.
             // The price remains unchanged; only the sequence origin changes.
-            int selectedStart = MessageBox("SS/LS sequence start\n\nYes = LS first\nNo = SS first\nCancel = keep current",
-                                           "Select SS/LS start", MB_YESNOCANCEL | MB_ICONQUESTION);
-            // P-UI-67: the prompt is the per-chart OVERRIDE's owner (state + key in
-            // one place, next to the getter that consults it). IDCANCEL keeps the
-            // current answer, so it writes nothing.
-            if(selectedStart == IDYES) SSLSOrderOverrideSet(1);
-            else if(selectedStart == IDNO) SSLSOrderOverrideSet(0);
+            //--- P-PERF-174 (2026-11-06) — THE PROMPT IS NOT A DIALOG. MessageBox()
+            //--- is MODAL on MT4's one interface thread: nothing paints, no mouse is
+            //--- answered and no timer runs until it is dismissed — and one behind the
+            //--- terminal never is. The gesture that asked cycles it instead (P-UI-67).
+            bool sslsWasLs = GetEffectiveSSLSLongFirst();
+            SSLSOrderOverrideSet(sslsWasLs ? 0 : 1);
+#ifndef BUILD_LITE
+            DrawStripDiagEmit("[P-UI-67] SS/LS start cycled: " +
+                              (sslsWasLs ? "LS->SS" : "SS->LS"));
+#endif
             g_waitingForCustomPriceClick = false;
             g_customPriceKeyboardOverride = true;
             double selectedPrice = ObjectGetDouble(0, g_customPriceHorizontalLineName, OBJPROP_PRICE, 0);

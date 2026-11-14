@@ -14,6 +14,7 @@
 
 #include "DrawStrip_Head.mqh"
 #include "DrawStrip_Base.mqh"
+#include "DrawStrip_Ink.mqh"   // P-SIZE-1500: the colour cell's two reading aids
 #include "DrawStrip_Pick.mqh"
 #include "DrawStrip_GearA.mqh"
 #include "DrawStrip_GearB.mqh"

@@ -719,7 +719,7 @@ static double s_ownLastWrite = 0.0;
 
 //--- P-COPY-STORM (2026-11-01): THE ONE READ THE CREATE WITNESS ASKS FOR, OWNED
 //--- HERE because `s_ownGrabPrice` is this file's.
-//--- `CustomPriceForeignDrawSeen()` does not only stamp a window: when a grab's
+//--- `ForeignDrawSeen()` does not only stamp a window: when a grab's
 //--- reference price is still held and no gesture of ours is live, it calls
 //--- `CustomPriceRestoreGrabPrice()`, whose last step is
 //--- `CustomPriceDragFrame(true)` — a FORCED `RedrawAllObjects(true)` inside the
@@ -801,7 +801,7 @@ static double s_ownGrabCursorPrice = 0.0; // price under that pixel at the grab
 // two readers both run at the END of the gesture — `CustomPriceRestoreGrabPrice`
 // (P-UI-100b's draw rollback) and the release's echo test — so nothing ever
 // cleared it, and the value outlived the gesture that wrote it. That stale base
-// is what `CustomPriceForeignDrawSeen` then used: the next foreign OBJECT_CREATE
+// is what `ForeignDrawSeen` then used: the next foreign OBJECT_CREATE
 // (a box, a fib, a trendline the user drew) rolled the line back to a price from
 // a gesture that ended long ago AND opened the 600 ms `s_cpForeignDrawUntil`
 // window, during which the claim is refused — the measured «چندبار تلاش میکنم

@@ -851,6 +851,7 @@ int PnlApplySet(const int item,const int row,const double v)
          // P-TH3-PB-UI: typing also re-projects the editor band around its
          // own centre (0 deletes it) — the band and the row never disagree.
          else if(row==8)  { g_th3BaseRangePips=MathMax(0.0,v); TH3BaseEditorSync(); flags=REFRESH_TH3; }
+         // row 9 (REGIME) retired P-TH3-STEP-19 — regime-invariant step.
          break;
        case 6:   // HTF CANDLES
          // P-HTF-PROBE (2026-09-30, Touch rule 5): "the shadow vanished and the body
@@ -960,11 +961,11 @@ int PnlApplySet(const int item,const int row,const double v)
             g_maxLevels=ClampInt((int)MathRound(v),1,MAX_SAFE_LEVELS);
             g_redrawTHLevelsNeeded=true; flags=REFRESH_RECALC;
          }
-         else
-         {
-            int sec=row-1, md=(int)g_stepCalculationMode;
-            // NOTE: TH mode has no section rows (count 0).
-            if(md==1) return PnlApplySet(1, 8, v);       // SS/LS ORDER (card 1 setting 8)
+          else
+          {
+             int sec=row-1, md=(int)g_stepCalculationMode;
+             // NOTE: TH mode has no section rows.
+             if(md==1) return PnlApplySet(1, 8, v);       // SS/LS ORDER (card 1 setting 8)
             if(md==3) return PnlApplySet(10, sec, v);    // Factor rows 0..6
             // COMBO section — same rails as the Factor rows above
             // (OV_CM/CP/... persist via ApplyRefreshFlags).
@@ -1341,7 +1342,7 @@ string PnlSeatNameAt(const int i) { return (i < 0 || i >= s_pnlSeatN) ? "" : s_p
 //+------------------------------------------------------------------+
 void PnlSetLabel(const string n,const int x,const int y,const string txt,const color clr,const int sz)
 {
-   if(ObjectFind(0,n)<0) ObjectCreate(0,n,OBJ_LABEL,0,0,0);
+   if(ObjectFind(0,n)<0) { if(!ObjectCreate(0,n,OBJ_LABEL,0,0,0)) return; }
    ObjectSetInteger(0,n,OBJPROP_CORNER,CORNER_LEFT_UPPER);
    ObjectSetInteger(0,n,OBJPROP_XDISTANCE,x);
    ObjectSetInteger(0,n,OBJPROP_YDISTANCE,y);
@@ -1359,7 +1360,7 @@ void PnlSetLabel(const string n,const int x,const int y,const string txt,const c
 
 void PnlSetRect(const string n,const int x,const int y,const int w,const int h,const color clr)
 {
-   if(ObjectFind(0,n)<0) ObjectCreate(0,n,OBJ_RECTANGLE_LABEL,0,0,0);
+   if(ObjectFind(0,n)<0) { if(!ObjectCreate(0,n,OBJ_RECTANGLE_LABEL,0,0,0)) return; }
    ObjectSetInteger(0,n,OBJPROP_CORNER,CORNER_LEFT_UPPER);
    ObjectSetInteger(0,n,OBJPROP_XDISTANCE,x);
    ObjectSetInteger(0,n,OBJPROP_YDISTANCE,y);
@@ -1374,7 +1375,7 @@ void PnlSetRect(const string n,const int x,const int y,const int w,const int h,c
 void PnlSetButton(const string n,const int x,const int y,const int w,const int h,
                   const string txt,const color bg,const color border)
 {
-   if(ObjectFind(0,n)<0) ObjectCreate(0,n,OBJ_BUTTON,0,0,0);
+   if(ObjectFind(0,n)<0) { if(!ObjectCreate(0,n,OBJ_BUTTON,0,0,0)) return; }
    ObjectSetInteger(0,n,OBJPROP_CORNER,CORNER_LEFT_UPPER);
    ObjectSetInteger(0,n,OBJPROP_XDISTANCE,x);
    ObjectSetInteger(0,n,OBJPROP_YDISTANCE,y);
@@ -1407,7 +1408,7 @@ void PnlSetButton(const string n,const int x,const int y,const int w,const int h
 void PnlSetBitmap(const string n,const int x,const int y,const int w,const int h,
                   const string res,const int z)
 {
-   if(ObjectFind(0,n)<0) ObjectCreate(0,n,OBJ_BITMAP_LABEL,0,0,0);
+   if(ObjectFind(0,n)<0) { if(!ObjectCreate(0,n,OBJ_BITMAP_LABEL,0,0,0)) return; }
    ObjectSetInteger(0,n,OBJPROP_CORNER,CORNER_LEFT_UPPER);
    ObjectSetInteger(0,n,OBJPROP_XDISTANCE,x);
    ObjectSetInteger(0,n,OBJPROP_YDISTANCE,y);

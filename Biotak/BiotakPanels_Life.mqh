@@ -128,6 +128,13 @@ void HandleUIChartEvent(const int id, const long &lparam, const double &dparam, 
       g_LastUIX = (int)lparam;
       g_LastUIY = (int)dparam;
       MousePressStart(false);
+      // P-UI-227 (2026-11-05): a foreign drag in progress (user measuring with
+      // cursor on a rectangle/line) must not open any panel on release. The
+      // terminal reports CHARTEVENT_OBJECT_DRAG for the dragged object;
+      // GestureForeignMotion marks it. If the release lands while the
+      // heartbeat is live, the click that follows is the drag's own tail,
+      // not a button press.
+      if(GestureGrabBlocked()) return;
       s_PnlClickActed = false;     // P-UI-75a: same resync on the object-click leg
       ChartPointerFinalizeOnUps();
       BkHoldOnBoxUp();             // box-hold release opens NOTHING (mid-hold already fired)
@@ -231,6 +238,36 @@ void HandleUIChartEvent(const int id, const long &lparam, const double &dparam, 
    if(id == CHARTEVENT_KEYDOWN)
    {
       int key = (int)lparam;
+      //--- P-KEY-BK-01 (2026-11-04) — THE BASE KNOT'S THIRD DOOR, AND IT IS THE SAME
+      //--- OWNER. The tool could only be armed from the ring's base-knot seat
+      //--- (`CircArmBaseKnot`, BiotakMenu_C.mqh) or the strip's cell; a hand on the
+      //--- keyboard had nothing, so the user asked for a shortcut. This branch is a
+      //--- DOOR, never a second arm path: the press runs `CircArmBaseKnot()` — hides the
+      //--- ring, closes a stale card, yields the ray/path, locks the chart, arms — and a
+      //--- second press runs `BaseKnotExitToMenu()`, the ring's own OFF (cancel + ring
+      //--- back). A second copy of those steps is how the ring and the key would drift.
+      //--- ITS OWN FENCE: the palette's hex field and the box's TEXT field own every
+      //--- letter while focused, and EventHandlers' fence returns from ITS handler only
+      //--- (this one still runs on the same event) — so the question is asked here too.
+      //--- A live TH3/leg session is not pre-empted (CircArmPath's own guard): the key
+      //--- answers nothing rather than arming a second modal gesture under it.
+      if(!g_PalHexFocus && !g_BkTextFocus && !AnyStripTextFieldFocused() && !g_PalOpen &&
+         IsHotkeyPressed(lparam, sparam, inpBaseKnotKey))
+      {
+         if(BaseKnotSessionActive())
+         {
+            BaseKnotExitToMenu();   // the ESC/right-click OFF, one owner
+            DrawStripDiagEmit("[keys] baseknot key=\"" + inpBaseKnotKey + "\" press -> cancel, ring back");
+            ChartRedraw();          // a user action flushes its own frame (P-DRAW-127)
+            return;
+         }
+         if(!TH3SessionActive() && !LegMeasureSessionActive())
+         {
+            CircArmBaseKnot();      // the ring seat's own function — arm is one owner
+            DrawStripDiagEmit("[keys] baseknot key=\"" + inpBaseKnotKey + "\" press -> armed");
+            return;                 // CircArmBaseKnot redraws itself
+         }
+      }
       if(key == PNL_KEY_ESC)
       {
          if(g_PalOpen) { PalHandleKey(PNL_KEY_ESC); return; }

@@ -122,6 +122,19 @@ void TH3HitPivotForward()
     static double s_lastStep = 0;
     static datetime s_lastTip = 0;
 
+    // throttle: once per new chart bar, or every 5 s at most (same as TH3PivotMarkersUpdate).
+    // Before this, the measure ran on every tick; the memo in TH3HitPivotMeasure
+    // made a still chart a hit, but the call itself (pattern fetch, rung, closed-step
+    // from legs) was still paid per tick whenever a pattern was active.
+    static datetime s_fwdLastBar = 0;
+    static uint     s_fwdLastMs  = 0;
+    static int      s_fwdLastTF  = -1;
+    datetime fwdBarTime = iTime(NULL, 0, 0);
+    uint fwdNowMs = GetTickCount();
+    if(fwdBarTime == s_fwdLastBar && s_fwdLastBar != 0 && s_fwdLastTF == Period() &&
+       (fwdNowMs - s_fwdLastMs) < 5000 && s_fwdLastMs != 0) return;
+    s_fwdLastBar = fwdBarTime; s_fwdLastMs = fwdNowMs; s_fwdLastTF = Period();
+
     double rung = TH3PatternStepRung();   // P-TH3-STEP-08: the pattern TF's own TH
     if(rung <= 0) return;
     bool dirDown = (pat.D.price > pat.C.price);

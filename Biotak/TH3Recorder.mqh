@@ -200,16 +200,33 @@ void TH3_ExportCurrentSample(const string patternName = "")
    double kFactor = TH3UnifiedK(ratioCD_BC);
    double baseIn = TH3ManualBaseStep(inpTH3BaseRangePips, pip);   // 1:1, pips -> price
    int cdBars = TH3ClosedBars(pat.C.time, pat.D.time);
-   int ownerTF = TH3ClosedOwnerTF(cdBars);
+   // P-TH3-STEP-20: SAME owner rule as the chart — wave-energy octave,
+   // floored at the bar-count owner so the dataset matches the ladder.
+   int ownerTF = TH3WaveOwnerTF(legAB, legCD);
+   int barOwnerTF = TH3ClosedOwnerTF(cdBars);
+   if(ownerTF <= 0 || ownerTF < barOwnerTF) ownerTF = barOwnerTF;
    double rung = TH3PatternStepRungTF(ownerTF);
    if(rung <= 0) rung = TH3PatternStepRung();
    //--- P-TH3-BASE-01: the two components come from the formula's OWN owners.
    //--- The `/3 when >= 2.5*rung` rule had survived HERE as a private copy, so
    //--- the dataset's Step_Mother column could disagree with the step the chart
    //--- drew. One arithmetic, one owner: TH3Pivots_B.mqh.
-   double stepBase = TH3StepBaseComponent(baseIn, rung);
    double stepPattern = TH3StepPatternComponent(legCD, ratioCD_BC);
-   double baseUnit = CalculateUnifiedMasterStep(legCD, ratioCD_BC, baseIn, rung);
+   // P-TH3-STEP-19: Step_Mother is the NORMALISED nested base — the same
+   // continuous divisor the master step applies before the anchor.
+   double stepBase = (baseIn > 0.0)
+                     ? TH3NormalizeNestedBase(baseIn, MathMax(stepPattern, rung))
+                     : TH3StepBaseComponent(baseIn, rung);
+   // P-TH3-STEP-17: the dataset's Step_Pips is the QUANTIZED gear, and the
+   // gear is recorded beside it in the TXT (the CSV column set is frozen at 34).
+   double gearMult = 0.0;
+   int    walkTF = 0;
+   double localMult = 0.0;
+   //--- P-TH3-STEP-18/19: the SAME ownerTF the chart drew with (the step is
+   //--- regime-invariant), so Final_Step_BaseUnit is the step the ladder wore.
+   double baseUnit = CalculateUnifiedMasterStep(legCD, ratioCD_BC, baseIn, rung,
+                                                ownerTF,
+                                                gearMult, walkTF, localMult);
    if(baseUnit <= 0)
       baseUnit = (rung > 0) ? rung
                  : ((legCD > 0 ? legCD : MathAbs(pat.B.price - pat.A.price)) * (GetCurrentTH3Frequency() / 100.0));
@@ -403,7 +420,15 @@ void TH3_ExportCurrentSample(const string patternName = "")
       FileWrite(fh, "FORMULA_OUTPUT:");
       FileWrite(fh, "  Step_Mother: " + DoubleToString(stepBase / pip, 1));
       FileWrite(fh, "  Step_Pattern: " + DoubleToString(stepPattern / pip, 1));
+      FileWrite(fh, "  Gear_Mult: " + DoubleToString(gearMult, 3));
       FileWrite(fh, "  Final_Step_BaseUnit: " + DoubleToString(baseUnit / pip, 1));
+      FileWrite(fh, "MODE: REGIME-INVARIANT (nested base normalised, P-TH3-STEP-19)");
+      FileWrite(fh, "WALK_TF: " + TH3TfName(walkTF > 0 ? walkTF : ownerTF) +
+                     " local_gear=" + DoubleToString(localMult, 3));
+      if(pat.skeleton.valid)
+         FileWrite(fh, "SKELETON: momentum=" + IntegerToString((int)pat.skeleton.momentum) +
+                        " coverDepth=" + IntegerToString((int)pat.skeleton.coverDepth) +
+                        " abSpeed=" + DoubleToString(pat.skeleton.abSpeed, 3));
       FileWrite(fh, "LADDER_TARGETS:");
       FileWrite(fh, "  Step_1: " + DoubleToString(lv[0], Digits));
       FileWrite(fh, "  Step_2_Mid: " + DoubleToString(lv[1], Digits));

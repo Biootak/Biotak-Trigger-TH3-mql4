@@ -74,6 +74,7 @@ void DeactivateCustomPriceMode(const string src)
     // redundant flag write that used to sit here named the symbol-scoped key.
     CleanupCustomPriceObjects(true, true);   // line + placement keys + start point + flag
     g_thStartPointType = inpTHStartPointType;
+    g_startPointOverride = -1;
     g_customPriceKeyboardOverride = false;
     g_forceClearOnNextDraw = true;
     g_redrawTHLevelsNeeded = true;
@@ -140,6 +141,17 @@ void OnDeinitHandler(const int reason) {
     // transition hide pass is re-armed.
     ResetHideAllState();
     BumpTfEpoch();
+    // P-DEL-BULK: the teardown below deletes hundreds of objects across several
+    // independent calls (TH3PivotMarkersClear, "LM_prev_", BaseKnot/HRay/Path
+    // handlers, the named singletons, the LARGE bulk wipes, and the custom-price
+    // cleanup). Every one of those deletes queues a CHARTEVENT_OBJECT_DELETE;
+    // without an armed window each one lands as an "own-name delete NOT
+    // suppressed" (P-DEL probe, EventHandlers_Router.mqh:255) and re-arms a full
+    // level rebuild on the instance that is being torn down. The window is
+    // opened here, before the FIRST delete, and closed at the very end of this
+    // handler — the same idiom every other bulk path already uses
+    // (EventHandlers_Tail.mqh:149, EventHandlers_Deinit.mqh:238).
+    g_suppressDeleteEvents = true;
 #ifndef BUILD_LITE
     TH3PivotMarkersClear();     // P-TH3-P6: our chart namespace leaves with us (UI half - P-BUILD-01)
     ObjectsDeleteAll(0, "LM_prev_");   // P-MT4-LEGPREVIEW: a FIXED name, outside inpObjectPrefix AND TH3_LEG_PREFIX (the sweep below) — a cancelled draw (TF switch / params / chart close) left the dashed line for good; MT5 twin = P-MT5-LEGPREVIEW
@@ -384,6 +396,12 @@ void OnDeinitHandler(const int reason) {
               "ms branch=", (int)p49branch, "ms rest=", (int)p49rest,
               "ms total=", (int)p49total, "ms reason=", reason);
     DEBUG_PRINT("Cleanup completed successfully");
+    // P-DEL-BULK: close the suppression window opened before the first delete
+    // above (same 250 ms idiom as every other bulk path). The deletes this
+    // teardown queued are now behind the window; anything later is a NEW
+    // instance's foreign event and must be answered normally.
+    g_suppressDeleteEventsUntilMs = GetTickCount() + 250;
+    g_suppressDeleteEvents = false;
 }
 
 #endif // EVENT_HANDLERS_DEINIT_MQH

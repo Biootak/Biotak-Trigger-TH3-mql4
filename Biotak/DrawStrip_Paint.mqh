@@ -11,7 +11,9 @@ static int  s_dsPaintCellN = -1;
 //--- for a repaint only when something really moved (P-DRAW-09d).
 void DrawStripPaint()
 {
+   #ifdef DEBUG_BUILD   // P-PERF-179: the AFTER walk exists only to feed the silent channel
    if(s_dsDiagAfter == 1) DrawStripDiagAfterRun();   // P-LOG-8: the next pass re-walks the dump's own name list
+   #endif
    //--- P-DRAW-120 (2026-10-01): this line was BELOW the gate, so P-DRAW-42's own
    //--- promise ("NO ORPHAN SURVIVES A REATTACH ... one sweep, once per session, at
    //--- the first paint") only held for a session whose FIRST paint happened with the
@@ -21,7 +23,16 @@ void DrawStripPaint()
    //--- the half-drawn panel of the 2026-10-01 report. The sweep is one flag read after
    //--- the first call and belongs to the paint that runs at all, closed or open.
    DrawStripOrphanSweep();
-   if(!s_dsOpen || s_dsObj == "") return;
+   // P-UI-226 (2026-11-05): every paint re-asserts the close path. A panel can
+   // be open while the strip is closed (gear opened, then strip closed via
+   // delete/toggle on the served drawing); the gear family would float with
+   // s_dsOpen==false and never be reaped (the screenshot: STYLE/COLOR panel
+   // with no strip, its X dead because the click router requires s_dsOpen).
+   if(!s_dsOpen || s_dsObj == "")
+   {
+      if(s_dsGear != 0 || s_dsGRN > 0 || s_dsGGN > 0) DrawStripGearClose();
+      return;
+   }
    if(s_dsKind == DK_NONE || ObjectFind(0, s_dsObj) < 0)
    { DrawStripDiagEmit("[drawstrip] close: paint found no object obj=\"" + s_dsObj + "\" kind=" + IntegerToString((int)s_dsKind)); DrawStripClose(); return; }
    // P-DRAW-08c: the strip is the indicator's surface, so the indicator's own
@@ -680,12 +691,23 @@ bool DrawStripOpenAt(const string name, const int mx, const int my)
    }
    int keepPicker = s_dsPicker, keepGear = s_dsGear;
    bool keepPin = s_dsPinned;
-   // P-DRAW-41: MEASURE BEFORE THE CLOSE — an object that cannot project must not
-   // leave the surface torn down (J-02: nothing may advertise a state that did not
-   // happen). The ride above keeps what was already open; this is the fresh path.
-   int ax = 0, ay = 0;
-   if(!DrawAnchorXY(name, 0, ax, ay))
-   { DrawStripDiagEmit("[drawstrip] close: anchor projection failed on \"" + name + "\""); return false; }
+   //--- P-DRAW-150 (2026-11-08) — THE OPEN IS A GESTURE, NOT A MEASUREMENT.
+   //--- This stood an `if(!DrawAnchorXY(name, 0, ax, ay)) return false;` and the
+   //--- answer it computed was never used: the placer re-measures the drawing's
+   //--- whole box itself (`DrawStripPlaceFresh`) and already has a documented
+   //--- fallback for a drawing it cannot measure. The veto therefore did nothing
+   //--- but REFUSE an open the terminal had just reported: `ChartTimePriceToXY`
+   //--- answers false for a time or price outside the visible window, so a fibo,
+   //--- channel or trendline whose FIRST anchor sits off the left edge (drawn from
+   //--- an old swing, then scrolled or zoomed) could never open the strip — not on
+   //--- the first click, not on the tenth («گاه اوقات هرچی کلیک میکنم باز نمیشه»).
+   //--- MEASURED shape on this tree already: `[drawstrip] close: anchor projection
+   //--- failed on "Horizontal Line 43389"` (P-UI-208) — that case was special-cased
+   //--- by borrowing the mid-window axis, every other kind kept the dead click.
+   //--- The recipe stays: nothing is torn down before the open can no longer fail
+   //--- (name, kind and existence are the only refusals and they are all asked
+   //--- ABOVE the close), so a failed projection now buys a fallback PLACEMENT
+   //--- instead of a swallowed click.
    DrawStripClose();
    // P-DRAW-09b: THE GROUP IS TAKEN HERE, ONCE, and AFTER the close (a close
    // drops the group, because a group belongs to an open strip). The terminal's

@@ -32,7 +32,7 @@ A refused `FolderCreate` (a locked data folder) is **not** a lost sample: the
 recorder falls back to the flat `Screenshots/`+`Logs/` pair and says which mode
 wrote it in the TXT's `DATASET_PATH_MODE` line.
 
-## The database — `Dataset.csv`, 33 columns
+## The database — `Dataset.csv`, 34 columns
 
 One list, written twice from one array by the recorder: into the sample's own
 folder and into the global index, so the two cannot drift.
@@ -42,9 +42,10 @@ folder and into the global index, so the two cannot drift.
 | who/when | `Sample_ID`, `Capture_Date`, `Capture_Clock`, `Capture_Stamp`, `Symbol`, `TF`, `Owner_TF`, `Pattern`, `Direction` |
 | the structure | `D_Time`, `D_Price`, `Digits`, `Pip_Size`, `Mother_Pips`, `Leg_AB`, `Leg_BC`, `Leg_CD`, `Ratio_BC_AB`, `Ratio_CD_BC`, `K` |
 
-`Rung_Pips` (the TF rung) is an **input** of the formula — it is the base
-component's fallback when no base was typed — so a dataset meant to tune that
-formula has to carry it.
+`Rung_Pips` (the owning TF's rung) is an **input** of the formula — it is the
+gear grid every step snaps to (P-TH3-STEP-17), and the base component's
+fallback when no base was typed — so a dataset meant to tune that formula has
+to carry it.
 It is the 34th and last column, appended so every earlier index stays where it was.
 | the formula | `Step_Mother`, `Step_Pattern`, `Step_Pips`, `Target_1`, `Target_3`, `Target_5`, `Target_7`, `Rung_Pips` |
 | the market | `Actual_Turn`, `Error_Pips`, `Rungs_Hit` |
@@ -91,14 +92,16 @@ pretends to is worse than none). The sample counter is a chart-scoped
 
 ### Tuning K
 
-`th3-tune-k.js` ports the shipped formula (`TH3Pivots_B.mqh:380-414`) and searches
+`th3-tune-k.js` ports the shipped formula (`TH3Pivots_B.mqh:353-525`) and searches
 K over the samples you marked **real**, scoring each candidate by the recorder's
-own measure — the distance from the actual turn to the **third** rung, in pips. It
-reports the current tiers scored the same way, the best K, the best K per ratio
-band (the shape `TH3UnifiedK` should have), and it refuses to look clever: it warns
-when the winner sits on the search boundary, when rows have no `Rung_Pips` (the
-base component is then recovered from `step²·K/legCD`), and when many rows are really one
-structure — the exact trap the first twenty samples fell into.
+own measure — the distance from the actual turn to the **third** rung, in pips.
+The port includes the quantum gear snap, so a candidate K is scored the way the
+chart draws it, not by the retired `sqrt`. It reports the current tiers scored the
+same way, the best K, the best K per ratio band (the shape `TH3UnifiedK` should
+have), and it refuses to look clever: it warns when the winner sits on the search
+boundary, when rows have no `Rung_Pips` (no gear can be snapped; the raw anchor is
+scored), and when many rows are really one structure — the exact trap the first
+twenty samples fell into.
 
 `review` writes the verdict, appends a timestamped line to `journal.md`, and
 rebuilds the page. The dashboard's verdict buttons copy the exact command to the

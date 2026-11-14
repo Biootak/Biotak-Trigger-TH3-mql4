@@ -598,9 +598,17 @@ void CustomPriceRestoreGrabPrice()
 //   * the object appears at the RELEASE -> the gesture is already claimed, so it
 //     is marked a DRAW: the carry stands down from here and the release restores
 //     the price the grab found.
-void CustomPriceForeignDrawSeen()
+//
+// P-TOOL-DRAW-01 (2026-11-13): THE SAME BIRTH IS THE CLICK ARBITER'S PROOF, so it is
+// fed from here instead of a second call in the create branch (EventHandlers_Router
+// stands at the 1500-line ceiling). One birth, two consumers: the custom-price
+// witness above and `GestureNativeCreateSeen` (Biotak/GestureNative.mqh), which
+// records that the TERMINAL'S OWN TOOL has just placed a drawing — the fact the
+// strip's toggle, its click-away dismissal and the orb all ask before they act.
+void ForeignDrawSeen(const string name)
 {
     s_cpForeignDrawUntil = GetTickCount() + CP_DRAW_WITNESS_MS;
+    GestureNativeCreateSeen(name);
     if(g_customPriceLineDragging)
     {
         s_drawNotGrab = true;   // the live gesture is a draw, not a grab

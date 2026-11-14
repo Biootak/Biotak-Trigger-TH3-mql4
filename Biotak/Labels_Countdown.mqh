@@ -91,7 +91,9 @@ double TradePlanStructureRange(const ENUM_TIMEFRAMES stf)
       shift = iBarShift(Symbol(), stf, fa, false);   // the bar the ATR was read on, never a shift
       if(shift < 0) shift = 0;                       // not loaded yet: the live bar, the old read
    }
-   double hi = iHigh(NULL, stf, shift), lo = iLow(NULL, stf, shift), pc = iClose(NULL, stf, shift + 1);
+   int stfBars = iBars(NULL, stf);
+   double pc = (shift + 1 < stfBars) ? iClose(NULL, stf, shift + 1) : 0.0;
+   double hi = iHigh(NULL, stf, shift), lo = iLow(NULL, stf, shift);
    if(hi <= 0.0 || lo <= 0.0 || hi < lo) return -1.0;
    double rng = hi - lo;
    if(pc > 0.0) rng = MathMax(rng, MathMax(MathAbs(hi - pc), MathAbs(lo - pc)));
@@ -205,11 +207,23 @@ bool LiveCountdownPointInside(const int mx, const int my)
 bool CreateLivePriceCountdown(const string name)
 {
    LblMark(name);   // P-PERF-38g: produced by this pass, even on the hidden/clean exits below
-   s_cdDirty = true;   // the clean-skip below is the only path that clears it
+   // P-PERF-185 (2026-10-30) — THE FLAG ANSWERS ONE QUESTION: DID THIS CALL WRITE?
+   // P-PERF-172 cleared it on entry and re-raised it per REAL delete, which fixed the
+   // switched-off branch but left the raise's own defect in place: a flag raised by
+   // ENTRY is owed by every exit, and an exit that writes nothing still bought a
+   // frame. The parked branch below (a chart scrolled away from the live bar, or a
+   // quote outside the window) wrote OBJ_NO_PERIODS onto an ALREADY parked tag once a
+   // second and returned with the flag TRUE - a FULL ChartRedraw of every object at
+   // 1 Hz, 60 a minute, 3,600 an hour, for as long as the user studies history, while
+   // the tag paints nothing. So the raise now lives in the three places that really
+   // write: the unconditional write in the disabled branch, a park that had to MOVE
+   // the tag, and the repaint block below. A still second costs reads only, and every
+   // pixel is unchanged - a write that changes nothing had no pixel to change.
    // Own switch only — never the ATR block's flags (that is the whole point).
    if(!LiveCountdownEnabled())
    {
       ObjectSetInteger(0, name, OBJPROP_TIMEFRAMES, OBJ_NO_PERIODS);
+      s_cdDirty = true;   // P-PERF-185: an unconditional write owes its frame
       g_cdTagValid = false;
       return false;
    }
@@ -237,8 +251,18 @@ bool CreateLivePriceCountdown(const string name)
    if(!ChartTimePriceToXY(0, 0, bt, price, barX, priceY)) barX = -1;
    if(barX < 0 || priceY < 0)
    {
-      if(ObjectFind(0, name) >= 0)
+      // P-PERF-185: PARKING AN ALREADY PARKED TAG IS NOT A CHANGE. The probe is the
+      // question the flag exists to answer, and this branch is a STEADY state (the
+      // user studying history, the live bar off-window), not a transition - it was
+      // reached every second and paid one property write plus a full repaint each
+      // time. A park that really moves the tag still raises the flag and still gets
+      // its frame; a park that had nothing to move now costs one read.
+      if(ObjectFind(0, name) >= 0 &&
+         ObjectGetInteger(0, name, OBJPROP_TIMEFRAMES) != OBJ_NO_PERIODS)
+      {
          ObjectSetInteger(0, name, OBJPROP_TIMEFRAMES, OBJ_NO_PERIODS);
+         s_cdDirty = true;   // the park moved the tag: one frame covers it
+      }
       g_cdTagValid = false;   // no stale rect for the click hit-test
       return false;
    }
@@ -312,8 +336,9 @@ bool CreateLivePriceCountdown(const string name)
       return true;
    }
 
-   SetLabelFont(name);
-   ObjectSetInteger(0, name, OBJPROP_FONTSIZE, fsz);   // own size over the shared one
+   s_cdDirty = true;   // P-PERF-185: the write block below always writes - the raise lives HERE, not at entry
+   ObjectSetString(0, name, OBJPROP_FONT, inpFontName);
+   ObjectSetInteger(0, name, OBJPROP_FONTSIZE, fsz);   // own size (was SetLabelFont's shared inpFontSize)
    InitATRChartLabel(name, CORNER_LEFT_UPPER, ANCHOR_LEFT_UPPER);
    ObjectSetString(0, name, OBJPROP_TEXT, text);
    ObjectSetInteger(0, name, OBJPROP_COLOR, inpCountdownColor);

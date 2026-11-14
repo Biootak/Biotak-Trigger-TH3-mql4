@@ -704,30 +704,11 @@ bool DrawStripHexToColor(const string s, color &c)
 //--- those kinds keep the pure colour and carry no tag (their row says so).
 #define DRAW_OP_DEF 100
 #define DRAW_OP_MIN   1     // 0 would be the chart's own background: invisible is a lie
-//--- set/replace ONE `[TAGvalue]`, keeping every other byte. The tag LEADS, so
-//--- `BoxMarkWrite`'s `pre` (everything before ` [BX`) keeps it and the extras of
-//--- P-DRAW-21/22 survive a colour write.
-string DrawDescTag(const string d, const string tag, const string val)
-{
-   string out = d;
-   //--- P-DRAW-136b (2026-11-01) — EVERY copy, not just the first. An orphan `[CL…`
-   //--- left without its `]` by an older build's string surgery could never be matched
-   //--- again (`StringFind` walked to a `]` that was not there), so each new colour
-   //--- prepended a FRESH tag and never removed the old one: MEASURED on his own fibo,
-   //--- six `[CL…` blocks in one description. The loop is the healer; a desc with one
-   //--- tag pays exactly the one pass it paid before.
-   while(true)
-   {
-      int at = StringFind(out, tag);
-      if(at < 0) break;
-      int e = StringFind(out, "]", at + StringLen(tag));
-      if(e <= at) break;
-      out = StringSubstr(out, 0, at) + StringSubstr(out, e + 1);
-   }
-   while(StringLen(out) > 0 && StringGetCharacter(out, 0) == ' ') out = StringSubstr(out, 1);
-   string want = tag + val + "]";
-   return (out == "") ? want : (want + " " + out);
-}
+//--- P-SIZE-1500 (2026-11-06): the tag WRITER (`DrawDescTag`) and P-HANG-02's cut are
+//--- their own owner now — one string, one cut, one place to prove it shrinks. Included
+//--- MID-FILE, exactly where the two stood: `DrawDescTag` is called from
+//--- `DrawSlotColorStore` below and from FibPen/Toolbar_B after this point.
+#include "Toolbar_TagText.mqh"
 //--- ONE value reader and ONE colour reader for every tag (`[OP…]`, `[FT…]`, `[CL…]`,
 //--- `[FL…]`), so a tag can never be parsed two ways (A-12). A colour tag's '#' is
 //--- OPTIONAL: a build that wrote the display form heals on the next read (P-DRAW-48).
@@ -818,7 +799,9 @@ string DrawTagExtract(const string d, string &user)
       int e = StringFind(rest, "]", best + StringLen(hit));
       if(e <= best) break;
       tags += StringSubstr(rest, best, e - best + 1) + " ";
-      rest = StringSubstr(rest, 0, best) + StringSubstr(rest, e + 1);
+      string cut = DrawTagCut(rest, best, e);   // P-HANG-02: the same cut, the same empty-head trap
+      if(StringLen(cut) >= StringLen(rest)) break;   // P-HANG-02 fence: the same law in the extractor
+      rest = cut;
    }
    StringTrimLeft(rest);
    StringTrimRight(rest);

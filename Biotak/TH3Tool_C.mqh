@@ -666,27 +666,24 @@ void TH3CompletePattern()
     if(!TH3SessionGetPoint(2, tC, pC)) return;
     if(!TH3SessionGetPoint(3, tD, pD)) return;
 
-    // AUTO-SEARCH: optimal frequency for this pattern (3-wave analysis).
-    // P-TH3-D4: the 3-wave analyzer still names its legs XA/AB/BC, so the
-    // placed AB/BC/CD ride those slots (A->X, B->A, C->B, D->C). No new
-    // math, just the mapping stated once.
-    FrequencySearchResult searchResults[];
-    WaveAnalysis waves;
-    double consolidationFactor;
-    int resultCount = FindOptimalFrequencyForABCD_WithLearningData(
-        tA, pA, tB, pB, tC, pC, tD, pD,
-        searchResults, waves, consolidationFactor, 5.0);
-
-    if(resultCount > 0) {
-        g_th3FreqOverride = searchResults[0].frequency;
-        g_th3FreqIndex = searchResults[0].frequencyIndex;
-
-        string chartIdStr = GetCachedChartIdStr();
-        string freqGvarName = "Biotak_TH3Freq_" + chartIdStr;
-        string indexGvarName = "Biotak_TH3FreqIdx_" + chartIdStr;
-        GlobalVariableSet(freqGvarName, g_th3FreqOverride);
-        GlobalVariableSet(indexGvarName, g_th3FreqIndex);
-    }
+    // P-TH3-FREQ-OFF (2026-11-14): the 3-wave auto-search is DORMANT. The
+    // Quantum Gear engine (TH3Pivots_B) owns the step now; a searched
+    // percentage used to overwrite g_th3FreqOverride AND every stored
+    // pattern's GV on each completion. Kept for dataset history — re-enable
+    // by uncommenting.
+    // FrequencySearchResult searchResults[];
+    // WaveAnalysis waves;
+    // double consolidationFactor;
+    // int resultCount = FindOptimalFrequencyForABCD_WithLearningData(
+    //     tA, pA, tB, pB, tC, pC, tD, pD,
+    //     searchResults, waves, consolidationFactor, 5.0);
+    // if(resultCount > 0) {
+    //     g_th3FreqOverride = searchResults[0].frequency;
+    //     g_th3FreqIndex = searchResults[0].frequencyIndex;
+    //     string chartIdStr = GetCachedChartIdStr();
+    //     GlobalVariableSet("Biotak_TH3Freq_" + chartIdStr, g_th3FreqOverride);
+    //     GlobalVariableSet("Biotak_TH3FreqIdx_" + chartIdStr, g_th3FreqIndex);
+    // }
 
     string patternName = "ABCD_Pattern_" + IntegerToString((long)GetTickCount());
     // P-TH3-D4: active FIRST, draw second. DrawABCDPattern gates the base

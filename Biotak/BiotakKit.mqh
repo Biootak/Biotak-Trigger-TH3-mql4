@@ -178,6 +178,19 @@ color DefBKTargetColor()     { return C'46,139,87'; }     // sea green Target ra
 static bool s_UIDragLive   = false;
 static int  s_UIDragPend   = REFRESH_NONE;   // flags owed to the chart
 static uint s_UIDragHeavy  = 0;              // last heavy pass (0 = none yet)
+//--- P-PERF-174 (2026-11-06): THE WINDOW IS THE PASS'S OWN PRICE, NOT 120 ms.
+//--- MEASURED (`MQL4\Logs\20261105.log`, XAUUSD,M1, palette open):
+//---   [W][PERF] mouse move breakdown: ring=0ms panel=140ms hold=0ms   x24
+//--- A palette cell crossing runs this whole dispatcher — a full domain rebuild of
+//--- ~1,450 objects — and `UI_DRAG_HEAVY_MS` allowed EIGHT of those a second. A
+//--- 140 ms pass at 8/s is 1.1 s of work per second of pointer travel, before the
+//--- paint it asks for (1,015 ms on the same chart). The pointer queue never drains
+//--- and the terminal reads as hung — the 2026-11-05 frame stops mid-move
+//--- (`[gest] id=10 ... xy=937,178`, then nothing).
+//--- So the next window is twice what the last pass cost (never below the old 120 ms,
+//--- so a cheap chart is unchanged). Same law as the repaint (Util_A P-PERF-174) and
+//--- the chase frame (P-PERF-173): a heavy pass is paced by the frame it measured.
+static uint s_UIDragHeavyCost = 0;           // what the last heavy pass cost
 
 //==============================================================================
 // REFRESH DISPATCHER — applies REFRESH_* flags returned by the menu/panels
@@ -198,7 +211,9 @@ void ApplyRefreshFlags(const int flags)
       // First call after Begin passes through; then one coalesced pass per
       // budget window. Everything between is a bare repaint (the drag's own
       // knob/chip already moved) — never a full domain redraw.
-      if(s_UIDragHeavy != 0 && tNow - s_UIDragHeavy < UI_DRAG_HEAVY_MS)
+      uint heavyWindow = s_UIDragHeavyCost * CHASE_FRAME_DUTY;
+      if(heavyWindow < UI_DRAG_HEAVY_MS) heavyWindow = UI_DRAG_HEAVY_MS;
+      if(s_UIDragHeavy != 0 && tNow - s_UIDragHeavy < heavyWindow)
       {
          // P-PERF-06: throttled follow (raw here = ~33 full repaints/s).
          ThrottledChartRedraw();
@@ -253,6 +268,9 @@ void ApplyRefreshFlags(const int flags)
    // later. Same reasoning as P-PERF-34's flag itself. See the P-PERF-40 note
    // there for the measured `waited=46..266ms` this removes.
    RepaintForDiscreteAction();
+   //--- P-PERF-174: the pass is over — its own duration is the next window's floor.
+   //--- Charged only while a gesture owns the budget (the live path this window serves).
+   if(s_UIDragLive && s_UIDragHeavy != 0) s_UIDragHeavyCost = GetTickCount() - s_UIDragHeavy;
 }
 
 //--- alias used by the panels' internal calls

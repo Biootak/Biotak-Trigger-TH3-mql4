@@ -194,9 +194,23 @@ bool CreateATRLabelSimple(const string objectPrefix, const string timeframeName,
         CacheUpdateLabel(mainObjName, mainText, textColor);
     }
 
-    if(mainCreated) SetLabelFont(mainObjName);
-    if(stepsCreated) SetLabelFont(stepsObjName);
-    if(targetsCreated) SetLabelFont(targetsObjName);
+    //--- P-LBL-14 (2026-11-02, user: «فونت بزرگ و کوچیک نمیشه، مارجین و اندازه رو
+    //    تغییر میده») — A FACE IS RE-ASSERTED, NOT ONLY CREATED.
+    //    `SetLabelFont` ran ONLY in the create branch, and P-PERF-38g replaced the
+    //    pass's bulk clear with a produced-list sweep — so after that change a
+    //    relayout KEEPS the objects, `*Created` stays false for good, and the size
+    //    the LABEL SIZE row writes never reached a label. The ROW PITCH
+    //    (`inpFontSize + lineGap`) and the centring (`CalculateTextWidth` at the new
+    //    size) DID move, which is why the grid re-spaced while every glyph stayed at
+    //    its old size: the layout followed the setting and the ink did not.
+    //    MEASURED: `ClearAllLabels` no longer deletes (`LblSweepBegin` below), so the
+    //    only remaining create path is a first pass or a new chart.
+    //    COST: zero writes on a still pass (the flag is false there); on the ONE pass
+    //    that rebuilds the grid, the same three writes the create path pays.
+    bool faceDirty = g_labelsRelayoutNeeded;
+    if(mainCreated || faceDirty) SetLabelFont(mainObjName);
+    if(stepsCreated || faceDirty) SetLabelFont(stepsObjName);
+    if(inpShowATRTargets && (targetsCreated || faceDirty)) SetLabelFont(targetsObjName);
     
     ENUM_BASE_CORNER corner = CORNER_LEFT_UPPER;
     ENUM_ANCHOR_POINT anchor = ANCHOR_LEFT_UPPER;
@@ -888,7 +902,9 @@ void DisplayATRLabels(const string objectPrefix) {
     int lineHeight = GetLabelLineHeight(inpShowATRTargets, rowSpacing);
     
     int renderedCount = 0;
-    for(int i = 0; i < ArraySize(timeframes); i++) {
+    // The loop bound is the SMALLEST of the three sibling arrays, never `timeframes`' own.
+    int nTimeframeRows = MathMin(MathMin(ArraySize(timeframes), ArraySize(tfMinutes)), ArraySize(STANDARD_COLORS));
+    for(int i = 0; i < nTimeframeRows; i++) {
         double atrValue = GetATRForTimeframe(tfMinutes[i]);
         if(atrValue <= 0 || atrValue == EMPTY_VALUE) continue;
         
@@ -1021,12 +1037,11 @@ string TradePlanExportFileName()
     return("tradeplan-auto-" + Symbol() + ".log");
 }
 
-// One line to BOTH sinks: Experts log (Print) + our auto file (when open).
 void TpxLine(const string s)
 {
     Print(s);
-    if(s_tpxHandle != INVALID_HANDLE)
-        FileWriteString(s_tpxHandle, s + "\n");
+    // A line the disk cannot hold is NOT a silent success — the handle is dropped on the first failure.
+    if(s_tpxHandle != INVALID_HANDLE && !FileWriteString(s_tpxHandle, s + "\n")) { FileClose(s_tpxHandle); s_tpxHandle = INVALID_HANDLE; }
 }
 
 void TradePlanExportBegin()

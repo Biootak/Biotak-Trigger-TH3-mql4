@@ -483,7 +483,10 @@ bool PnlClickFallback(const int cx,const int cy)
    // the card, so the pixels are its, never the card row underneath.
    if(PnlPalettePointInside(cx,cy)) return false;
    if(g_PnlDragItem >= 0 || g_PnlMoveItem >= 0) return false;   // live gesture
-   if(!PnlCardPointInside(cx, cy)) return false;
+   // P-UI-228: the dropdown popover is the card's own surface even where it
+   // hangs BELOW the card's rect (the last rows of a 4+ option list do) — the
+   // card-bound test used to send those clicks to the name router / chart.
+   if(!PnlCardPointInside(cx, cy) && !PnlDdContains(cx, cy)) return false;
    s_PnlClickChannel = true;
    PnlHandleMouseMove(cx, cy, false, true);      // the SAME dispatch, same owner
    s_PnlClickChannel = false;

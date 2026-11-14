@@ -831,6 +831,7 @@ int OnInitHandler() {
     } else {
         g_customTHStartPrice = 0.0;
         g_thStartPointType = inpTHStartPointType;
+        g_startPointOverride = -1;   // no panel override yet; dialog seed rules
         g_customPriceKeyboardOverride = false;
         CustomPriceForgetPlacement();
         DEBUG_PRINT("OnInit: Using default mode (no custom price)");

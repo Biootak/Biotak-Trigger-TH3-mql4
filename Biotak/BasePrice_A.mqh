@@ -146,6 +146,19 @@ int GetSymbolStateIndex()
     }
     
     // Try to acquire lock
+    // P-HANG-01 (2026-11-02) — NO WAIT INSIDE THE INTERFACE THREAD. This loop
+    // used to call `Sleep(LOCK_RETRY_DELAY_MS)` (20 ms x 5 = up to 80 ms). MQL's
+    // own reference for `Sleep` says it outright: «The Sleep() function can't be
+    // called for custom indicators, since indicators are executed in the
+    // interface thread and should not slow it down» — the reference card lives at
+    // BasePriceHistoryManager.mqh:120-145, where the same class was already ruled
+    // on and removed. In an indicator the call is ignored, so the five attempts
+    // were already five immediate checks `GlobalVariableCheck` apart; dropping the
+    // call changes no decision it could ever make. The stale-release above is what
+    // owns a leftover lock, and the caller (`GetCachedSymbolStateIndex`) re-asks
+    // on its next call instead of blocking this one.
+    // MEASURED 2026-11-04, MQL4\Logs\20261104.log: "failed to acquire lock"=0,
+    // "Stale lock detected"=0 across 5,157 lines — this path is cold.
     bool lockAcquired = false;
     for(int attempt = 0; attempt < LOCK_MAX_ATTEMPTS; attempt++)
     {
@@ -158,7 +171,6 @@ int GetSymbolStateIndex()
             lockAcquired = true;
             break;
         }
-        Sleep(LOCK_RETRY_DELAY_MS);
     }
     
     if(!lockAcquired)

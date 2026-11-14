@@ -59,10 +59,9 @@ void HotkeyAudit()
    keys[n] = inpTriggerLevelsKey;names[n] = "Trigger levels";   n++;
    keys[n] = inpStepModeKey;     names[n] = "Step mode";        n++;
 #ifndef BUILD_LITE
-   // TH3TOOL-OFF (2026-10-24): the V key no longer arms anything, so the conflict
-   // table must not advertise it either — a registered-but-dead key is the same
-   // lie as a ring button that draws nothing.
-   //keys[n] = inpTH3ToolKey;      names[n] = "TH3 tool";         n++;
+   // TH3TOOL-ON (2026-11-14): the V arm is live again — the audit must name a
+   // conflict on it like every other live key.
+   keys[n] = inpTH3ToolKey;      names[n] = "TH3 tool";         n++;
    keys[n] = inpHTFKey;          names[n] = "HTF candles";      n++;
 #endif
    keys[n] = inpATRLabelsKey;    names[n] = "ATR labels";       n++;
@@ -71,6 +70,12 @@ void HotkeyAudit()
    keys[n] = inpResetKey;        names[n] = "Reset overrides";  n++;
    keys[n] = inpLogDumpKey;      names[n] = "Log dump";         n++;
    keys[n] = inpCountdownKey;    names[n] = "Countdown tag";    n++;
+#ifndef BUILD_LITE
+   // P-KEY-BK-01: the base knot's door (BiotakPanels_Life's KEYDOWN branch). It is
+   // registered here so the attach can NAME a conflict instead of leaving the user
+   // with a key that answers nothing — the whole point of P-UI-185's audit.
+   keys[n] = inpBaseKnotKey;     names[n] = "Base Knot";      n++;
+#endif
    for(int i = 0; i < n; i++)
    {
       string k = keys[i];
@@ -105,6 +110,11 @@ void DeleteAllIndicatorObjects(bool deepCleanup = false) {
 
     if(deepCleanup) {
         ObjectsDeleteAll(0, inpObjectPrefix);   // REASON_REMOVE: wipe everything incl. Base/Knot
+        // P-UI-226 (2026-11-05): UI families whose names do not start with
+        // inpObjectPrefix (DrawStrip "PnlDrawS_", panels "BiotakMenuV2_<id>_Pnl")
+        // would otherwise float forever after a remove-and-re-add deploy.
+        ObjectsDeleteAll(0, "PnlDrawS_", -1, -1);
+        ObjectsDeleteAll(0, "BiotakMenuV2_" + GetCachedChartIdStr() + "_", -1, -1);
     } else {
         // P-BK-01: TF-switch / parameter rebuilds must NOT wipe the user's
         // Base/Knot drawings — they are an independent layer that survives
@@ -161,6 +171,13 @@ void EmergencyCleanupIndicatorObjects(const string indicatorPrefix)
     int total = ObjectsTotal(0, -1, -1);
     int prefixLen = StringLen(indicatorPrefix);
     int deleted = 0;
+    // P-DEL-BULK: ONE window around the whole sweep, opened before the first
+    // delete. It used to be set/cleared INSIDE the loop, so the flag was false
+    // again for every object after the first and only the last iteration's tail
+    // survived — the same end state by luck (the tail is re-armed per delete),
+    // but a reader copies the in-loop shape and gets a wipe that leaks all but
+    // one event. Same idiom as EventHandlers_Deinit.mqh:153/:402.
+    g_suppressDeleteEvents = true;
     for(int i = total - 1; i >= 0; i--) {
         string objName = ObjectName(0, i);
         if(objName == "") continue;
@@ -168,11 +185,10 @@ void EmergencyCleanupIndicatorObjects(const string indicatorPrefix)
         if(StringSubstr(objName, 0, prefixLen) != indicatorPrefix) continue;
         if(StringFind(objName, "_BK_") >= 0) continue;   // P-BK-01: user drawings have no expiry
         CacheRemoveObject(objName);
-        g_suppressDeleteEvents = true;
-        g_suppressDeleteEventsUntilMs = GetTickCount() + 250;
         if(ObjectDelete(0, objName)) deleted++;
-        g_suppressDeleteEvents = false;
     }
+    g_suppressDeleteEventsUntilMs = GetTickCount() + 250;
+    g_suppressDeleteEvents = false;
     _LOG_GATE_I Print("[I][GEN] Emergency cleanup deleted=", deleted,
                       " | before=", total, " | after=", ObjectsTotal(0, -1, -1));
     InvalidateObjectCountCache();

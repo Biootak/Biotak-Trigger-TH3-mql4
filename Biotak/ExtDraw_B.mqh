@@ -263,9 +263,20 @@ bool DrawUnifiedLevel(
 //| UNIFIED HELPER: Draw Single Zone with Unified Logic              |
 //|                  :                                               |
 //+------------------------------------------------------------------+
-void DrawFactorBoundaryLines(const string objectPrefix, const double highPrice, 
+void DrawFactorBoundaryLines(const string objectPrefix, const double highPrice,
                               const double lowPrice, const double factor, const double stepSize)
 {
+    // The two anchors are written to OBJ_HLINE/OBJ_TEXT; a non-finite value here
+    // would be installed on the chart as garbage ink (or crash the writer), so the
+    // whole family is refused, never any one of its four pieces.
+    if(!MathIsValidNumber(highPrice) || !MathIsValidNumber(lowPrice) || highPrice <= 0.0 || lowPrice <= 0.0)
+    {
+        ObjectDelete(0, objectPrefix + "Factor_High");
+        ObjectDelete(0, objectPrefix + "Factor_Low");
+        ObjectDelete(0, objectPrefix + "Factor_High_Label");
+        ObjectDelete(0, objectPrefix + "Factor_Low_Label");
+        return;
+    }
     // Skip drawing High/Low lines when Custom Price mode is active
     // In Custom Price mode, user defines their own reference point (like other modes)
     if(g_thStartPointType == TH_START_POINT_CUSTOM_PRICE) {
@@ -284,40 +295,43 @@ void DrawFactorBoundaryLines(const string objectPrefix, const double highPrice,
     
     // ========== Draw Historical HIGH line ==========
     string highLineName = objectPrefix + "Factor_High";
-    if(ObjectFind(0, highLineName) < 0) {
-        ObjectCreate(0, highLineName, OBJ_HLINE, 0, 0, highPrice);
-    }
+    // A create that fails (name taken by an incompatible type) must not fall through
+    // to ObjectSet* on the wrong object — the family for this anchor is skipped, the
+    // other three stay painted.
+    bool gotHighLine = (ObjectFind(0, highLineName) >= 0);
+    if(!gotHighLine) gotHighLine = ObjectCreate(0, highLineName, OBJ_HLINE, 0, 0, highPrice);
+    if(gotHighLine) {
     ObjectSetDouble(0, highLineName, OBJPROP_PRICE, highPrice);
     ObjectSetInteger(0, highLineName, OBJPROP_COLOR, inpHighColor);
     ObjectSetInteger(0, highLineName, OBJPROP_STYLE, inpHighStyle);
     ObjectSetInteger(0, highLineName, OBJPROP_WIDTH, inpHighWidth);
     ObjectSetInteger(0, highLineName, OBJPROP_SELECTABLE, false);
     ObjectSetInteger(0, highLineName, OBJPROP_SELECTED, false);
-    ObjectSetString(0, highLineName, OBJPROP_TOOLTIP, 
-        StringFormat("Historical HIGH | %s | Range: %.0f pips", 
+    ObjectSetString(0, highLineName, OBJPROP_TOOLTIP,
+        StringFormat("Historical HIGH | %s | Range: %.0f pips",
             DoubleToString(highPrice, Digits), rangePips));
-    
+    }
     // ========== Draw Historical LOW line ==========
     string lowLineName = objectPrefix + "Factor_Low";
-    if(ObjectFind(0, lowLineName) < 0) {
-        ObjectCreate(0, lowLineName, OBJ_HLINE, 0, 0, lowPrice);
-    }
+    bool gotLowLine = (ObjectFind(0, lowLineName) >= 0);
+    if(!gotLowLine) gotLowLine = ObjectCreate(0, lowLineName, OBJ_HLINE, 0, 0, lowPrice);
+    if(gotLowLine) {
     ObjectSetDouble(0, lowLineName, OBJPROP_PRICE, lowPrice);
     ObjectSetInteger(0, lowLineName, OBJPROP_COLOR, inpLowColor);
     ObjectSetInteger(0, lowLineName, OBJPROP_STYLE, inpLowStyle);
     ObjectSetInteger(0, lowLineName, OBJPROP_WIDTH, inpLowWidth);
     ObjectSetInteger(0, lowLineName, OBJPROP_SELECTABLE, false);
     ObjectSetInteger(0, lowLineName, OBJPROP_SELECTED, false);
-    ObjectSetString(0, lowLineName, OBJPROP_TOOLTIP, 
-        StringFormat("Historical LOW | %s | Range: %.0f pips", 
+    ObjectSetString(0, lowLineName, OBJPROP_TOOLTIP,
+        StringFormat("Historical LOW | %s | Range: %.0f pips",
             DoubleToString(lowPrice, Digits), rangePips));
-    
+    }
     // ========== Draw HIGH label ==========
     string highLabelName = objectPrefix + "Factor_High_Label";
     datetime _lblTime1 = CacheGetFrameTime();
-    if(ObjectFind(0, highLabelName) < 0) {
-        ObjectCreate(0, highLabelName, OBJ_TEXT, 0, _lblTime1, highPrice);
-    }
+    bool gotHighLabel = (ObjectFind(0, highLabelName) >= 0);
+    if(!gotHighLabel) gotHighLabel = ObjectCreate(0, highLabelName, OBJ_TEXT, 0, _lblTime1, highPrice);
+    if(gotHighLabel) {
     ObjectSetDouble(0, highLabelName, OBJPROP_PRICE, highPrice);
     ObjectSetInteger(0, highLabelName, OBJPROP_TIME, _lblTime1);
     ObjectSetInteger(0, highLabelName, OBJPROP_COLOR, inpHighColor);
@@ -328,12 +342,12 @@ void DrawFactorBoundaryLines(const string objectPrefix, const double highPrice,
         StringFormat("  HIGH %s | Range: %.0f pips | F=%.2f | Step: %.1f pips",
             DoubleToString(highPrice, Digits), rangePips, factor, stepPips));
     ObjectSetInteger(0, highLabelName, OBJPROP_SELECTABLE, false);
-    
+    }
     // ========== Draw LOW label ==========
     string lowLabelName = objectPrefix + "Factor_Low_Label";
-    if(ObjectFind(0, lowLabelName) < 0) {
-        ObjectCreate(0, lowLabelName, OBJ_TEXT, 0, _lblTime1, lowPrice);
-    }
+    bool gotLowLabel = (ObjectFind(0, lowLabelName) >= 0);
+    if(!gotLowLabel) gotLowLabel = ObjectCreate(0, lowLabelName, OBJ_TEXT, 0, _lblTime1, lowPrice);
+    if(gotLowLabel) {
     ObjectSetDouble(0, lowLabelName, OBJPROP_PRICE, lowPrice);
     ObjectSetInteger(0, lowLabelName, OBJPROP_TIME, _lblTime1);
     ObjectSetInteger(0, lowLabelName, OBJPROP_COLOR, inpLowColor);
@@ -344,6 +358,7 @@ void DrawFactorBoundaryLines(const string objectPrefix, const double highPrice,
         StringFormat("  LOW %s | Range: %.0f pips | F=%.2f | Step: %.1f pips", 
             DoubleToString(lowPrice, Digits), rangePips, factor, stepPips));
     ObjectSetInteger(0, lowLabelName, OBJPROP_SELECTABLE, false);
+    }
 }
 
 //+------------------------------------------------------------------+

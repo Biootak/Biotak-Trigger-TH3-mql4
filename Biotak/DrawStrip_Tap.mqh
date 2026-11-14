@@ -20,10 +20,16 @@ bool DrawStripColorCommit(const int slot, const color c, const bool remember=tru
    if(s_dsObj == "" || ObjectFind(0, s_dsObj) < 0) return false;
    //--- P-PAL-21: the strip's own RECENT ring went with its board (nothing paints
    //--- it any more); the cards' palette keeps the history this product shares.
+   DrawColorTraceBegin(s_dsObj, slot);
+   DrawColorTraceAt("undo", s_dsObj, slot);
    DrawStripUndoPush();
+   DrawColorTraceAt("fill-show", s_dsObj, slot);
    if(slot == DRAW_SLOT_FILLCLR) DrawStripFillShowGroup();   // P-DRAW-64: a colour is a fill
+   DrawColorTraceAt("write", s_dsObj, slot);
    DrawStripWriteValue(slot, (double)(int)c, remember);
+   DrawColorTraceAt("mid", s_dsObj, slot);
    if(slot == DRAW_SLOT_COLOR) BoxMidSyncGroup();   // P-DRAW-64a: the level wears the border
+   DrawColorTraceEnd(s_dsObj, slot);
    return true;
 }
 

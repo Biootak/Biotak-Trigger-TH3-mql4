@@ -528,7 +528,7 @@ double HTFChartIndexAt(const datetime t)
       datetime t1 = iTime(_Symbol, p, 1);
       idx = (t0 > 0 && t1 > 0 && t0 > t1 && t > t0)
             ? -(double)(t - t0) / (double)(t0 - t1)
-            : (i < 0 ? Bars - 1 : 0);   // -1 = older than the oldest loaded bar
+            : (i < 0 ? (Bars > 0 ? Bars - 1 : -1) : 0);   // -1 = older than the oldest loaded bar
    }
    else
    {
@@ -555,6 +555,7 @@ datetime HTFChartTimeAt(const double idx)
       return t0 + (datetime)MathRound((-idx) * (double)(t0 - t1));
    }
    int i = (int)MathCeil(idx);
+   if(Bars <= 0) return t0;
    if(i > Bars - 1) i = Bars - 1;
    if(i < 1) return t0;
    datetime ti = iTime(_Symbol, p, i);

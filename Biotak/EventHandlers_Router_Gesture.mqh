@@ -522,7 +522,7 @@ void RoutCustomPriceGesture(const int id, const long &lparam, const double &dpar
                 //
                 // `s_ownGrabPrice` is read twice above (the draw's rollback and the
                 // settle's echo test), so the clear comes after both. It used to be
-                // written at every claim and never cleared: `CustomPriceForeignDrawSeen`
+                // written at every claim and never cleared: `ForeignDrawSeen`
                 // rolls the line back to it on ANY foreign OBJECT_CREATE and opens the
                 // 600 ms window that refuses every grab — so the next box or fib the
                 // user drew teleported the line to a price from a gesture that ended

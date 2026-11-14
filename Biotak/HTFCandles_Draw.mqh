@@ -547,11 +547,14 @@ void DrawHTFCandleCore(const int i, const datetime ot, const datetime nt,
 //+------------------------------------------------------------------+
 bool UpdateHTFFormingCandle()
 {
-   if(!g_UI.showHTF || Bars < 2) return false;
+   // P-HTF-DRAW: the gates below used to LEAVE the forming HTF objects behind, so a
+   // `showHTF=false` (or an impossible TF) still showed the last drawn candle on the
+   // chart forever. A refused path owns the objects it would have drawn.
+   if(!g_UI.showHTF || Bars < 2) { DeleteHTFCandles(); return false; }
    int tf = ResolveHTFPeriod();
    // P-HTF-TOP: `>=` — a rung equal to the chart TF draws (the monthly overlay on
    // a monthly chart IS the structure rung there); only a rung BELOW it is nothing.
-   if(tf <= 0 || tf < (int)Period()) return false;
+   if(tf <= 0 || tf < (int)Period()) { DeleteHTFCandles(); return false; }
 
    // P-HTF-SYN: a 6M/12M rung has no terminal series, and its bar's open is calendar
    // arithmetic (free) — so the throttle check below still runs BEFORE any read,

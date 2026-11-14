@@ -641,8 +641,24 @@ int PaletteApplyColor(const int kind,const color clr,const bool remember=true)
       // the strip's writer too (P-DRAW-130: a preview must not learn the kind's
       // memory either), and the ring fills on the click's own apply only — the same
       // law line 619 gives every other kind.
+      // P-PERF-182 (2026-11-06) — THE DRAWING'S INK IS NOT A DOMAIN INPUT.
+      // MEASURED, and this is the branch the freeze ends on: every later frame in this
+      // file's own history ends at `[drawstrip] PALAPPLY …` and nothing after it
+      // (P-PERF-174: a palette cell crossing is a full ~1,450-object rebuild, measured
+      // `[W][PERF] mouse move breakdown: panel=140ms`; P-PERF-175/177: the paint it
+      // asked for was a ~1,015 ms frame on the interface thread). This arm returned
+      // REFRESH_BUFFERS, so each crossing of the colour grid rebuilt every level, every
+      // label and every overlay of the indicator — and NOT ONE of them reads this
+      // colour: `PAL_DRAW_BORDER`/`PAL_DRAW_FILL` are answered from the DRAWING's own
+      // slot (DrawStripPalTargetColor), and no render pass asks this kind. The pick IS
+      // owed a frame, and it already owns one: DrawStripPalTargetApply sets
+      // `s_dsPalRepaint`, and the entry's bridge spends it ONCE after this route
+      // returns (`DrawStripPaint` + the pacer, TH3.mq4:423). So the domain rebuild was
+      // pure cost with zero output — the same answer the TRANSPARENCY half of these
+      // two kinds has given since P-PAL-19 (line 749: «the drawing carries it; the
+      // indicators do not move»), and the only thing that differed was the channel.
       case PAL_DRAW_BORDER:
-      case PAL_DRAW_FILL:      DrawStripPalTargetApply(clr, remember); if(remember) PushPalRecent(clr); return REFRESH_BUFFERS;
+      case PAL_DRAW_FILL:      DrawStripPalTargetApply(clr, remember); if(remember) PushPalRecent(clr); return REFRESH_NONE;
       case PAL_ZONE_EDGE_TOP:    g_zoneEdgeTopColor = clr;    break;
       case PAL_ZONE_EDGE_BOTTOM: g_zoneEdgeBottomColor = clr; break;
       default:                return REFRESH_NONE;

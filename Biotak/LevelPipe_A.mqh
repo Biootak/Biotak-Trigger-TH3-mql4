@@ -1423,12 +1423,15 @@ void RenderTriggerLines(
 //+------------------------------------------------------------------+
 void CleanupSurplusPipeline(
     const SModeConfig &config,
-    const int maxLogicalStep)
+    const int maxAboveStep,
+    const int maxBelowStep)
 {
     // During a hand-set drag (custom-price or step-1), do lightweight throttled
     // cleanup instead of skipping entirely. P-UI-98i: the step-1 drag re-steps
-    // the ladder live like the line's drag, so it owns the same throttle - a
-    // full surplus sweep mid-gesture deletes under the hand.
+    // the ladder live like the line's drag, so it owns the same throttle. With
+    // the per-side ceiling below, the walk can only reach names the frame that
+    // just ran did NOT produce - a gesture cannot own one - so the throttle is
+    // purely a cost bound, not a safety fence.
     if(g_customPriceLineDragging || g_s1DragLive) {
         static uint s_lastDragCleanupMs = 0;
         uint nowMs = GetTickCount();
@@ -1471,16 +1474,42 @@ void CleanupSurplusPipeline(
     // may never be guarded by the flag that turns the family off, and the OFF
     // state is handled explicitly, one branch above.
     //======================================================================
-    const int zoneCleanupFrom = maxLogicalStep + 1;
-    CleanupSurplusObjects(config.objectPrefix + config.modeName + "_Zone_Above_", zoneCleanupFrom);
-    CleanupSurplusObjects(config.objectPrefix + config.modeName + "_Zone_Below_", zoneCleanupFrom);
+    // P-LEVEL-FOREIGN-03 (2026-11-08) — THE CEILING IS PER SIDE
+    //
+    // This walk used to take ONE `maxLogicalStep` = max(above, below) and sweep
+    // BOTH name families from it. The two sides do not grow together:
+    // LevelSplitCounts hands the budget to the side the LIVE PRICE is on
+    // (`toward = min(N + offLvls, total - minCtx)`), so dragging the custom-price
+    // anchor away from the live price SHRINKS the far side on every frame. With a
+    // single shared ceiling, every rung the short side lost kept its object: its
+    // index sat BELOW the long side's ceiling, so this walk never reached it, and
+    // the render only asserts the names the build produces - so nothing ever
+    // re-priced it or deleted it either. It stayed exactly where the frame that
+    // produced it had painted it, which is the user's report («چرا سطوح ها درست
+    // پاک و اپدیت نمیشه ... این پایین همه جمع میشه») and the screenshot that came
+    // with it: two zone grids on the SAME pitch and a different phase, the second
+    // one only below the dragged marker.
+    //
+    // A side's own ceiling is the newest logical step IT JUST PRODUCED (both
+    // arrive from `lines[]`, which carries each rung's step and direction). A name
+    // above its own side's ceiling is, by construction, a name this render does
+    // not produce - so the walk keeps its one job ("remove what THIS render no
+    // longer produces") and still never touches a produced name: the ceiling is
+    // the max produced index, not a count of anything.
+    //======================================================================
+    int aboveCleanupFrom = maxAboveStep + 1;
+    int belowCleanupFrom = maxBelowStep + 1;
+    if(aboveCleanupFrom < 1) aboveCleanupFrom = 1;   // 0 produced -> sweep 1..N
+    if(belowCleanupFrom < 1) belowCleanupFrom = 1;
+    CleanupSurplusObjects(config.objectPrefix + config.modeName + "_Zone_Above_", aboveCleanupFrom);
+    CleanupSurplusObjects(config.objectPrefix + config.modeName + "_Zone_Below_", belowCleanupFrom);
     CleanupSurplusObjects(config.objectPrefix + config.modeName + "_Zone_Center_", 1);
     
     // Cleanup surplus lines and their labels
-    CleanupSurplusObjects(config.objectPrefix + config.modeName + "_Above_", maxLogicalStep + 1);
-    CleanupSurplusObjects(config.objectPrefix + config.modeName + "_Below_", maxLogicalStep + 1);
-    CleanupSurplusObjects(config.objectPrefix + config.modeName + "_Above_", maxLogicalStep + 1, 6, "_Label");
-    CleanupSurplusObjects(config.objectPrefix + config.modeName + "_Below_", maxLogicalStep + 1, 6, "_Label");
+    CleanupSurplusObjects(config.objectPrefix + config.modeName + "_Above_", aboveCleanupFrom);
+    CleanupSurplusObjects(config.objectPrefix + config.modeName + "_Below_", belowCleanupFrom);
+    CleanupSurplusObjects(config.objectPrefix + config.modeName + "_Above_", aboveCleanupFrom, 6, "_Label");
+    CleanupSurplusObjects(config.objectPrefix + config.modeName + "_Below_", belowCleanupFrom, 6, "_Label");
     
     // Legacy cleanup
     string midpointName = config.objectPrefix + config.modeName + "_Midpoint_0";

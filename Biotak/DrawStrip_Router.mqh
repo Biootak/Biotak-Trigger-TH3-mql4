@@ -121,6 +121,20 @@ void DrawStripGripMove(const int mx, const int my, const bool left)
 #define DSTRIP_DRAG_HOLD_OFF_MS 400   // the drag heartbeat's own silence window
 static uint   s_dsDragMs  = 0;         // last OBJECT_DRAG seen (the terminal's voice)
 static string s_dsDragObj = "";        // the object it named
+//--- P-DEL-PAINT (2026-11-04) — ONE FULL REPAINT PER BURST, NOT PER OBJECT.
+//--- MEASURED 2026-11-04 in the live journal at the shot chart's 1,458 objects:
+//---   [W][PERF] chart event OBJ_DELETE(id=6) [indicator=0 ui=1015 settle=0 panels=0] took 1015ms
+//--- — the UI handler's whole cost was the hand-delete branch's `ChartRedraw()`
+//--- (line 997), i.e. ~1 s for ONE repaint of that chart. A bulk delete from
+//--- another program (a script, an EA, a template) or a multi-object Delete key
+//--- therefore spends ~1 s PER OBJECT and the terminal reads as hung: MEASURED
+//--- on the 2026-11-04 shot run, the harness's own `DrawStripClose` (≈100 objects)
+//--- stopped the interface thread for minutes. The repaint is owed ONCE per
+//--- burst — the first delete pays it and each later frame already shows every
+//--- earlier removal — so the window below coalesces, and the witness proves
+//--- what a paid repaint really costs.
+#define DSTRIP_DELPAINT_MS 250           // one repaint per burst window
+static uint   s_dsDelPaintMs = 0;       // last hand-delete repaint
 bool DrawStripDragLive()
 { return (s_dsDragMs != 0 && GetTickCount() - s_dsDragMs < DSTRIP_DRAG_HOLD_OFF_MS); }
 //--- Called from the router's own OBJECT_DRAG branch, ABOVE every guard below (a
@@ -182,6 +196,7 @@ void DrawStripHoldLatch(const int mx, const int my)
    if(BaseKnotViewOwned())     { if(!s_dsOpen) DrawStripDiagEmit("[drawstrip] latch blocked: baseknot view owned"); return; }
    if(TH3SessionActive() || TH3BaseMarkArmed()) { if(!s_dsOpen) DrawStripDiagEmit("[drawstrip] latch blocked: th3 session"); return; }
    if(LegMeasureSessionActive()) { if(!s_dsOpen) DrawStripDiagEmit("[drawstrip] latch blocked: leg measure session"); return; }
+   if(PathGestureLive())         { if(!s_dsOpen) DrawStripDiagEmit("[drawstrip] latch blocked: path session"); return; }
    if(g_waitingForCustomPriceClick) { if(!s_dsOpen) DrawStripDiagEmit("[drawstrip] latch blocked: waiting for custom price click"); return; }
    // P-UI-113j: NAME THE PRESS'S OWN DRAWING - and name it even while the strip is
    // OPEN, because the release that follows belongs to the same press and the
@@ -270,9 +285,21 @@ bool DrawStripClickToggle(const string nm, const bool wasDrag)
     if(DrawIsHTFObject(nm)) return false;   // HTF candles never toggle or open the strip
     if(wasDrag) return false;               // P-UI-113d: a drag-release never toggles
     if(DrawStripDragLive()) return false;   // P-UI-130: the terminal is still moving it
+    //--- P-TOOL-DRAW-01 (2026-11-13): THE TERMINAL'S OWN TOOL OWNS THIS CLICK.
+    //--- Scoped to a click that NAMES A FOREIGN DRAWING: a strip cell is DK_NONE and a
+    //--- drawing of ours is `DrawIsIndicatorObject`, so neither can ever be refused here —
+    //--- only the trend line / box / fib the terminal has just placed under the hand.
+    if(!DrawIsIndicatorObject(nm) && DrawKindOf(nm) != DK_NONE && GestureNativeToolOwns())
+    {
+       DrawStripDiagEmit("[drawstrip] gate: the terminal's tool owns this click obj=\"" + nm +
+             "\" nat=" + IntegerToString((int)GestureNativeDrawAge()) +
+             " nativ=\"" + GestureNativeDrawName() + "\" drag=" +
+             IntegerToString(GestureGrabBlocked() ? 1 : 0));
+       return false;
+    }
     if(g_PnlOpen >= 0) return false;        // modal card/mini owns clicks
     if(BaseKnotSessionActive() || TH3SessionActive() || TH3BaseMarkArmed() ||
-       LegMeasureSessionActive() || g_waitingForCustomPriceClick) return false;
+       LegMeasureSessionActive() || PathGestureLive() || g_waitingForCustomPriceClick) return false;
     if(s_dsOpen)
     {
         if(nm == s_dsObj)
@@ -328,6 +355,27 @@ bool DrawStripClickToggle(const string nm, const bool wasDrag)
           ((bool)ObjectGetInteger(0, nm, OBJPROP_SELECTED) ? "true" : "false"));
     return DrawStripClickFamily();
 }
+//--- P-DRAW-146 (ported from the MT5 twin, 2026-11-08) — "ON THE DRAWING" IS ASKED
+//--- OF THE DRAWING. A P-UI-113i release test used `DrawObjectAtCached`, whose walk
+//--- REFUSES every `inpObjectPrefix` name (the harmonics, the levels, the boxes have
+//--- their own owners) — while the STRIP is opened by the terminal's own
+//--- `CHARTEVENT_OBJECT_CLICK`, which hands over `sparam` with NO hit test, and
+//--- `DrawStripOpenAt` only asks `DrawKindOf` (a type lookup). A prefixed box therefore
+//--- OPENED the strip but its own release did not resolve to it:
+//---   [drawstrip] click opened on "THLevels_BK_..." -> the release read as an
+//---   outside click -> DrawStripClose -> the twin OBJECT_CLICK re-opened it.
+//--- MEASURED on MT5 as the user's «هی بسته میشه»; the same shape is on MT4.
+//--- The cure is to ask the SERVED object its own shape and selected handles, which
+//--- no namespace can hide; the walk stays as the third answer for the drawings only
+//--- it can name.
+bool DrawStripPressOnServed(const int mx, const int my)
+{
+   if(s_dsObj == "" || ObjectFind(0, s_dsObj) < 0) return false;
+   if(DrawHitObject(s_dsObj, mx, my)) return true;          // its own drawn shape
+   if(DrawHitSelectedHandle(s_dsObj, mx, my)) return true;  // its native controls
+   return (DrawObjectAtCached(mx, my) == s_dsObj);          // the walk, for the rest
+}
+
 //--- P-UI-113i (2026-09-24): RELEASE OWNERSHIP IS GEOMETRY, NOT SELECTION STATE.
 //--- User proof: the same left release works while the drawing is unselected and
 //--- closes the strip while that drawing is selected. The old dismissal asked
@@ -345,7 +393,9 @@ bool DrawStripReleaseOnDrawing(const string pressedName, const int px, const int
    // release there is no earlier answer worth trusting, so this fallback takes a
    // live hit test instead of inheriting the same pixel's last 400 ms owner.
    DrawHitCacheClear();
-   return (DrawObjectAtCached(px, py) == s_dsObj);
+   //--- P-DRAW-146: the served object answers about itself first — the walk refuses
+   //--- `inpObjectPrefix` names, and a served BaseKnot box / level is one of those.
+   return DrawStripPressOnServed(px, py);
 }
 
 //--- THE EVENT ROUTER. Called from the entry's OnChartEvent tail (Full only):
@@ -379,7 +429,18 @@ bool DrawStripOnEvent(const int id, const long &lparam, const double &dparam, co
       //--- P-DRAW-64 addendum 6: the drag event stamps, and it ARMS the move memo, so
       //--- a frame the terminal coalesces away is still covered by the hand's own stream.
       FillChildStampArm(sparam);
-      FillChildSync(sparam);
+      bool evDirty = FillChildSync(sparam);
+      //--- P-EVT-PAINT (2026-11-04) — THE FLUSH IS OWED BY A WRITE, NOT BY AN EVENT.
+      //--- MEASURED 2026-11-04 in the live journal at the shot chart's 1,458 objects:
+      //---   [W][PERF] chart event OBJ_DELETE(id=6) [indicator=0 ui=1015 …] took 1015ms
+      //--- and the branch's own DELTIME probe never fired (<20 ms), so the second of
+      //--- that event was the `ChartRedraw()` below. The same call stood here
+      //--- UNCONDITIONALLY: every OBJECT_CHANGE — i.e. every property write from the
+      //--- terminal's dialog, from the strip, or from any other program on the chart —
+      //--- bought a full repaint, whether or not a follower had moved. A still frame
+      //--- pays zero writes, so it owes zero frames: the four syncs already answer
+      //--- whether they wrote, and only their answer buys the flush (P-DRAW-74b-f's
+      //--- drag frame is preserved where it was earned — a moved stack IS a write).
       //--- P-DRAW-64d (2026-09-27): THE LEVEL RIDES THE SAME EVENT. The mid line's own
       //--- sync sat two hundred lines down, BELOW the shut-strip guard — so a box dragged
       //--- with the strip shut kept its pre-drag level until the pump's 2 s pass (the
@@ -389,9 +450,9 @@ bool DrawStripOnEvent(const int id, const long &lparam, const double &dparam, co
       //--- and the hand's own cadence IS the cadence (the realtime law — a 50 ms cap on
       //--- a hairline is three frames the user explicitly refused). The pump stays the
       //--- net for gestures that fire no event at all.
-      BoxMidSync(sparam);
-      FibPenSync(sparam, false);   // P-DRAW-74b: the pair rides the same event (reads on a still frame)
-      PenStackSync(sparam, false);   // P-DRAW-74c: and the line's rows ride it too
+      if(BoxMidSync(sparam)) evDirty = true;
+      if(FibPenSync(sparam, false)) evDirty = true;   // P-DRAW-74b: the pair rides the same event
+      if(PenStackSync(sparam, false)) evDirty = true;   // P-DRAW-74c: and the line's rows ride it too
       //--- P-DRAW-128 (2026-10-13) — AND THE NATIVE SURFACE'S COLOUR IS LEARNED.
       //--- The terminal's own properties dialog and floating toolbar write
       //--- OBJPROP_COLOR directly and land HERE as OBJECT_CHANGE — the one channel
@@ -414,7 +475,18 @@ bool DrawStripOnEvent(const int id, const long &lparam, const double &dparam, co
       // so a resized fibo's stack trailed one frame behind for the whole gesture
       // («موقع ریسایز کردن فریمش عقب میمونه»). P-DRAW-127's law, same shape as the
       // GEAR branch: a user action gets one flush, a paint pass never does.
-      ChartRedraw();
+      // P-EVT-PAINT (2026-11-04): ...and a frame is paid only when a follower WROTE.
+      // A colour change moves nothing, so the old unconditional call bought a ~1,015 ms
+      // repaint for a read-only pass. `evDirty` is the four syncs' own answer.
+      if(evDirty && RepaintPaceAllow())   // P-PERF-175: the pacer owns EVERY frame
+      {
+         uint evp0 = GetTickCount();
+         ChartRedraw();
+         uint evpMs = GetTickCount() - evp0;
+         RepaintPacePaid(evpMs);         // a 1,015 ms frame now paces the next ask
+         if(evpMs >= 20)
+            DrawStripDiagEmit("[drawstrip] EVTPAINT obj=\"" + sparam + "\" ms=" + IntegerToString((int)evpMs));
+      }
       // DIAG-140 (2026-10-03) — THE DRAG RATE, MEASURED NOT GUESSED. A lag report
       // during a gesture is either an event queue the handler cannot drain or
       // paint the terminal defers — events per second tell which. One line per
@@ -469,8 +541,22 @@ bool DrawStripOnEvent(const int id, const long &lparam, const double &dparam, co
           // press as many). Its owner, its press point and the opening window
           // survive untouched - re-declaring them here is what let a mid-press
           // flap kill the window.
-          if(!DrawStripPressCycleLive())
+          //--- P-DRAW-150 (2026-11-08) — AND THAT PROTECTION IS THE FLAP'S, NOT A
+          //--- LOST RELEASE'S. `DrawStripPressCycleLive()` answered this line, so any
+          //--- press whose PREVIOUS release never reached the click channel (a drag
+          //--- whose button-up came off-window, a release the terminal swallowed) left
+          //--- its cycle alive for the full 2 s and the next press was REFUSED: its
+          //--- travel stayed the drag's, the release read as a drag-release and the
+          //--- toggle never ran — the click was wasted, and the user had to click
+          //--- again («پرتی نداشته باشه … به کلیک دوم نیاز نداشته باشه»). The cycle is
+          //--- named afresh here: inside DSTRIP_FLAP_MS it is a flap of the press we
+          //--- already named (today's behaviour, unchanged); past it the press owns
+          //--- itself, and the stale cycle — whose release is lost by definition — is
+          //--- cleared before the latch names this one.
+          const bool pressFlap = DrawStripPressCycleFlap();
+          if(!pressFlap)
           {
+             DrawStripPressCycleClear();   // P-DRAW-150: a live cycle past the flap window is a lost release
              s_dsPressX = tmx; s_dsPressY = tmy; s_dsTravel = 0;
              s_dsPressEdgeMs = GetTickCount();   // P-UI-155: freshness stamp for the travel veto
              s_dsPressTracked = true;   // P-UI-113d: this cycle's travel is a fact we own
@@ -534,7 +620,7 @@ bool DrawStripOnEvent(const int id, const long &lparam, const double &dparam, co
                s_dsGearPressSpent = true;       // the release knows the panel had it
             }
          }
-         else if(!s_dsOpen) DrawStripDiagEmit("[drawstrip] press refused: cycle live obj=\"" + s_dsPressCycleObj + "\"");
+         else if(!s_dsOpen) DrawStripDiagEmit("[drawstrip] press refused: flap obj=\"" + s_dsPressCycleObj + "\"");
        }
        else if(tleft)
       {
@@ -994,7 +1080,32 @@ bool DrawStripOnEvent(const int id, const long &lparam, const double &dparam, co
       //--- P-DEL-NOW: a native delete drops the family in THIS event, so it owns
       //--- this frame too — without it the strays leave the object list at once
       //--- but their pixels wait for the next tick/pass («وابستگی دیر حذف میشه»).
-      if(casc || userDel) ChartRedraw();
+      //--- P-DEL-PAINT (2026-11-04): ONCE PER BURST. A single hand delete is the
+      //--- first call of its window and pays exactly the repaint it paid before; a
+      //--- bulk delete (the terminal's own Delete key on a selection, a template,
+      //--- a script) pays one repaint per DSTRIP_DELPAINT_MS instead of one per
+      //--- object, which is the difference between a closed strip and a hung
+      //--- terminal at this chart's size (MEASURED: 1,015 ms per repaint).
+      if(casc || userDel)
+      {
+         uint delNow = GetTickCount();
+         if(delNow - s_dsDelPaintMs >= DSTRIP_DELPAINT_MS || delNow < s_dsDelPaintMs)
+         {
+            // P-PERF-175: the 250 ms burst window alone still asked for FOUR 1 s
+            // paints a second on a 1,458-object chart. The pacer's own measured
+            // window is the outer gate; a refused ask is OWED to the 250 ms pump.
+            if(RepaintPaceAllow())
+            {
+               s_dsDelPaintMs = delNow;
+               uint del0 = GetTickCount();
+               ChartRedraw();
+               uint delMs = GetTickCount() - del0;
+               RepaintPacePaid(delMs);
+               if(delMs >= 20)   // the witness only speaks when the frame is expensive
+                  DrawStripDiagEmit("[drawstrip] DELPAINT obj=\"" + sparam + "\" ms=" + IntegerToString((int)delMs));
+            }
+         }
+      }
       return false;
    }
    // P-DRAW-41 (2026-09-25) — THIS CHANNEL USED TO FOLLOW. P-DRAW-08c/08e/09d made
@@ -1105,6 +1216,25 @@ bool DrawStripOnEvent(const int id, const long &lparam, const double &dparam, co
       // on a drawing, the strip appears, the hand drifts two digits, let go — and
       // the toolbar they were reaching for is gone.
       if(relWasDrag) return false;
+      //--- P-TOOL-DRAW-01 (2026-11-13): a release that belongs to the terminal's own tool
+      //--- is not a dismissal. A plate that shuts under a drawing hand is the other half of
+      //--- the report — the strip was OPEN when the line was started, so every click of the
+      //--- gesture both opened and closed it.
+      //--- P-PATH-STRIP-01 (2026-11-13): a release that belongs to the path tool's own
+      //--- gesture is not a dismissal either — the same law as the terminal's tool
+      //--- below, for OUR armed session (its vertices are chart clicks like any other).
+      if(PathGestureLive())
+      {
+         DrawStripDiagEmit("[drawstrip] dismiss refused: the path gesture owns it obj=\"" + s_dsObj + "\"");
+         return false;
+      }
+      if(GestureNativeToolOwns())
+      {
+         DrawStripDiagEmit("[drawstrip] dismiss refused: the terminal's tool owns it nativ=\"" +
+               GestureNativeDrawName() + "\" nat=" + IntegerToString((int)GestureNativeDrawAge()) +
+               " drag=" + IntegerToString(GestureGrabBlocked() ? 1 : 0) + " obj=\"" + s_dsObj + "\"");
+         return false;
+      }
       //--- P-PAL-20 — THE WITNESS, BECAUSE WORKING IS SILENT. This dismissal used to
       //--- be the death of a colour pick («یک رنگ انتخاب می‌کنم کل استریپ بسته می‌شه»):
       //--- the popup the strip itself opened is not the plate, so `PointInside` read

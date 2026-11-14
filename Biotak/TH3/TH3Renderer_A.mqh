@@ -28,7 +28,7 @@ void TH3LogFileAppend(const string line)
     }
     string fn = StringFormat("TH3LOG_%s_%d.csv", safe, Period());
     int h = FileOpen(fn, FILE_READ | FILE_WRITE | FILE_TXT);
-    if(h < 0) return;
+    if(h == INVALID_HANDLE) return;
     if(FileSize(h) == 0)
         FileWriteString(h, "# pat,chart,st,R,closed,K,rung,owner,q,pb,synth,macro,lock,step,proof,deep\n");
     FileSeek(h, 0, SEEK_END);
@@ -585,6 +585,7 @@ void TH3InfoWrapRow(const string row, const int maxLen, string &lines[])
 int TH3InfoWrap(const string text, const int maxLen, string &lines[])
 {
     ArrayResize(lines, 0);
+    if(maxLen <= 0) return 0;
     string rows[];
     int rowCount = TH3InfoSplitRows(text, rows);
     for(int r = 0; r < rowCount && ArraySize(lines) < TH3_INFO_MAX_LINES; r++)

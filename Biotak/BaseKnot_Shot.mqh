@@ -279,9 +279,10 @@ double BaseKnotLadderU(const double h, const double a0, const double a1,
 {
    if(h <= 0.0 || a0 <= 0.0 || a1 <= a0) return -1.0;
    if(h <= a1) return MathLog(h / a0) / MathLog(a1 / a0);          // the 0..1 segment (also below a0)
+   if(a2 <= a1) return -1.0;
    if(h <= a2) return 1.0 + MathLog(h / a1) / MathLog(a2 / a1);    // the 1..2 segment
-   if(a3 > a2) return 2.0 + MathLog(h / a2) / MathLog(a3 / a2);    // the 2..3 segment
-   return -1.0;                                                    // no fourth rung: unknown, not 2.0
+   if(a3 <= a2) return 2.0;                                        // no fourth rung: capped, not unknown
+   return 2.0 + MathLog(h / a2) / MathLog(a3 / a2);              // the 2..3 segment
 }
 
 //--- the distance from u to the nearest band edge, in rungs. -1 = no u.

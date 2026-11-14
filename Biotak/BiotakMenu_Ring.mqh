@@ -90,7 +90,10 @@ static uint g_CircStarMask = CIRC_STAR_DEFAULT;
 //+------------------------------------------------------------------+
 bool CircCatRetired(const int cat)
 {
-   return (cat == CAT_TH3);   // [TH3-TOOLS-DISABLED] ABCD drawing tool: parked, not deleted
+   // TH3TOOL-ON (2026-11-14): the ABCD drawing tool is BACK ON SALE — the user
+   // asked for it out of comment («منوی th3 tools … از کامنت درش بیار»). The
+   // mechanism stays: a future park is one `return` naming the cell again.
+   return false;
 }
 
 bool CircCatStarred(const int cat)

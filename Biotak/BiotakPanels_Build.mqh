@@ -328,7 +328,8 @@ void PnlCreateRow(const int item,const int row,const int px,const int py)
       string cur = "";
       if(item==12 && g_BkMiniBox!="" && BaseKnotFind(g_BkMiniBox)>=0)
          cur = BaseKnotGetText(BaseKnotPrefix(g_BkMiniBox));
-      if(ObjectFind(0,en)<0) ObjectCreate(0,en,OBJ_EDIT,0,0,0);
+      if(ObjectFind(0,en)<0 && !ObjectCreate(0,en,OBJ_EDIT,0,0,0))
+          return;   // A name taken by an incompatible type: skip this field, never hijack the wrong object.
       ObjectSetInteger(0,en,OBJPROP_CORNER,CORNER_LEFT_UPPER);
       ObjectSetInteger(0,en,OBJPROP_XDISTANCE,px+PNL_PAD_X);
       ObjectSetInteger(0,en,OBJPROP_YDISTANCE,ry+18);   // P-UI-131d: 5px of air under the

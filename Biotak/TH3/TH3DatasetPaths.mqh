@@ -215,11 +215,12 @@ void TH3DatasetHeader(string &cols[])
    cols[30] = "Folder";
    cols[31] = "Log_File";
    cols[32] = "Screenshot";
-   // P-TH3-DB: the TF rung (TH3PatternStepRungTF) is an INPUT of the formula —
-   // it is the base component's fallback when the hand entered nothing — and the
-   // dataset that exists to tune the formula has to carry it, or a tuner can
-   // only guess. Appended last so every column index already pinned and every
-   // tool that reads by position stays exactly where it was.
+   // P-TH3-DB: the owning TF's rung (TH3PatternStepRungTF) is an INPUT of the
+   // formula — it is the gear grid every step snaps to (P-TH3-STEP-17) and the
+   // base component's fallback when the hand entered nothing — and the dataset
+   // that exists to tune the formula has to carry it, or a tuner can only guess.
+   // Appended last so every column index already pinned and every tool that
+   // reads by position stays exactly where it was.
    // P-TH3-BASE-01: the two Mother_* NAMES stay. They are a stored-data
    // contract (every sample on disk carries this header, and four tools read
    // them by name); the meaning is stated beside them, above.

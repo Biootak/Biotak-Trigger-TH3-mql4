@@ -198,7 +198,14 @@ int OnInit()
 #endif
         // P-UI-114: right-click era deleted — terminal menu untouched, strip on
         // LEFT hold (DrawStrip.mqh).
-        ChartRedraw();
+        // P-PERF-176: the 22:24:45 freeze's last journal lines are THIS init
+        // (M1 -> M15 -> H1, three full inits in 1.8 s) and it dies inside
+        // CreateMenu's P-UI-200 census, one statement before this one. A bare
+        // paint here buys a ~1 s frame PER ATTACH on a 620-object chart, and a
+        // timeframe-switch storm buys it again on every switch. The pacer's
+        // clock is empty on the FIRST attach, so that first frame is still paid;
+        // only the frames the storm used to buy unpaced are now OWED to OnTimer.
+        ThrottledChartRedraw();
     }
     uint p4ui = GetTickCount() - p4i;
     P4ReportSlow("OnInit (" + (result == INIT_SUCCEEDED ? "ok" : "fail") + ")" +
@@ -410,7 +417,10 @@ void OnChartEvent(const int id,
   // P-PAL-19f — AND THE REPAINT IS SPENT HERE, ONCE, AFTER the popup's route. The
   // apply owns a flag and nobody repaints from inside a gesture it does not own
   // (P-PERF-34's law, the same sentence the owed-frame comment below is built on).
-  if(DrawStripPalRepaintTake()) { DrawStripPaint(); ChartRedraw(); }
+  // P-PERF-175: the last flushed witness before the freeze was PALAPPLY -> one
+  // MOUSE_MOVE -> nothing. This bare repaint sat INSIDE OnChartEvent and outside
+  // the pacer, so one colour pick bought a ~1 s frame on the interface thread.
+  if(DrawStripPalRepaintTake()) { DrawStripPaint(); ThrottledChartRedraw(true); }
   // P-PAL-19e — AND THE PALETTE CLOSES WITH ITS PARENT. A colour popup opened by
   // the STRIP belongs to the strip: when the strip goes (close, kind switch, deinit)
   // the popup must go with it, or it stays on the chart as a floater nobody owns
@@ -535,6 +545,11 @@ void OnTimer()
     CoopOwe(COOP_JOB_LABEL_EXPIRY);
     CoopOwe(COOP_JOB_STATUS_TEXT);
     CoopPump();
+
+    // P-PERF-174: a repaint that a heavy chart deferred (Util_A's pace) is OWED to
+    // this beat. One compare when nothing is owed; the paint lands here, never in the
+    // event handler that asked for it, so the pointer queue can drain.
+    RepaintOwedSpend();
 
     // --- UI kit: HTF forming candle + new-bar redraw + chart-lock watchdog ---
     // (P-UI-40's UISyncDrain rides inside RefreshKitOnBar — one drain owner.)

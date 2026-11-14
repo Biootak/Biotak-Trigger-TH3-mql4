@@ -104,8 +104,26 @@
 
 int g_shot = 0;
 
+//--- P-SHOT-TRACE (2026-11-04) — A SCRIPT'S `Print` IS A CACHE TOO (P-DRAW-126).
+//--- MEASURED: the 2026-11-04 run reached `fibo_dash3` at 11:20:22 and was killed at
+//--- 11:23:16 with NOTHING in between, because the script's journal lines sit in MT4's
+//--- RAM buffer and die with the process. So every step of a state that can stall says
+//--- its name to a FILE, flushed per line, share-read (P-LOG-3's rule, second owner).
+//--- A trace whose last line is `w-in` names the call that never returned.
+void SSTrace(const string s)
+{
+   string f = "StripShot_trace.txt";
+   int h = FileOpen(f, FILE_READ | FILE_WRITE | FILE_TXT | FILE_ANSI | FILE_SHARE_READ | FILE_SHARE_WRITE);
+   if(h == INVALID_HANDLE) return;
+   FileSeek(h, 0, SEEK_END);
+   FileWrite(h, IntegerToString((int)GetTickCount()) + " objs=" + IntegerToString(ObjectsTotal(0, -1, -1)) + " " + s);
+   FileFlush(h);
+   FileClose(h);
+}
+
 void SSSave(const string tag)
 {
+   SSTrace("save " + tag + " redraw-in");
    ChartRedraw();
    Sleep(250);                       // let the terminal blit before the grab
    int cw = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS, 0);
@@ -113,8 +131,10 @@ void SSSave(const string tag)
    if(cw <= 0) cw = 1600;
    if(ch <= 0) ch = 900;
    string f = "StripShot_" + tag + ".png";
+   SSTrace("save " + tag + " shot-in");
    if(ChartScreenShot(0, f, cw, ch, 0)) { g_shot++; Print("[STRIPSHOT] shot ", f); }
    else Print("[STRIPSHOT] shot FAILED ", f, " err=", GetLastError());
+   SSTrace("save " + tag + " shot-out");
 }
 
 //--- P-SHOT-1 (2026-10-19) — THE DONE MARKER IS A FILE, NOT A JOURNAL LINE.
@@ -228,11 +248,17 @@ void SSFiboDump(const string tag, const string fibo)
 void SSFiboLook(const string tag, const int w, const int st)
 {
    string nm = "StripShotFiboLook";
+   SSTrace("look " + tag + " w-in w=" + IntegerToString(w) + " st=" + IntegerToString(st));
    DrawSlotWrite(nm, DRAW_SLOT_COLOR, (double)(int)clrRed);
+   SSTrace("look " + tag + " w-out");
    DrawSlotWrite(nm, DRAW_SLOT_WIDTH, (double)w);
+   SSTrace("look " + tag + " st-in");
    DrawSlotWrite(nm, DRAW_SLOT_STYLE, (double)st);
+   SSTrace("look " + tag + " st-out");
    SSSave(tag);
+   SSTrace("look " + tag + " dump-in");
    SSFiboDump(tag, nm);
+   SSTrace("look " + tag + " dump-out");
 }
 
 //--- P-PEN-ALL (2026-10-19) — THE SHAPE PEN'S OWN PIXELS, WALKED. MT4 draws STYLE_*
@@ -373,6 +399,8 @@ void OnStart()
    //--- exists" cannot tell "the harness is early" from "the harness never ran". Every
    //--- door of this script writes the marker: START, each SKIP, and DONE.
    SSMarker("START");
+   FileDelete("StripShot_trace.txt");
+   SSTrace("start");
    // P-BUILD-12 (2026-10-03) — A STARTUP SCRIPT MUST NOT JUDGE AN EMPTY CHART.
    // At launch the extra chart's history is still downloading: Bars reads short
    // for the first seconds, so an instant SKIP judges the download, not the

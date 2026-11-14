@@ -246,7 +246,9 @@ void PalDraw()
 //--- census, PalA for `PalDiagEpoch`), because a witness is an owner and PalB was one
 //--- line over the 1500 ceiling with it inlined.
 #ifndef BUILD_LITE
+   #ifdef DEBUG_BUILD   // P-PERF-179: the [pal] census exists only to feed the silent channel
    PalDiagCensus(px, py, w, h);
+   #endif
 #endif
    ChartRedraw();
 }
@@ -927,7 +929,9 @@ void PnlSetDef(const int item,const int row,int &kind,string &label,
        // 0 = OFF: the pattern timeframe's own ATR answers (the shipped default
        // before this knob). Same bound the load clamp reads, so the slider can
        // always reproduce what it saved.
-       else             { label="BASE PIPS"; minV=0; maxV=2000; step=1; unit="p"; }
+       else if(row==8)  { label="BASE PIPS"; minV=0; maxV=2000; step=1; unit="p"; }
+       // row 9 (REGIME Trend|Corr) retired P-TH3-STEP-19: the step is
+       // regime-invariant — nested bases normalise inside the formula.
     }
    else if(item==6)   // HTF CANDLES
    {

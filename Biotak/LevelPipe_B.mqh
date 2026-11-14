@@ -354,7 +354,8 @@ bool ZoneNameIsBand(const string nm)
 //| apart - and deletes every family object whose tail step is above   |
 //| the newest one. Names carry the step and the ladder produces a     |
 //| CONTIGUOUS 1..maxStep range (the same range `CleanupSurplus-        |
-//| Pipeline` walks from maxStep + 1), so "step > maxStep" is exact:   |
+//| Pipeline` walks past, per side since P-LEVEL-FOREIGN-03), so        |
+//| "step > maxStep" is exact:                                          |
 //|                                                                  |
 //|   * an index <= maxStep is produced by this ladder, so the render  |
 //|     owns it and re-asserts its price IN PLACE;                    |
@@ -848,6 +849,21 @@ SPipelineResult ExecutePipeline(
         }
     }
     
+    // P-LEVEL-FOREIGN-03: cleanup's reach is EACH SIDE's own newest produced step,
+    // not one shared number. `maxStep` above is max(above, below) - the right
+    // answer for "how deep is this ladder", the wrong answer for "what does this
+    // side still produce". The two sides diverge whenever LevelSplitCounts moves
+    // the budget toward the live price (a custom-price anchor dragged away from
+    // it), and the short side's orphans then sat below the shared ceiling, where
+    // no sweep could reach them. The lines carry both facts (step and direction),
+    // so one scan of the list this render is about to assert is exact.
+    int maxAboveStep = 0, maxBelowStep = 0;
+    for(int cm = 0; cm < result.lineCount; cm++) {
+        const int cmStep = lines[cm].logicalStep;
+        if(lines[cm].direction > 0) { if(cmStep > maxAboveStep) maxAboveStep = cmStep; }
+        else if(lines[cm].direction < 0) { if(cmStep > maxBelowStep) maxBelowStep = cmStep; }
+    }
+
     // Stage 5: Render and cleanup.
     // P-PERF-06 STAGED RENDER: the math above (Calculate/Classify/Build) is
     // pure CPU (~ms) and re-runs every stage; only ONE object family is
@@ -864,14 +880,13 @@ SPipelineResult ExecutePipeline(
     } else if(buildStage == BUILD_STAGE_ZONES) {
         RenderZones(zones, result.zoneCount, config, vpTop, vpBottom);
 
-        // PERF: maxStep already known from CalculateLevels output (no extra O(n) scan needed)
-        CleanupSurplusPipeline(config, maxStep);
+        // P-LEVEL-FOREIGN-03: per-side ceilings (see the scan above).
+        CleanupSurplusPipeline(config, maxAboveStep, maxBelowStep);
     } else {
         RenderZones(zones, result.zoneCount, config, vpTop, vpBottom);
         RenderTriggerLines(lines, result.lineCount, config, true, vpTop, vpBottom);
 
-        // PERF: maxStep already known from CalculateLevels output (no extra O(n) scan needed)
-        CleanupSurplusPipeline(config, maxStep);
+        CleanupSurplusPipeline(config, maxAboveStep, maxBelowStep);
     }
     
     // ══════════════════════════════════════════════════════════════════════

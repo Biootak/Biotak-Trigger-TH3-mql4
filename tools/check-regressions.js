@@ -2484,6 +2484,42 @@ function main() {
       console.log('[PASS] P-UI-155 hollow-interior clicks open through either channel, and the twin channel cannot close what the first opened');
   }
 
+  // ── P-DRAW-150 (2026-11-08) — ONE CLICK OPENS THE STRIP, EVERY TIME ──
+  // User order: «هر کلیک باز بشه و پرتی نداشته باشه … به کلیک دوم نیاز نداشته باشه».
+  // Two owners swallowed a genuine click and both are pinned here:
+  //   * the OPEN refused a drawing whose first anchor does not project
+  //     (`ChartTimePriceToXY` fails off-window: a fibo/trendline drawn from an old
+  //     swing kept the dead click no matter how many times it was clicked), while
+  //     the placer already had a fallback for exactly that drawing;
+  //   * the PRESS CYCLE refused a press whose previous release never arrived and
+  //     classified the new one by the OLD gesture's travel — a plain click read as
+  //     a drag-release, so the toggle never ran. The flap it protects is measured
+  //     in milliseconds, so the window is timed from the NAMING (``DSTRIP_FLAP_MS``).
+  {
+    const broken = [];
+    const openAt = bodyOf(linesOf(STRIP_PAINT) || [], 'bool DrawStripOpenAt(');
+    if (!openAt) broken.push('DrawStripOpenAt() is gone from Biotak/DrawStrip_Paint.mqh');
+    else if (/DrawAnchorXY\(/.test(openAt.text))
+      broken.push('DrawStripOpenAt() measures an anchor before opening again — an off-window first anchor refuses the click the terminal just reported');
+    const box = bodyOf(linesOf(STRIP_SKIN) || [], 'bool DrawStripDrawingBox(');
+    if (!box) broken.push('DrawStripDrawingBox() is gone from Biotak/DrawStrip_Skin.mqh');
+    else if (!/continue;/.test(box.text) || /\) break;/.test(box.text))
+      broken.push('DrawStripDrawingBox() stops at the first unprojectable anchor again — a partly visible drawing is measured as unmeasurable');
+    const base = codeOf(stripBase || []);
+    if (!/bool DrawStripPressCycleFlap\(\)/.test(base))
+      broken.push('DrawStripPressCycleFlap() is gone from Biotak/DrawStrip_Base.mqh — a stale cycle would refuse the next press again');
+    if (!/s_dsPressCycleAt = GetTickCount\(\)/.test(base) || !/s_dsPressCycleAt = 0/.test(base))
+      broken.push('the press cycle lost its naming stamp — the flap window cannot be measured from the press it belongs to');
+    const onEvent = codeOf(stripRouter || []);
+    if (!/DrawStripPressCycleFlap\(\)/.test(onEvent) || !/if\(!pressFlap\)/.test(onEvent))
+      broken.push('the press edge answers DrawStripPressCycleLive() again — a lost release wastes the next click (Biotak/DrawStrip_Router.mqh)');
+    if (broken.length) {
+      failures.push('P-DRAW-150: ' + broken.join('; ') + ' (Biotak/DrawStrip_Base.mqh + DrawStrip_Router.mqh + DrawStrip_Paint.mqh + DrawStrip_Skin.mqh)');
+    } else {
+      console.log('[PASS] P-DRAW-150 the open never vetoes on an anchor projection, each anchor answers for itself, and the press cycle only refuses a millisecond flap of the press it named');
+    }
+  }
+
   // ── P-UI-131 (2026-10-02) — THE CHART READS A DIFFERENT ICON TREE THAN THE BUILD ──
   // The user pointed at two icons in the strip's own row and said «این دوتا ایکون چرا
   // اینطوریه» and «کوچیکه نسبت به بقیه». Measured on the shipped trees, not guessed:
@@ -3133,7 +3169,7 @@ function main() {
       broken.push('the chase is unwired — a fibo drag must arm it, the hand stream must run it (P-DRAW-74b)');
     if (!/FibPenDragFollow\(\(int\)lparam, \(int\)dparam\)/.test(tbr))
       broken.push('moves never chase — the follow belongs on the mouse stream, not the drag event (P-DRAW-74b)');
-    if (!/FibPenSync\(sparam, false\);[\s\S]{0,400}?ChartRedraw\(\);/.test(tbr))
+    if (!/if\(FibPenSync\(sparam, false\)\) evDirty = true;[\s\S]{0,600}?if\(evDirty\s*&&\s*RepaintPaceAllow\(\)\)[\s\S]{0,120}?ChartRedraw\(\);/.test(tbr))
       broken.push('the drag branch never flushes — the terminal blits the dragged master live and followers trail a frame (P-DRAW-74b)');
     // P-DRAGF3 (2026-10-17): the release flush is asked INSIDE the release block, not
     // by a sliding window. The button-up door's `else if(fbPrev) ChartRedraw();` sits
@@ -3328,6 +3364,25 @@ function main() {
     }
   }
 
+  // ── P-EVT-PAINT + P-DEL-PAINT (2026-11-04) — ONE FRAME PER WRITE, ONE PER BURST ──
+  // MEASURED (live journal, the shot chart's 1,458 objects):
+  //   [W][PERF] chart event OBJ_DELETE(id=6) [indicator=0 ui=1015 settle=0 panels=0] took 1015ms
+  // — ONE `ChartRedraw()` at that chart size is ~1 s, and both branches paid it per
+  // event: the hand-delete branch on every deleted object and the drag/change branch
+  // on every property write, even when its four syncs had written nothing. Two rules:
+  //   1. the change/drag flush is guarded by the syncs' own answer (`evDirty`);
+  //   2. the hand-delete flush is coalesced to one per DSTRIP_DELPAINT_MS window.
+  // The inverse of either (an unconditional flush, or a per-object one) must fail here.
+  {
+    const evB = [];
+    const rtr = codeOf(linesOf(path.join(BIOTAK, 'DrawStrip_Router.mqh')) || []);
+    if (!/if\(evDirty\s*&&\s*RepaintPaceAllow\(\)\)\s*\{[\s\S]{0,300}?ChartRedraw\(\);[\s\S]{0,200}?RepaintPacePaid\(evpMs\)/.test(rtr))
+      evB.push('the change/drag branch flushes outside the pacer — a read-only pass or a 1,015 ms frame paced by nobody is the measured hang (P-EVT-PAINT / P-PERF-175)');
+    if (!/if\(delNow - s_dsDelPaintMs >= DSTRIP_DELPAINT_MS[\s\S]{0,500}?RepaintPaceAllow\(\)[\s\S]{0,300}?ChartRedraw\(\);[\s\S]{0,200}?RepaintPacePaid\(delMs\)/.test(rtr))
+      evB.push('the hand-delete flush is per object again, or pays a frame the pacer never hears about — six `ui=1016..1047ms` OBJ_DELETE events in twelve seconds come back (P-DEL-PAINT / P-PERF-175)');
+    if (evB.length) failures.push('P-EVT-PAINT: ' + evB.join('; ') + ' (Biotak/DrawStrip_Router.mqh)');
+    else console.log('[PASS] P-EVT-PAINT the change/drag branch pays a frame only when a follower wrote AND the pacer allows it, and a hand-delete burst pays one repaint per measured window, reporting its cost to the one pacer');
+  }
   // ── P-DRAGF2 (2026-10-04) — THE HAND'S ANCHOR IS THE PRESS'S ANSWER ──
   // Report: «هنوز موقع درگ و جابجای فیبو یک فریم عقب هستش خطوط و استایل
   // سفارشی شده» — the fibo's custom stack still trails one frame during a drag.
@@ -3374,7 +3429,10 @@ function main() {
       broken.push('a gesture can inherit the last snapshot — the arm itself must open a chase (P-DRAGF2)');
     if (!/if\(name != "" && name == s_fibDragObj\) return;/.test(fib))
       broken.push('a mid-gesture drag event re-arms — the landing then re-asks the anchor at a travelled cursor (P-DRAGF2)');
-    if (!/if\(nMov > 0\) ChartRedraw\(\);/.test(fib))
+    // P-PERF-173 (2026-11-06): the flush is still HERE and still on the move channel — it
+    // is now PACED by its own measured cost (`DragFrameRedraw`), because a bare repaint at
+    // 60-100 moves a second against a 141..1,015 ms frame is the hang itself.
+    if (!/if\(nMov > 0\) ChaseFrameRedraw\(\);/.test(fib))
       broken.push('the move channel never flushes — the children wait for the terminal repaint, which IS the frame behind (P-DRAGF2)');
     // The seat, not just the call: the follow must stand ABOVE the shut-strip guard.
     // It sat below it once (the second MOUSE_MOVE branch, with the grip carry), so
@@ -5397,11 +5455,16 @@ function main() {
     const broken = [];
     const MT5DIR = path.resolve(ROOT, '..', 'Biotak-Trigger-TH3-mql5', 'Biotak');
     const trees = [
-      { tag: 'MT4', toolbar: path.join(BIOTAK, 'Toolbar_A.mqh'), writer: path.join(BIOTAK, 'Toolbar_B.mqh'), fib: path.join(BIOTAK, 'FibPen.mqh'), init: path.join(BIOTAK, 'EventHandlers_Init.mqh') },
-      { tag: 'MT5', toolbar: path.join(MT5DIR, 'DrawToolbar.mqh'), writer: path.join(MT5DIR, 'DrawToolbar.mqh'), fib: path.join(MT5DIR, 'DrawToolbar.mqh'), init: path.join(MT5DIR, 'EventHandlers.mqh') },
+      { tag: 'MT4', toolbar: path.join(BIOTAK, 'Toolbar_A.mqh'), tagtext: path.join(BIOTAK, 'Toolbar_TagText.mqh'), writer: path.join(BIOTAK, 'Toolbar_B.mqh'), fib: path.join(BIOTAK, 'FibPen.mqh'), init: path.join(BIOTAK, 'EventHandlers_Init.mqh') },
+      { tag: 'MT5', toolbar: path.join(MT5DIR, 'DrawToolbar.mqh'), tagtext: null, writer: path.join(MT5DIR, 'DrawToolbar.mqh'), fib: path.join(MT5DIR, 'DrawToolbar.mqh'), init: path.join(MT5DIR, 'EventHandlers.mqh') },
     ];
     for (const t of trees) {
-      const tb = linesOf(t.toolbar), wr = linesOf(t.writer), fib = linesOf(t.fib), ini = linesOf(t.init);
+      // P-SIZE-1500 (2026-11-06): the tag WRITER (`DrawDescTag`) is its own owner file now —
+      // the rule is about the CODE, not about which file holds it, so the tree is read as
+      // one: the carrier (Toolbar_A) plus the tag writer beside it.
+      const tbBase = linesOf(t.toolbar), tbTags = t.tagtext ? linesOf(t.tagtext) : null;
+      const tb = (tbBase && tbTags) ? tbBase.concat(tbTags) : tbBase;
+      const wr = linesOf(t.writer), fib = linesOf(t.fib), ini = linesOf(t.init);
       if (!tb) { broken.push(t.tag + ': the toolbar tree is gone'); continue; }
       if (!wr) { broken.push(t.tag + ': the slot writer file is gone'); }
       if (!fib) { broken.push(t.tag + ': the fibo pen file is gone'); }
@@ -7325,7 +7388,7 @@ function main() {
       broken.push('the STYLE slot no longer converges the stack — a dashed line keeps solid rows (P-DRAW-74c)');
     if (!/FibPenSync\(name, false\);[\s\S]{0,100}?PenStackSync\(name, false\);/.test(pnt))
       broken.push('an open never re-converges the rows — the stack trails the drawing until the next touch (P-DRAW-74c)');
-    if (!/PenStackSync\(sparam, false\);/.test(tbr))
+    if (!/if\(PenStackSync\(sparam, false\)\) evDirty = true;/.test(tbr))
       broken.push('the drag/change event never reaches the rows — a dragged line\'s stack trails the hand\'s own event (P-DRAW-74c)');
     if (!/void PenStackDragFollow/.test(ps) || !/PenStackDragArm\(sparam\);/.test(tbr))
       broken.push('the chase is unwired — a line drag must arm it, the hand stream must run it (P-DRAW-74c)');
@@ -7532,8 +7595,10 @@ function main() {
     if (!ps1) brokenS1.push('compile-th3.ps1 is missing (the build is the only entry point)');
     if (!/void SSMarker\(const string verdict\)/.test(hz))
       brokenS1.push('the harness has no flushed DONE marker - the capture can only be judged through the RAM-buffered journal (P-SHOT-1)');
+    const hzL = linesOf(path.join(ROOT, 'tests', 'Biotak_StripShot_Test.mq4')) || [];
+    const markerS1 = hzL.length ? bodyOf(hzL, 'void SSMarker(const string verdict)') : null;
     if (!/int h = FileOpen\(f, FILE_WRITE \| FILE_TXT \| FILE_ANSI\);/.test(hz) ||
-        !/FileFlush\(h\);[\s\S]{0,60}?FileClose\(h\);/.test(hz))
+        !markerS1 || !/FileFlush\(h\);[\s\S]{0,80}?FileClose\(h\);/.test(markerS1.text))
       brokenS1.push('the marker is left to the terminal\'s buffer - a write without flush+close is the same unseen channel one layer down (P-SHOT-1)');
     if (!/SSMarker\("DONE"\);/.test(hz))
       brokenS1.push('the harness never marks a finished run - the build would wait out its whole timeout on a complete capture (P-SHOT-1)');
@@ -8585,6 +8650,39 @@ function main() {
     }
   }
 
+  // -- 75b. P-LBL-14 (2026-11-02): A LABEL'S FACE IS RE-ASSERTED ON THE PASS THAT
+  // REBUILDS THE GRID, NEVER ONLY AT BIRTH.
+  // MEASURED (user: «فونت بزرگ و کوچیک نمیشه، مارجین و اندازه رو تغییر میده»):
+  // `SetLabelFont` was called only `if(mainCreated)` / `if(stepsCreated)`, and
+  // P-PERF-38g's produced-list sweep (`LblSweepBegin`) stopped deleting the family
+  // on a relayout — so from that change on a LABEL SIZE / FONT edit rebuilt the
+  // grid's arithmetic (`inpFontSize + lineGap`, `CalculateTextWidth`) and left
+  // every glyph at its old face. The inverse is the shipped defect: the create-only
+  // spelling, in either column writer.
+  {
+    const broken = [];
+    const writers = [
+      ['Labels_A.mqh (ATR columns)', linesOf(LABELS_A)],
+      ['Labels_B.mqh (TH columns)', linesOf(LABELS_B)],
+    ];
+    for (const [name, ls] of writers) {
+      if (!ls) { broken.push(name + ' is gone'); continue; }
+      const text = ls.join('\n');
+      if (!text.includes('bool faceDirty = g_labelsRelayoutNeeded;'))
+        broken.push(name + ' has no face re-assert: the relayout pass never writes the font');
+      if (!text.includes('if(mainCreated || faceDirty) SetLabelFont(mainObjName);') ||
+          !text.includes('if(stepsCreated || faceDirty) SetLabelFont(stepsObjName);'))
+        broken.push(name + ' writes the face on creation only — the shipped defect');
+      if (text.includes('if(mainCreated) SetLabelFont(mainObjName);'))
+        broken.push(name + ' carries the create-only spelling again');
+    }
+    if (broken.length) {
+      failures.push('P-LBL-14: ' + broken.join('; ') + ' (Labels_A / Labels_B SetLabelFont guards)');
+    } else {
+      console.log('[PASS] P-LBL-14 a label face is re-asserted on the pass that rebuilds the grid (LABEL SIZE / FONT reach the ink, not only the row pitch), in both column writers');
+    }
+  }
+
   // -- 76. P-ANCHOR-LAST (2026-10-21): the ATR card's LAST OBJECT switch --
   // The anchor is written by a committed LegMeasure or BaseKnot and read by the
   // ONE composite ATR entry point. Its inverse is a silent live read: the switch
@@ -9264,23 +9362,17 @@ function main() {
       console.log('[PASS] P-TH3-DEL4 a readout the hand deleted stays deleted: the plate is the one selectable member (born and healed), the hand is told from our own drops by state, the dismissal latches and deletes, and every painting path asks the latch');
   }
 
-  // P-TH3-PARK-01 (2026-10-24) — THE ABCD DRAWING TOOL IS PARKED, AND ONLY IT.
-  // The user's order: «ابزار th3tool هم در متاتریدر 4 و 5 کامنت بشه فعلا این
-  // ابزار» / «فعلا این ابزار خوب توسعه پیدا نکرده بعد توسعه اش میدم پس فعلا
-  // نمیخوام توی محصول اصلی باشه» / «فقط ABCD، لگ‌متر بماند» / «حذف نمیخوام
-  // کامنت بشه بعد شاید بخوام روش کار بکنم».
-  //
-  // So this gate holds BOTH halves of the order — what must be off, and what
-  // must stay on — because the two live in the same units:
-  //   * OFF: no catalog seat (CircCatRetired answers for CAT_TH3, and the star
-  //     readers ask it, so no saved mask can re-seat it), no grid slot
-  //     (CircCatCell -1 parks the tile AND the hit-test), no V arm
-  //     (ToggleTH3Tool has no live call), no ring press (CircArmTH3Draw has
-  //     no live call). Every one of these is a COMMENTED line, not a deletion.
-  //   * ON: the dispatcher (OnABCDMouseEvent) and the leg meter's own calls stay
-  //     LIVE — the caption delete (P-TH3-DEL4) and P-LM-17 ride them, and a
-  //     future editor who "finishes the job" by commenting the dispatcher would
-  //     silently kill the measurement tool the user asked to keep.
+  // P-TH3-PARK-01 → TH3TOOL-ON (2026-11-14) — THE ABCD TOOL IS BACK ON SALE.
+  // History: parked 2026-10-24 («ابزار th3tool … کامنت بشه»), restored by the
+  // user's own ask («منوی th3 tools من که توی ایتم ها نمی بینم — از کامنت درش
+  // بیار»). The gate now holds the LIVE contract:
+  //   * ON: the catalog seats the cell again (CircCatRetired parks nothing),
+  //     the star/grid slot readers still ask it (the mechanism stays for a
+  //     future park), the V arm calls ToggleTH3Tool, and the ring/Tools press
+  //     calls CircArmTH3Draw.
+  //   * KEPT: the dispatcher (OnABCDMouseEvent) and the leg meter stay live —
+  //     they never went off and a "cleanup" that comments them kills P-LM-17
+  //     and the caption delete (P-TH3-DEL4).
   {
     const broken = [];
     const ring = linesOf(path.join(BIOTAK, 'BiotakMenu_Ring.mqh'));
@@ -9291,31 +9383,31 @@ function main() {
     const live = (arr, re) => (arr || []).filter((l) => !/^\s*\/\//.test(l) && re.test(l));
 
     const retired = ring ? bodyOf(ring, 'bool CircCatRetired(') : null;
-    if (!retired || !retired.text.includes('return (cat == CAT_TH3);'))
-      broken.push('CircCatRetired no longer names CAT_TH3 - the parked tool is back in the catalog');
+    if (!retired || !retired.text.includes('return false;') || retired.text.includes('cat == CAT_TH3'))
+      broken.push('CircCatRetired parks CAT_TH3 again - the tool lost its catalog seat');
     const starred = ring ? bodyOf(ring, 'bool CircCatStarred(') : null;
     if (!starred || !starred.text.includes('if(CircCatRetired(cat)) return false;'))
-      broken.push('CircCatStarred stopped asking the retirement - a saved mask bit re-seats the parked cell');
+      broken.push('CircCatStarred stopped asking the retirement - the seat mechanism is half gone');
     const starSet = ring ? bodyOf(ring, 'bool CircStarSet(') : null;
     if (!starSet || !starSet.text.includes('if(CircCatRetired(cat)) return false;'))
-      broken.push('CircStarSet can star a retired cell again - the ring can re-seat the parked tool');
+      broken.push('CircStarSet lost its retirement guard - the mechanism is half gone');
     const cellOf = ring ? bodyOf(ring, 'int CircCatCell(') : null;
     if (!cellOf || !cellOf.text.includes('return -1;') || !cellOf.text.includes('if(!CircCatRetired(c)) cell++;'))
-      broken.push('CircCatCell stopped skipping retired cells - the Tools grid punches a hole or draws the parked tile');
+      broken.push('CircCatCell stopped mapping through the retirement - the grid slot mechanism is half gone');
     const cellCount = ring ? bodyOf(ring, 'int CircCellCount(') : null;
     if (!cellCount || !cellCount.text.includes('if(!CircCatRetired(c)) n++;'))
-      broken.push('CircCellCount counts the retired cell again - a page/row the grid never fills');
+      broken.push('CircCellCount stopped asking the retirement - the grid count mechanism is half gone');
     const onPage = mb ? bodyOf(mb, 'bool SubItemOnPage(') : null;
     if (!onPage || !onPage.text.includes('CircCatCell(i)'))
-      broken.push('SubItemOnPage stopped asking the slot - the parked cell answers a click again');
+      broken.push('SubItemOnPage stopped asking the slot - the cell cannot answer a click');
     const place = mb ? bodyOf(mb, 'void SubPlaceItem(') : null;
     if (!place || !place.text.includes('(cell % SubPageSize()) : cell'))
-      broken.push('SubPlaceItem lays the tile on the catalog index again - the parked cell leaves a 46px hole');
-    if (live(router, /ToggleTH3Tool\(\)/).length)
-      broken.push('the V key arms the parked tool again - ToggleTH3Tool() is live in the router');
-    if (live(menuD, /CircArmTH3Draw\(\)/).length)
-      broken.push('the ring press arms the parked tool again - CircArmTH3Draw() is live in the menu');
-    // --- the other half: what the user asked to KEEP must still be live ---
+      broken.push('SubPlaceItem lays the tile on the catalog index again - the grid leaves a hole');
+    if (!live(router, /ToggleTH3Tool\(\)/).length)
+      broken.push('the V key no longer arms the tool - ToggleTH3Tool() is not live in the router');
+    if (!live(menuD, /CircArmTH3Draw\(\)/).length)
+      broken.push('the ring/Tools press no longer arms the tool - CircArmTH3Draw() is not live in the menu');
+    // --- the kept half: what must stay live regardless ---
     if (!live(router, /OnABCDMouseEvent\(id, lparam, dparam, sparam\)/).length)
       broken.push('the ABCD dispatcher is commented - the leg meter (P-LM-17) and the caption delete (P-TH3-DEL4) ride it and would go dark');
     if (!live(router, /LegMeasureToggle\(\)/).length)
@@ -9323,7 +9415,7 @@ function main() {
     if (broken.length)
       failures.push('P-TH3-PARK-01: ' + broken.join('; ') + ' (BiotakMenu_Ring / BiotakMenu_B / EventHandlers_Router / BiotakMenu_D)');
     else
-      console.log('[PASS] P-TH3-PARK-01 the ABCD drawing tool is parked and only it: no catalog seat, no grid slot, no V arm, no ring press - all COMMENTED, and the dispatcher + leg meter the user kept stay live');
+      console.log('[PASS] P-TH3-PARK-01 → TH3TOOL-ON: the ABCD tool is back on sale - catalog seat, grid slot, V arm and ring press all live, the retirement mechanism kept, and the dispatcher + leg meter stay live');
   }
 
   // P-BK-121/122/123 (2026-10-24) — A BASE KNOT LINE IS DELETED ONLY BY ITS OWNER.
@@ -10893,6 +10985,67 @@ function main() {
       console.log('[PASS] P-PERF-172 a switched-off countdown tag costs zero: the frame flag is raised by a delete that really deleted (probe first), so the 1 Hz caller no longer repaints the whole chart once a second for a label nothing draws');
   }
 
+  // P-PERF-185 (2026-10-30) - A PARKED TAG DOES NOT BUY A FRAME EITHER.
+  //
+  // P-PERF-172 closed the switched-off writer of this symptom and left the CAUSE
+  // standing: `CreateLivePriceCountdown` raised `s_cdDirty = true` on ENTRY, so every
+  // exit owed a frame whether it wrote or not. The parked branch - a chart scrolled
+  // away from the live bar, or a quote outside the window, both STEADY states while a
+  // user studies history - wrote `OBJ_NO_PERIODS` onto an ALREADY parked tag once a
+  // second and returned with the flag TRUE: a FULL ChartRedraw of every object at
+  // 1 Hz, 60 a minute, 3,600 an hour, and not one pixel moved by it. The flag now
+  // answers only its own question - did this call write? - and it is raised at the
+  // three places that do write: the disabled branch's unconditional write, a park
+  // that really had to move the tag, and the repaint block itself. A still second is
+  // reads only (§5). The registered shape: NO raise before the switch is read, the
+  // park is PROBED before it writes, a park that writes still raises, and the write
+  // block still raises before it paints - with one reader in each tree.
+  {
+    const broken = [];
+    const trees = [
+      { tag: 'MT4', abs: path.join(BIOTAK, 'Labels_Countdown.mqh') },
+      { tag: 'MT5', abs: path.resolve(ROOT, '..', 'Biotak-Trigger-TH3-mql5', 'Biotak', 'LabelFunctions.mqh') },
+    ];
+    for (const t of trees) {
+      if (t.tag === 'MT5' && !fs.existsSync(t.abs)) continue;   // sibling tree not checked out: nothing to assert
+      const ls = linesOf(t.abs);
+      const fn = ls ? bodyOf(ls, 'bool CreateLivePriceCountdown(const string name)') : null;
+      if (!fn) { broken.push(`${t.tag}: CreateLivePriceCountdown is gone`); continue; }
+      const offAt = indexOfLine(ls, 'if(!LiveCountdownEnabled())', fn.from);
+      if (offAt < 0 || offAt > fn.to) { broken.push(`${t.tag}: the disabled branch is gone`); continue; }
+      if (/s_cdDirty\s*=\s*true\s*;/.test(codeOf(ls.slice(fn.from, offAt))))
+        broken.push(`${t.tag}: s_cdDirty is raised at ENTRY again - every exit (including one that writes nothing) owes a full repaint`);
+      const offBlk = blockAfter(ls, offAt);
+      if (!offBlk || !/s_cdDirty\s*=\s*true\s*;/.test(codeOf(ls.slice(offBlk.from, offBlk.to + 1))))
+        broken.push(`${t.tag}: the disabled branch writes and no longer raises the flag - the tag would stay on screen`);
+      const parkAt = indexOfLine(ls, 'if(barX < 0 || priceY < 0)', fn.from);
+      if (parkAt < 0 || parkAt > fn.to) { broken.push(`${t.tag}: the park branch is gone`); continue; }
+      const parkBlk = blockAfter(ls, parkAt);
+      if (!parkBlk) { broken.push(`${t.tag}: the park branch has no body`); continue; }
+      const park = codeOf(ls.slice(parkBlk.from, parkBlk.to + 1));
+      if (!/ObjectGetInteger\(0,\s*name,\s*OBJPROP_TIMEFRAMES\)\s*!=\s*OBJ_NO_PERIODS/.test(park))
+        broken.push(`${t.tag}: the park no longer PROBES the tag before hiding it - an already parked tag buys a repaint per second again`);
+      if (!/ObjectSetInteger\(0,\s*name,\s*OBJPROP_TIMEFRAMES,\s*OBJ_NO_PERIODS\)/.test(park))
+        broken.push(`${t.tag}: the park no longer hides the tag at all - it would ride a stale seat`);
+      if (!/s_cdDirty\s*=\s*true\s*;/.test(park))
+        broken.push(`${t.tag}: a park that really moved the tag no longer raises the flag - the parked pixels would stay on screen`);
+      const wAt = indexOfLine(ls, 'ObjectSetString(0, name, OBJPROP_TEXT, text)', parkBlk.to);
+      if (wAt < 0 || wAt > fn.to) { broken.push(`${t.tag}: the repaint block is gone`); continue; }
+      if (!/s_cdDirty\s*=\s*true\s*;/.test(codeOf(ls.slice(parkBlk.to, wAt + 1))))
+        broken.push(`${t.tag}: the repaint block writes without raising the flag - a changed countdown would never reach the screen`);
+      if (t.tag === 'MT5' && !/if\(s_cdDirty\) ThrottledChartRedraw\(\);/.test(codeOf(ls)))
+        broken.push(`${t.tag}: the 1 Hz caller no longer reads s_cdDirty - the flag has no reader in this tree`);   // MT4's reader is TradePlanLiveTick (Labels_A), asserted below
+    }
+    const live = linesOf(LABELS_A);
+    const tick = live ? bodyOf(live, 'void TradePlanLiveTick()') : null;
+    if (!tick || !tick.text.includes('if(s_cdDirty) ThrottledChartRedraw();'))
+      broken.push('MT4: TradePlanLiveTick no longer repaints on s_cdDirty - the fix has no reader');
+    if (broken.length)
+      failures.push('P-PERF-185: ' + broken.join('; ') + ' (Biotak/Labels_Countdown.mqh, MT5 Biotak/LabelFunctions.mqh)');
+    else
+      console.log('[PASS] P-PERF-185 a parked countdown tag costs zero: the frame flag is raised by a write only (never at entry), so a chart scrolled away from the live bar no longer repaints every object once a second for a tag that is already hidden');
+  }
+
   // -- 60. P-UI-RESET-ALL (2026-10-30): ONE BUTTON, THE WHOLE INDICATOR BACK ---
   // The user's «دکمه ریست کلی اندیکاتور», in BOTH terminals. The per-card Reset
   // (PnlResetItem) walks the rows of the card it was pressed on and stops there:
@@ -11408,6 +11561,36 @@ function main() {
       failures.push('P-DEL-BULK: ' + broken.join('; ') + ' (HTFCandles_Draw / DrawStrip_Router)');
     else
       console.log('[PASS] P-DEL-BULK a bulk purge arms P-UI-21\'s window at BOTH exits and the strip router skips the work for a delete it covers — while the strip close and the two child heals still answer every delete, so the only thing silenced is the cascade + journal write a purge of our own caused');
+
+    // P-DEL-BULK, THE RESET DOOR (2026-11-04). MEASURED in the live journal of
+    // 2026-11-04 — five resets in one day, each one printing
+    //   [P-DEL] own-name delete NOT suppressed: n=1 in <=1s, last=THLevels_Mark_Above_1
+    // `S1MarkName(1)` is `inpObjectPrefix + "_Mark_Above_1"`, so the reset path's
+    // own `ObjectDelete` of it arrived back as a FOREIGN delete: cache entry gone,
+    // full level rebuild armed, geometry signature voided — for a delete the same
+    // block already owes a rebuild for (`g_forceClearOnNextDraw`,
+    // `g_redrawTHLevelsNeeded`). The window is the SAME 250 ms idiom, armed before
+    // the first delete and closed after the last. The inverse fails here.
+    {
+      const rb = [];
+      const rout = linesOf(path.join(BIOTAK, 'EventHandlers_Router.mqh'));
+      const anchor = rout ? indexOfLine(rout, 'P-UI-98d: the hand-set lines wake ARMED again') : -1;
+      if (!rout) rb.push('EventHandlers_Router.mqh is gone');
+      else if (anchor < 0) rb.push('the Q reset\'s marker block moved or was renamed — this gate no longer sees the door it guards');
+      else {
+        const win = rout.slice(anchor, anchor + 30).join('\n');
+        const armAt = win.indexOf('g_suppressDeleteEvents = true;');
+        const firstDel = win.indexOf('ObjectDelete(0, S1MarkName(1));');
+        if (armAt < 0) rb.push('the reset path deletes its own S1 mark with no suppression window — the event returns as a hand delete and buys a second staged rebuild');
+        else if (firstDel >= 0 && firstDel < armAt) rb.push('the window is armed AFTER the first own-name delete — the first event of every reset still leaks');
+        if (!/g_suppressDeleteEventsUntilMs = GetTickCount\(\) \+ 250;/.test(win))
+          rb.push('the reset path never arms the 250 ms tail — a queued delete landing a tick later re-arms the rebuild');
+        if (!/g_suppressDeleteEvents = false;/.test(win))
+          rb.push('the reset path never closes the window — every later hand delete would be eaten');
+      }
+      if (rb.length) failures.push('P-DEL-BULK reset door: ' + rb.join('; ') + ' (EventHandlers_Router)');
+      else console.log('[PASS] P-DEL-BULK reset door: the Q reset arms the 250 ms window before its first own-name delete and closes it after, so `[P-DEL] … last=THLevels_Mark_Above_1` (5 in the 2026-11-04 journal) can no longer be printed by our own cleanup');
+    }
   }
 
   // P-BK-147 (2026-11-01, user: «و بیس نات سریع سلکت بودنش چرا میره خودکار») —
@@ -11786,18 +11969,23 @@ function main() {
   // not slow it down.» The interface thread IS the chart — its paint, its mouse,
   // its event queue. A refusal now ARMS an ask (BasePriceHistoryAskFlush) and the
   // 250 ms pump drains it from the live RAM state, bounded by a deadline.
-  // The ONE allow-listed wait is BasePrice_A.mqh's global-variable lock retry
-  // (≤5 x 20 ms, once per symbol per instance, never per event) — and only ONE
-  // line of it, so a second copy anywhere fails this gate.
+  // THE ALLOW-LIST IS NOW EMPTY. It used to carry ONE line — BasePrice_A.mqh's
+  // global-variable lock retry (`Sleep(LOCK_RETRY_DELAY_MS);`, ≤5 x 20 ms). That
+  // line was the last wait in the tree and it did not deserve the exemption: in an
+  // INDICATOR the call is ignored by the platform (the same document quote above),
+  // so the five attempts were already five immediate `GlobalVariableCheck` reads
+  // and the Sleep changed no decision it could ever make. MEASURED 2026-11-04,
+  // `MQL4\Logs\20261104.log`: "failed to acquire lock"=0, "Stale lock detected"=0
+  // across 5,157 lines — the path was cold, and its removal is byte-identical in
+  // behaviour. The inverse is what this block now gates: ANY `Sleep(` anywhere in
+  // the two entries or `Biotak/**` fails, with no exemption left to aim at.
   {
     const broken = [];
-    const LOCK_WAIT = 'Sleep(LOCK_RETRY_DELAY_MS);';
     const scan = ['Biotak Trigger TH3.mq4', 'Biotak Trigger TH3 Lite.mq4'];
     for (const n of fs.readdirSync(BIOTAK))
       if (n.endsWith('.mqh')) scan.push(path.join('Biotak', n));
     for (const n of fs.readdirSync(path.join(BIOTAK, 'TH3')))
       if (n.endsWith('.mqh')) scan.push(path.join(BIOTAK, 'TH3', n));
-    let lockWaits = 0;
     const strays = [];
     for (const rel of scan) {
       let src;
@@ -11806,16 +11994,12 @@ function main() {
       for (const raw of code.split(/\r?\n/)) {
         const t = raw.trim();
         if (!/\bSleep\s*\(/.test(t)) continue;
-        if (rel === path.join('Biotak', 'BasePrice_A.mqh') && t === LOCK_WAIT) { lockWaits++; continue; }
         strays.push(rel + ' -> ' + t);
       }
     }
     if (strays.length)
       broken.push('a wait is back on the interface thread: ' + strays.join(' | ') +
                   ' — an indicator may not Sleep (MQL: «indicators are executed in the interface thread and should not slow it down»); arm the ask instead');
-    else if (lockWaits !== 1)
-      broken.push('the global-variable lock wait is no longer exactly ONE line (found ' + lockWaits +
-                  ') — the allow-list is a single bounded site, not a class');
 
     const mgr = linesOf(path.join(BIOTAK, 'BasePriceHistoryManager.mqh'));
     const ask = mgr ? bodyOf(mgr, 'void BasePriceHistoryAskFlush(') : null;
@@ -11854,7 +12038,891 @@ function main() {
     if (broken.length)
       failures.push('P-HANG: ' + broken.join('; ') + ' (BasePriceHistoryManager / EventHandlers_Tail / BasePrice_A)');
     else
-      console.log('[PASS] P-HANG no indicator path waits: the file-lock retries are gone and a refusal arms a deadline-bound flush the 250 ms pump drains from the live RAM state, witnessed on the flushed channel — the one allow-listed wait is the per-instance global-variable lock');
+      console.log('[PASS] P-HANG no indicator path waits: the file-lock retries are gone and a refusal arms a deadline-bound flush the 250 ms pump drains from the live RAM state, witnessed on the flushed channel — and the allow-list is EMPTY, so even the per-instance global-variable lock no longer sleeps');
+  }
+
+  // P-PERF-173 (2026-11-06, user: «هر چی در مورد هنگی هستش درستش کن») —
+  // A GESTURE'S FRAME IS PACED BY THE FRAME IT MEASURED.
+  //
+  // The chase functions run on CHARTEVENT_MOUSE_MOVE, i.e. 60-100 times a second, and
+  // each of them used to end in a bare `ChartRedraw()`. MEASURED: MOUSE_MOVE
+  // ui=141..172ms (20261105.log, XAUUSD M1) and ChartRedraw = 1,015 ms at 1,458
+  // objects (2026-11-04) — 8.5..14 seconds of paint asked for per second of travel.
+  // The queue never drains, which IS the hang. The inverse of this rule is the bare
+  // `ChartRedraw()` in a per-move body, so it is what fails here.
+  {
+    const broken = [];
+    const util = linesOf(path.join(BIOTAK, 'Util_A.mqh'));
+    const pace = util ? bodyOf(util, 'void ChaseFrameRedraw(') : null;
+    if (!pace) broken.push('ChaseFrameRedraw is gone — a gesture frame is unpaced again');
+    else {
+      if (!/ChartRedraw\(\)/.test(pace.text))
+        broken.push('the pacer no longer repaints');
+      if (!/s_chaseFrameCostMs/.test(pace.text) || !/CHASE_FRAME_DUTY/.test(pace.text))
+        broken.push('the pacer stopped reading what its own frame cost — a 1,015 ms frame would be re-asked every 100 ms');
+      if (!/CHART_REDRAW_THROTTLE_MS/.test(pace.text))
+        broken.push('the pacer lost the project 100 ms drag floor (P-UI-75b)');
+    }
+    const fib = linesOf(path.join(BIOTAK, 'FibPen.mqh'));
+    const follow = fib ? bodyOf(fib, 'void FibPenDragFollow(') : null;
+    if (!follow) broken.push('FibPenDragFollow is gone');
+    else {
+      if (!/ChaseFrameRedraw\(\)/.test(follow.text))
+        broken.push('the fibo chase flushes through an unpaced repaint again');
+      if (/ChartRedraw\(\)/.test(follow.text))
+        broken.push('FibPenDragFollow calls ChartRedraw() directly — a 60-100 Hz move stream against a ~141-1015 ms frame is the hang');
+    }
+    const ps = linesOf(path.join(BIOTAK, 'PenStack.mqh'));
+    const pf = ps ? bodyOf(ps, 'void PenStackDragFollow(') : null;
+    if (!pf) broken.push('PenStackDragFollow is gone');
+    else {
+      const paced = (pf.text.match(/ChaseFrameRedraw\(\)/g) || []).length;
+      if (paced !== 2)
+        broken.push('the pen chase paces ' + paced + ' of its 2 seats (the shape rows and the line rows)');
+      if (/ChartRedraw\(\)/.test(pf.text))
+        broken.push('PenStackDragFollow calls ChartRedraw() directly — the same hang, one family over');
+    }
+    // P-PERF-174: no modal window may sit on the interface thread.
+    const scan = ['Biotak Trigger TH3.mq4', 'Biotak Trigger TH3 Lite.mq4'];
+    for (const n of fs.readdirSync(BIOTAK))
+      if (n.endsWith('.mqh')) scan.push(path.join('Biotak', n));
+    for (const n of fs.readdirSync(path.join(BIOTAK, 'TH3')))
+      if (n.endsWith('.mqh')) scan.push(path.join('Biotak', 'TH3', n));
+    for (const rel of scan) {
+      let src;
+      try { src = fs.readFileSync(path.join(ROOT, rel), 'utf8'); } catch { continue; }
+      const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^[ \t]*\/\/.*$/gm, '');
+      if (/\bMessageBox\s*\(/.test(code))
+        broken.push('a modal MessageBox is back in ' + rel + ' — it blocks the one interface thread until it is answered');
+    }
+    if (broken.length)
+      failures.push('P-PERF-173: ' + broken.join('; ') + ' (Util_A / FibPen / PenStack / EventHandlers_Router)');
+    else
+      console.log('[PASS] P-PERF-173 a gesture frame is paced by its own measured cost (floor = the 100 ms drag cadence), the fibo and pen chase flush through it on both seats, and no MessageBox can block the interface thread');
+  }
+
+  // P-PERF-174 (2026-11-06, user: «هنوز درست نشده که دوباره هنگ کرد») —
+  // A FORCED PAINT MAY NOT OUTRUN THE FRAME IT JUST PAID FOR.
+  //
+  // MEASURED, `MQL4\Logs\20261105.log` (EURUSD,H1, 1,458 objects): one ChartRedraw
+  // costs 1,047 ms ([drawstrip] DELPAINT), the chart change that forced two of them
+  // took 2,047 ms, and the T press that forced four took 4,438 ms. The inverse of
+  // this rule is the old `if(forceRedraw) { ChartRedraw(); ... return; }` head — a
+  // forced paint that asks the terminal again inside the window its own frame just
+  // spent. It is what fails here, together with a deferral nobody spends (the press
+  // would paint nothing, which is the defect P-PERF-24 fixed).
+  {
+    const broken = [];
+    const rp = linesOf(path.join(BIOTAK, 'RepaintPace.mqh'));
+    const paint = rp ? bodyOf(rp, 'void ThrottledChartRedraw(') : null;
+    const pace = rp ? bodyOf(rp, 'uint RepaintPaceMs(') : null;
+    if (!paint) broken.push('ThrottledChartRedraw is gone — the repaint has no owner');
+    else {
+      if (!/ChartRedraw\(\)/.test(paint.text))
+        broken.push('the repaint owner no longer repaints');
+      if (!/RepaintPaceMs\(\)/.test(paint.text))
+        broken.push('the repaint owner stopped asking the pace — every ask would paint');
+      if (/if\s*\(\s*forceRedraw\s*\)\s*\{[^}]*ChartRedraw\(\)/.test(paint.text))
+        broken.push('a forced paint bypasses the pace again — two of them ARE the measured 2,047 ms chart change');
+    }
+    if (!pace) broken.push('RepaintPaceMs is gone — nothing measures the frame any more');
+    else {
+      if (!/s_repaintCostMs/.test(pace.text) || !/CHASE_FRAME_DUTY/.test(pace.text))
+        broken.push('the pace stopped reading the frame it measured — a 1,015 ms paint would be re-asked every 100 ms');
+      if (!/CHART_REDRAW_THROTTLE_MS/.test(pace.text))
+        broken.push('the pace lost the project 100 ms floor (P-UI-75b)');
+    }
+    const spend = rp ? bodyOf(rp, 'void RepaintOwedSpend(') : null;
+    if (!spend) broken.push('RepaintOwedSpend is gone — a deferred paint would be lost, not late');
+    else if (!/ChartRedraw\(\)/.test(spend.text))
+      broken.push('the pump half never paints — the deferred press would show nothing');
+    for (const entry of ['Biotak Trigger TH3.mq4', 'Biotak Trigger TH3 Lite.mq4']) {
+      const src = linesOf(path.join(ROOT, entry));
+      const t = src ? bodyOf(src, 'void OnTimer(') : null;
+      if (!t) broken.push('OnTimer is gone in ' + entry);
+      else if (!/RepaintOwedSpend\(\)/.test(t.text))
+        broken.push('OnTimer does not spend the deferred paint in ' + entry + ' — the press would paint nothing');
+    }
+    if (broken.length)
+      failures.push('P-PERF-174: ' + broken.join('; ') + ' (RepaintPace / both entries)');
+    else
+      console.log('[PASS] P-PERF-174 a repaint is paced by the frame it measured and a FORCED paint is not exempt — the skipped one is OWED and spent by the 250 ms timer in both entries, so a 1,015 ms chart asks for one paint per 2,030 ms instead of ten a second');
+  }
+
+  // P-PERF-175 (2026-11-06) — EVERY MEASURED HANG PATH PAYS THROUGH THE ONE PACER.
+  //
+  // P-PERF-174 paced `ThrottledChartRedraw`, but the three owners the logs actually
+  // named still called the built-in directly: the palette bridge INSIDE OnChartEvent
+  // (the last flushed witness is `PALAPPLY -> [gest] -> <nothing>`), the drag/change
+  // flush, and the delete-burst flush (six `ui=1016..1047ms` OBJ_DELETE events in
+  // twelve seconds). A pacer nobody asks cannot pace anything.
+  {
+    const broken = [];
+    const rp = linesOf(path.join(BIOTAK, 'RepaintPace.mqh'));
+    const allow = rp ? bodyOf(rp, 'bool RepaintPaceAllow(') : null;
+    const paid = rp ? bodyOf(rp, 'void RepaintPacePaid(') : null;
+    if (!allow) broken.push('RepaintPaceAllow is gone — a bare repaint can pay a 1 s frame with no ask');
+    else if (!/RepaintPaceMs\(\)/.test(allow.text) || !/s_repaintOwedMs\s*=\s*now/.test(allow.text))
+      broken.push('the pacer no longer answers with the measured window, or a refused ask is LOST instead of owed');
+    if (!paid) broken.push('RepaintPacePaid is gone — an owner that paid its own frame never tells the pacer what it cost');
+    else if (!/s_repaintCostMs\s*=\s*costMs/.test(paid.text) || !/g_lastChartRedrawTime\s*=\s*GetTickCount\(\)/.test(paid.text))
+      broken.push('a paid frame updates neither the measured cost nor the clock — the next ask paints again immediately');
+    const rtr = codeOf(linesOf(path.join(BIOTAK, 'DrawStrip_Router.mqh')) || []);
+    if (!/RepaintPacePaid\(delMs\)/.test(rtr))
+      broken.push('the delete burst pays a frame the pacer never hears about — the next delete asks again immediately');
+    if (!/RepaintPacePaid\(evpMs\)/.test(rtr))
+      broken.push('the drag flush pays a frame the pacer never hears about — a 100 Hz move stream repaints at 100 Hz');
+    const entry = linesOf(path.join(ROOT, 'Biotak Trigger TH3.mq4'));
+    const eSrc = entry ? codeOf(entry) : '';
+    const at = eSrc.indexOf('DrawStripPalRepaintTake()');
+    const bridge = at >= 0 ? eSrc.slice(at, at + 260) : '';
+    if (!/ThrottledChartRedraw\(true\)/.test(bridge))
+      broken.push('the palette bridge repaints with a bare ChartRedraw() inside OnChartEvent again — the frozen PALAPPLY -> [gest] tail is back');
+    if (broken.length)
+      failures.push('P-PERF-175: ' + broken.join('; ') + ' (RepaintPace / DrawStrip_Router / the FULL entry)');
+    else
+      console.log('[PASS] P-PERF-175 the palette bridge, the drag/change flush and the delete burst all ask the ONE pacer and report the frame they paid, so the frozen PALAPPLY tail and the six 1 s OBJ_DELETE events cannot return');
+  }
+
+  // P-PERF-176 (2026-11-06) — THE ATTACH FRAME IS PACED TOO, AND THE HARNESS
+  // MEASURES THE INDICATOR, NOT ITSELF.
+  // The 22:24:45 journal ends mid-line inside CreateMenu's [P-UI-200] census on
+  // XAUUSD,H1. The three inits before it (22:24:43.343 M1, 22:24:44.606 M15,
+  // 22:24:45.130 H1) all follow `uninit reason 3` chart changes: a timeframe
+  // switch storm. Each ran OnInit's bare repaint, one ~1 s unpaced frame per
+  // attach. The stressed harness duplicated the palette bridge with the same
+  // bare call, so a stress run could hang on its OWN paint, not the indicator's.
+  {
+    const broken = [];
+    const entry = linesOf(path.join(ROOT, 'Biotak Trigger TH3.mq4'));
+    const initBody = entry ? bodyOf(entry, 'int OnInit(') : null;
+    if (!initBody) broken.push('OnInit cannot be read — the attach frame is unguarded');
+    else {
+      const body = initBody.text;
+      if (!/ThrottledChartRedraw\s*\(\s*\)/.test(body))
+        broken.push('OnInit paints with a bare repaint again — a switch storm buys one ~1 s frame PER attach');
+      if (/\bChartRedraw\s*\(\s*\)/.test(body.replace(/ThrottledChartRedraw\s*\(\s*\)/g, '')))
+        broken.push('an unpaced repaint is still inside OnInit beside the paced one');
+    }
+    const harness = linesOf(path.join(ROOT, 'tests', 'TH3_Stress_Test.mq4'));
+    const hSrc = harness ? codeOf(harness) : '';
+    const hAt = hSrc.indexOf('DrawStripPalRepaintTake()');
+    const hBridge = hAt >= 0 ? hSrc.slice(hAt, hAt + 220) : '';
+    if (!/ThrottledChartRedraw\(true\)/.test(hBridge))
+      broken.push('the stress harness still buys its own unpaced palette frame — a stress run would measure the harness, not the indicator');
+    if (broken.length)
+      failures.push('P-PERF-176: ' + broken.join('; ') + ' (the FULL entry / the stress harness)');
+    else
+      console.log('[PASS] P-PERF-176 the attach frame asks the ONE pacer and the stress harness mirrors the paced palette bridge, so a timeframe-switch storm cannot buy a 1 s frame per init');
+  }
+
+  // ── P-PERF-177 (2026-11-06) — ONE OWNER FOR EVERY FRAME, ONE BUDGET FOR THE LOG ──
+  // MEASURED: process 12600 Responding=False on 0/10 samples, one thread burning
+  // CPU; the flushed channel's last line at 02:07:20.541 is PALAPPLY; the journal
+  // stops at 02:02:27.770 (its RAM buffer never drains). A census found 138 bare
+  // ChartRedraw() calls after P-PERF-174/175/176 — three targeted fixes, three new
+  // paths. This rule closes the WHOLE class instead of the next path.
+  {
+    const broken = [];
+    const rpPath = path.join(BIOTAK, 'RepaintPace.mqh');
+    const rp = fs.readFileSync(rpPath, 'utf8');
+    const mm = rp.match(/#\s*define\s+ChartRedraw\s*\(\s*\)\s+([^\r\n]+)/);
+    const lastBuiltin = rp.lastIndexOf('ChartRedraw();');
+    if (!mm)
+      broken.push('the interception macro is gone — 138 bare ChartRedraw() calls each buy a ~1 s unpaced frame again');
+    else {
+      if (!/ThrottledChartRedraw\s*\(\s*true\s*\)/.test(mm[1]))
+        broken.push('the macro no longer asks a FORCED (owed) paint — a refused ask would be dropped instead of spent by the pump');
+      const macroAt = rp.indexOf(mm[0]);
+      if (macroAt < lastBuiltin)
+        broken.push('the macro sits ABOVE the pacer\'s own built-in calls — ThrottledChartRedraw() would recurse forever');
+    }
+    // No OTHER header may define or undef the macro: a second definition changes
+    // which frames are paced, and an #undef silently disarms all later includes.
+    for (const dir of [BIOTAK, path.join(BIOTAK, 'TH3'), ROOT]) {
+      for (const n of fs.readdirSync(dir)) {
+        if (!n.endsWith('.mqh') && !n.endsWith('.mq4')) continue;
+        const f = path.join(dir, n);
+        if (!fs.statSync(f).isFile() || path.resolve(f) === path.resolve(rpPath)) continue;
+        const s = fs.readFileSync(f, 'utf8');
+        if (/#\s*define\s+ChartRedraw\s*\(/.test(s) || /#\s*undef\s+ChartRedraw/.test(s))
+          broken.push(n + ' redefines or undefines the interception macro');
+      }
+    }
+    const utilLines = linesOf(path.join(BIOTAK, 'Util_A.mqh'));
+    const chase = bodyOf(utilLines, 'void ChaseFrameRedraw(');
+    const drag = bodyOf(utilLines, 'void DragFrameRedraw(');
+    if (!chase || !/RepaintPacePaid\(/.test(chase.text))
+      broken.push('ChaseFrameRedraw keeps its private clock to itself again — the shared pacer never learns that a 1,015 ms frame was just paid');
+    if (!drag || !/RepaintPacePaid\(/.test(drag.text))
+      broken.push('DragFrameRedraw stamps only the tick clock again, never the measured COST');
+
+    const budgetPath = path.join(BIOTAK, 'DrawStrip_DiagBudget.mqh');
+    if (!fs.existsSync(budgetPath))
+      broken.push('DrawStrip_DiagBudget.mqh is gone — the flushed channel has no line budget and DrawStrip_Base.mqh is back over its 1500-line ceiling');
+    else {
+      const b = fs.readFileSync(budgetPath, 'utf8');
+      if (!/#define\s+DSTRIP_DIAG_MAX_LPS\s+[1-9][0-9]*/.test(b))
+        broken.push('the diagnostic budget has no positive hard lines-per-second ceiling');
+      if (!/s_dsDiagWinDrop\+\+;\s*return false;/.test(b))
+        broken.push('over-budget lines are no longer dropped AND counted — a silent channel would read as a quiet one');
+      if (!/bool critical = DrawStripDiagCritical\(line\)/.test(b) ||
+          !/if\(!critical && s_dsDiagWinLines >= DSTRIP_DIAG_MAX_LPS\)/.test(b))
+        broken.push('warnings, stress verdicts, the hang ledger and the PALAPPLY witness can be dropped again');
+    }
+    // Scope this to the emitter's BODY. A whole-file search also matches the
+    // DSTRIP_DIAG=0 fallback's copy of the guard, so deleting the real guard
+    // survived the first version of this rule (P-PERF-177-e, 2026-11-06).
+    const emit177 = bodyOf(linesOf(path.join(BIOTAK, 'DrawStrip_Base.mqh')), 'void DrawStripDiagEmit(');
+    if (!emit177 || !/if\(!DrawStripDiagBudgetAllow\(line\)\) return;/.test(emit177.text))
+      broken.push('DrawStripDiagEmit no longer asks the budget before it flushes');
+    const cen = fs.readFileSync(path.join(BIOTAK, 'BiotakMenu_RingCensus.mqh'), 'utf8');
+    if (!/#define\s+RING_CENSUS_MAX_DETAIL\s+[1-9][0-9]*/.test(cen) ||
+        !/if\(hits <= RING_CENSUS_MAX_DETAIL\)/.test(cen))
+      broken.push('CircRingCensus transcribes every object again — one flushed line per object on a 1,458-object chart is the frozen 02:02:27 tail');
+
+    if (broken.length)
+      failures.push('P-PERF-177: ' + broken.join('; ') + ' (RepaintPace / Util_A / DrawStrip_DiagBudget / DrawStrip_Base / RingCensus)');
+    else
+      console.log('[PASS] P-PERF-177 every bare ChartRedraw() in the unit asks the ONE pacer (macro below both built-ins), both private clocks publish their cost, and the flushed channel has a hard per-second budget plus a bounded per-object census');
+  }
+
+  // ── P-PERF-178 (2026-11-06) — THE SHIPPED BUILD IS SILENT BY DEFAULT ──
+  // MEASURED: 1,645 journal lines in ONE second, 18,116 copies of one [gest]
+  // shape, and a hard hang whose last flushed line was PALAPPLY. The user's
+  // ruling: if the logs are not needed, they are OFF by default. A budget is
+  // not enough — every one of the 220 call sites still builds its whole string
+  // before asking the budget. This rule owns the COMPILE-TIME gate instead.
+  {
+    const broken = [];
+    const dgPath = path.join(BIOTAK, 'DiagGate.mqh');
+    if (!fs.existsSync(dgPath))
+      broken.push('DiagGate.mqh is gone — the shipped build flushes the whole channel on the interface thread again');
+    else {
+      const dg = fs.readFileSync(dgPath, 'utf8');
+      if (!/#\s*undef\s+DrawStripDiagEmit/.test(dg))
+        broken.push('the gate cannot be re-armed after a real definition — the macro is redefined instead of replaced');
+      if (!/#\s*ifndef\s+DEBUG_BUILD/.test(dg))
+        broken.push('the opt-in is gone — DEBUG_BUILD can no longer re-enable the flushed witnesses for a hunt');
+      const m = dg.match(/#\s*define\s+DrawStripDiagEmit\s*\(\s*([A-Za-z_]\w*)\s*\)\s*([^\r\n]*)/);
+      if (!m)
+        broken.push('the shipped build no longer intercepts the 220 diagnostic call sites');
+      else if (m[2].trim() === '')
+        broken.push('an EMPTY replacement leaves `if(cond) ;` at six call sites — warning 69 and the 0-warning contract is broken');
+      else if (m[2].includes(m[1]))
+        broken.push('the macro still USES its argument — every StringFormat / ObjectGet* / concatenation is evaluated before the call, so a silent channel is not a cheap one');
+      else if (!/DrawStripDiagGateNop\s*\(\s*\)/.test(m[2]))
+        broken.push('the macro no longer calls the ONE no-op statement — a stray call could write to the terminal');
+      if (!/void\s+DrawStripDiagGateNop\s*\(\s*\)\s*\{\s*\}/.test(dg) ||
+          !/#\s*ifndef\s+BIOTAK_DIAG_NOP_DEFINED/.test(dg))
+        broken.push('the no-op statement is not defined exactly ONCE — this guard-free header is re-included after every real writer');
+    }
+    const bc = fs.readFileSync(path.join(BIOTAK, 'BuildConfig.mqh'), 'utf8');
+    if (!/#\s*include\s+"DiagGate\.mqh"/.test(bc))
+      broken.push('BuildConfig no longer arms the gate before the FIRST call site');
+    // The user's ruling is DEFAULT-OFF, not merely "an interceptor exists": with
+    // DEBUG_BUILD active, DiagGate.mqh defines NO macro at all (and ENABLE_DEBUG_LOGS
+    // compiles 302 more blocks / 356 more print sites), so all 220 call sites flush
+    // again while every structural assertion above still reads green. Commented out
+    // is the release form; uncommenting it is a hunt, never a release.
+    const debugActive = bc.split(/\r?\n/).some(l => /^[ \t]*#[ \t]*define[ \t]+DEBUG_BUILD\b/.test(l));
+    const debugOptIn  = /^[ \t]*\/\/[ \t]*#[ \t]*define[ \t]+DEBUG_BUILD\b/m.test(bc);
+    if (debugActive || !debugOptIn)
+      broken.push('the shipped default is no longer OFF — DEBUG_BUILD is ' +
+                  (debugActive ? 'ACTIVE' : 'missing its commented opt-in') +
+                  ', so the interceptor is never defined and all 220 flushed witnesses are live by default');
+    const base = fs.readFileSync(path.join(BIOTAK, 'DrawStrip_Base.mqh'), 'utf8');
+    if (!/#\s*undef\s+DrawStripDiagEmit/.test(base))
+      broken.push('the Full writer is defined while the interceptor is armed — the shipped build would not compile');
+    if (!/#\s*undef\s+DrawStripDiagEmit[\s\S]*?#\s*define\s+DrawStripDiagEmit\s*\(\s*_line\s*\)\s*DrawStripDiagGateNop\s*\(\s*\)/.test(base))
+      broken.push('the Full writer never re-arms the gate INLINE — every call site after DrawStrip_Base.mqh is live again');
+    const fib = fs.readFileSync(path.join(BIOTAK, 'FibPen.mqh'), 'utf8');
+    if (!/#\s*undef\s+DrawStripDiagEmit[\s\S]*?void\s+DrawStripDiagEmit\([\s\S]*?#\s*define\s+DrawStripDiagEmit\s*\(\s*_line\s*\)\s*DrawStripDiagGateNop\s*\(\s*\)/.test(fib))
+      broken.push("Lite's own FibPen fallback neither disarms nor re-arms INLINE — Lite either fails to compile or stays loud");
+    if (broken.length)
+      failures.push('P-PERF-178: ' + broken.join('; ') + ' (DiagGate / BuildConfig / DrawStrip_Base / FibPen)');
+    else
+      console.log('[PASS] P-PERF-178 the shipped build compiles ALL 220 diagnostic call sites away (argument discarded, one no-op statement), DEBUG_BUILD re-arms the flushed channel for a hunt, and both real writers disarm/re-arm the gate INLINE');
+  }
+
+  // ── P-PERF-179 (2026-11-06) — A SILENT CHANNEL MUST NOT PAY FOR ITS CENSUS ──
+  // P-PERF-178 discards the ARGUMENT of every DrawStripDiagEmit call, but the work
+  // that BUILDS that argument does not live in the call: four witness-only walks
+  // still enumerate every chart object (ObjectsTotal + ObjectName + up to eight
+  // ObjectGet* per object) on the interface thread for a channel nobody reads.
+  // MEASURED: MQL4/Logs/20261106.log ends at 02:02:27.770 in the MIDDLE of a
+  // `[P-UI-200] inRing obj=` line from CircRingCensus on a 1,458-object chart,
+  // and the flushed XAUUSD tail ends with a 93-line `[pal]` census then PALAPPLY.
+  // A silent channel that still walks the chart is a QUIET hang, not a fix. The
+  // guard sits on the CALL SITE, so the census bodies (and every gate that reads
+  // them) stay byte-for-byte intact and DEBUG_BUILD restores the whole hunt.
+  {
+    const broken = [];
+    const sites = [
+      ['BiotakMenu_C.mqh',      'CircRingCensus(n);'],
+      ['BiotakPanels_PalB.mqh', 'PalDiagCensus(px, py, w, h);'],
+      ['DrawStrip_Paint.mqh',   'DrawStripDiagAfterRun();'],
+      ['DrawStrip_GearB.mqh',   'DrawStripGearTabCensus();'],
+    ];
+    for (const [file, call] of sites) {
+      const txt = fs.readFileSync(path.join(BIOTAK, file), 'utf8');
+      const at = txt.indexOf(call);
+      if (at < 0) { broken.push(file + ': the ' + call + ' call is gone'); continue; }
+      const guard = txt.lastIndexOf('#ifdef DEBUG_BUILD', at);
+      if (guard < 0 || at - guard > 240)
+        broken.push(file + ': ' + call + ' is NOT behind a DEBUG_BUILD guard — a shipped build walks the whole chart for a channel nothing reads');
+      const close = txt.indexOf('#endif', at);
+      if (close < 0 || close - at > 240)
+        broken.push(file + ': the DEBUG_BUILD guard never closes after ' + call);
+    }
+    if (broken.length)
+      failures.push('P-PERF-179: ' + broken.join('; ') + ' (the four witness-only whole-chart walks)');
+    else
+      console.log('[PASS] P-PERF-179 all four witness-only whole-chart walks (ring / palette / AFTER / gear tab) are compiled out of a shipped build, and DEBUG_BUILD restores them for a hunt');
+  }
+
+  // ── P-PERF-180 (2026-11-06) — THE VERDICT OUTLIVES THE LOG SWITCH ──
+  // P-PERF-178 (default-off logs) compiled away the harness's own
+  // DrawStripDiagEmit("[STRESS] ...") too. MEASURED in compile-th3.ps1:1254-1265 —
+  // P-STRESS-3 grades a run ONLY from flushed `biotak_diag_*.txt` lines, because
+  // the marker breaks the wait before the RAM-buffered Experts journal drains
+  // (P-DRAW-126). With Print() as the only writer, a green `fail=0 slow=0` run
+  // and a run that hung BOTH produce "no RESULT fail= line" at :2400, so the
+  // live gate can no longer tell the two apart. The verdict must own a channel
+  // that no build switch can compile away; writer and reader must name the SAME
+  // file family. A silent verdict is a blind gate, not a green one.
+  {
+    const broken = [];
+    const h = fs.readFileSync(path.join(ROOT, 'tests', 'TH3_Stress_Test.mq4'), 'utf8');
+    const fn = (name) => {
+      const at = h.indexOf('void ' + name + '(');
+      if (at < 0) return null;
+      const end = h.indexOf('\n}', at);
+      return end < 0 ? null : h.slice(at, end + 2);
+    };
+    const ver = fn('StVerdictEmit');
+    if (!ver) broken.push('StVerdictEmit is gone — the [STRESS] verdict has no always-on flushed channel');
+    else {
+      if (!/biotak_diag_STRESS_/.test(ver))
+        broken.push('the verdict file is not in the biotak_diag_*.txt family — neither Clear-StaleDiagFiles (P-LOG-2) nor P-STRESS-3 can see it');
+      if (!/FileWrite\s*\(/.test(ver))
+        broken.push('StVerdictEmit never writes a line — the verdict stays in RAM');
+      if (!/FileFlush\s*\(/.test(ver))
+        broken.push('StVerdictEmit does not flush — a whole green run can hide behind the marker again (P-DRAW-126)');
+      if (/#\s*if/.test(ver))
+        broken.push('StVerdictEmit is behind a build switch — DEBUG_BUILD / BUILD_LITE would decide whether a verdict exists at all');
+    }
+    const stw = fn('StW');
+    if (!stw) broken.push('StW is gone');
+    else {
+      if (!/StVerdictEmit\s*\(/.test(stw))
+        broken.push('StW does not feed the always-on verdict channel — a shipped build has only the RAM-buffered Print');
+      if (/#\s*if/.test(stw))
+        broken.push('StW routes its verdict through a conditional — the channel is no longer always-on');
+      if (/DrawStripDiagEmit\s*\(/.test(stw))
+        broken.push('StW still routes the verdict through DrawStripDiagEmit — P-PERF-178 compiles that call away in every shipped build');
+    }
+    const ps = fs.readFileSync(path.join(ROOT, 'compile-th3.ps1'), 'utf8');
+    if (!/\$Tag\s*-eq\s*"\[STRESS\]"[\s\S]{0,1400}biotak_diag_\*\.txt/.test(ps))
+      broken.push('the P-STRESS-3 reader no longer scans biotak_diag_*.txt — writer and reader disagree on the channel');
+    if (broken.length)
+      failures.push('P-PERF-180: ' + broken.join('; ') + ' (tests/TH3_Stress_Test.mq4 / compile-th3.ps1)');
+    else
+      console.log('[PASS] P-PERF-180 the [STRESS] verdict owns an always-on flushed biotak_diag_STRESS_*.txt channel that no build switch can compile away, and P-STRESS-3 still reads that exact family');
+  }
+
+  // ── P-PERF-181 (2026-11-06) — A RE-ARM IS A #define, NOT AN #include ──
+  // MEASURED with build-logs/_DiagGateProbe{A,B,C}.mq4 (MetaEditor build 1492):
+  //   A  `#define F(_line) Nop()` + F(<undefined call>)  -> 0 errors, 0 warnings
+  //   B  the same call with NO macro                     -> error 168 (control)
+  //   C  arm -> #undef -> real function -> #include again -> error 168, and its
+  //      compiler log prints exactly ONE "including '...mqh'" line.
+  // A second #include of a guard-free header is SILENTLY SKIPPED. P-PERF-178
+  // used it to "re-arm" after each real writer, so the shipped PRODUCTION build
+  // loaded at 04:16:36 still wrote eight biotak_diag_*.txt files at 04:16:50.
+  // This rule owns the include-once invariant; P-PERF-178 owns the macro's shape.
+  {
+    const broken = [];
+    const dg = fs.readFileSync(path.join(BIOTAK, 'DiagGate.mqh'), 'utf8');
+    const arm = dg.match(/#\s*define\s+DrawStripDiagEmit\s*\(\s*([A-Za-z_]\w*)\s*\)\s*([^\r\n]*)/);
+    if (!arm || !/DrawStripDiagGateNop\s*\(\s*\)/.test(arm[2]) || arm[2].includes(arm[1]))
+      broken.push('DiagGate.mqh no longer owns the canonical interceptor text (a no-op that discards its argument)');
+
+    // ONE include of DiagGate.mqh, from BuildConfig, across the whole compiled unit.
+    const units = [];
+    for (const f of fs.readdirSync(BIOTAK).filter(n => n.endsWith('.mqh')))
+      units.push(['Biotak/' + f, path.join(BIOTAK, f)]);
+    for (const f of fs.readdirSync(ROOT).filter(n => n.endsWith('.mq4')))
+      units.push([f, path.join(ROOT, f)]);
+    const testDir = path.join(ROOT, 'tests');
+    for (const f of fs.readdirSync(testDir).filter(n => n.endsWith('.mq4')))
+      units.push(['tests/' + f, path.join(testDir, f)]);
+    const where = [];
+    for (const [label, abs] of units) {
+      fs.readFileSync(abs, 'utf8').split(/\r?\n/).forEach((line, i) => {
+        if (/^[ \t]*#[ \t]*include[ \t]+"DiagGate\.mqh"/.test(line))
+          where.push(label + ':' + (i + 1));
+      });
+    }
+    if (where.length !== 1 || where[0].indexOf('Biotak/BuildConfig.mqh:') !== 0)
+      broken.push('DiagGate.mqh is included ' + where.length + ' time(s): ' +
+                  (where.join(', ') || 'none') +
+                  ' — it must be ONCE, from BuildConfig; MetaEditor skips every later include, so it can never re-arm');
+
+    for (const [label, file] of [['Full', 'DrawStrip_Base.mqh'], ['Lite', 'FibPen.mqh']]) {
+      const lines = fs.readFileSync(path.join(BIOTAK, file), 'utf8').split(/\r?\n/);
+      const defs = [];
+      lines.forEach((l, i) => {
+        if (/^[ \t]*#[ \t]*define[ \t]+DrawStripDiagEmit\s*\(/.test(l)) defs.push(i);
+      });
+      if (defs.length !== 1) {
+        broken.push(label + ' writer has ' + defs.length + ' inline re-arms (needs exactly one, right after its #undef)');
+        continue;
+      }
+      const dx = defs[0];
+      if (!/^[ \t]*#[ \t]*ifndef[ \t]+DEBUG_BUILD\s*$/.test(lines[dx - 1] || '') ||
+          !/^[ \t]*#[ \t]*endif\s*$/.test(lines[dx + 1] || ''))
+        broken.push(label + ' re-arm is not wrapped in #ifndef DEBUG_BUILD / #endif — a hunt build would be silent too');
+      const mm = lines[dx].match(/#[ \t]*define[ \t]+DrawStripDiagEmit\s*\(\s*([A-Za-z_]\w*)\s*\)\s*([^\r\n]*)/);
+      if (!mm || !/DrawStripDiagGateNop\s*\(\s*\)/.test(mm[2]) || mm[2].includes(mm[1]))
+        broken.push(label + ' re-arm evaluates its argument or calls something other than the no-op');
+      else if (arm && mm[2].trim().indexOf(arm[2].trim()) !== 0)
+        broken.push(label + ' re-arm text has drifted away from DiagGate.mqh — the two halves of the unit disagree');
+    }
+    if (broken.length)
+      failures.push('P-PERF-181: ' + broken.join('; ') + ' (DiagGate / BuildConfig / DrawStrip_Base / FibPen)');
+    else
+      console.log('[PASS] P-PERF-181 DiagGate.mqh is included exactly ONCE and both real writers re-arm INLINE, so no shipped call site can fall through to the flushed writer');
+  }
+
+  // ── P-PERF-182 (2026-11-06) — A DRAWING'S COLOUR IS NOT A DOMAIN INPUT ──
+  // MEASURED: every freeze in this project's own journals ends on the same line —
+  //   [drawstrip] PALAPPLY live=1 obj="Rectangle …"      (biotak_diag_XAUUSD_*.txt)
+  // — and a palette cell crossing is a FULL domain rebuild (P-PERF-174:
+  // `[W][PERF] mouse move breakdown: panel=140ms`) that then asks for a ~1,015 ms
+  // frame (P-PERF-175/177). `PaletteApplyColor`'s DRAW branch returned
+  // REFRESH_BUFFERS, so each crossing of the colour grid rebuilt every level, label
+  // and overlay of the indicator — and NOT ONE of them reads the drawing's colour
+  // (`PAL_DRAW_BORDER`/`PAL_DRAW_FILL` are answered from the drawing's own slot and
+  // no render pass asks the kind). The pick is still owed a frame; it owns one
+  // through the bridge (`s_dsPalRepaint`, spent once by the entry after the route,
+  // TH3.mq4). The inverse — REFRESH_BUFFERS back — is the freeze.
+  {
+    const broken = [];
+    const stateCode = linesOf(PAL_STATE) ? codeOf(linesOf(PAL_STATE)) : null;
+    if (!stateCode) broken.push('Biotak/BiotakPanels_State.mqh is gone');
+    else {
+      const at = stateCode.indexOf('DrawStripPalTargetApply(');
+      const branch = at >= 0 ? stateCode.slice(at, at + 160) : '';
+      if (!/return REFRESH_NONE;/.test(branch))
+        broken.push('the DRAW branch buys a domain rebuild again (REFRESH_BUFFERS) — nothing in the render reads this colour, so the whole pass is the freeze and none of it is the pick');
+      if (/return REFRESH_BUFFERS;/.test(branch))
+        broken.push('the DRAW branch returns REFRESH_BUFFERS — every palette cell crossing rebuilds ~1,450 objects for a pixel it cannot change');
+    }
+    // ...and the frame the pick IS owed still has an owner: the bridge's one flag,
+    // in BOTH arms (one stored LEVEL, and the slot). Counting is the only check that
+    // can tell "the arm lost its flag" from "the other arm has one".
+    const bridgeBody = bodyOf(linesOf(STRIP_BASE), 'int DrawStripPalTargetApply(');
+    if (!bridgeBody) broken.push('DrawStripPalTargetApply() is gone from Biotak/DrawStrip_Base.mqh');
+    else if ((bridgeBody.text.match(/s_dsPalRepaint = true;/g) || []).length !== 2)
+      broken.push('DrawStripPalTargetApply no longer asks for the strip\u2019s own frame in BOTH arms — with REFRESH_NONE that leaves the pick unpainted');
+    if (broken.length)
+      failures.push('P-PERF-182: ' + broken.join('; ') + ' (Biotak/BiotakPanels_State.mqh: PalDRAW colour branch)');
+    else
+      console.log('[PASS] P-PERF-182 a DRAWING colour pick costs the drawing and one strip frame — no domain rebuild, and the bridge still owes that frame');
+  }
+
+  // ── P-PERF-184 (2026-11-06) — THE COLOUR WITNESS SURVIVES A KILLED TERMINAL ──
+  // S11's last flushed line is `i=1 enter=write`, without its `done=write`.
+  // A production no-op cannot name the call that never returned.
+  {
+    const broken = [];
+    const toolbar = bodyOf(linesOf(TOOLBAR_B), 'bool DrawSlotWrite(');
+    const commit = bodyOf(linesOf(STRIP_TAP), 'bool DrawStripColorCommit(');
+    const begin = bodyOf(linesOf(TOOLBAR_B), 'bool DrawColorTraceBegin(');
+    const end = bodyOf(linesOf(TOOLBAR_B), 'void DrawColorTraceEnd(');
+    const emit = bodyOf(linesOf(TOOLBAR_B), 'void DrawColorTrace(');
+    const fib = linesOf(path.join(BIOTAK, 'FibPen.mqh'));
+    const flush = fib ? bodyOf(fib, 'void DrawColorTraceFlush(') : null;
+    const harness = bodyOf(linesOf(path.join(ROOT, 'tests', 'TH3_Stress_Test.mq4')), 'void SColorPick(');
+    if (!toolbar || !commit || !begin || !end || !emit || !fib || !flush || !harness)
+      broken.push('a colour-trace owner or the S11 reproduction is missing');
+    else {
+      if (!/static int left = 3;/.test(begin.text) || !/left--;/.test(begin.text))
+        broken.push('the witness is not bounded to the first three commits');
+      if (!/g_diagColorTrace = false;/.test(end.text))
+        broken.push('a completed commit leaves unrelated slot writes traced');
+      if (!/DrawColorTraceEmit\(/.test(emit.text) || /DrawStripDiagEmit\(/.test(emit.text))
+        broken.push('the witness still depends on the production-silenced diagnostic macro');
+      const macroAt = indexOfLine(fib, '#define DrawColorTraceEmit(_line) DrawColorTraceFlush(_line)');
+      const flushAt = indexOfLine(fib, 'void DrawColorTraceFlush(');
+      const toolbarAt = indexOfLine(linesOf(path.join(BIOTAK, 'DrawToolbar.mqh')), '#include "Toolbar_B.mqh"');
+      if (macroAt < 0 || flushAt < 0 || toolbarAt < 0 ||
+          !/#ifndef BUILD_LITE/.test(codeOf(fib.slice(0, flushAt))))
+        broken.push('the always-flushed writer is not defined before Toolbar_B in Full and Lite');
+      if (!/FILE_SHARE_READ/.test(flush.text) || !/FileFlush\(/.test(flush.text) ||
+          !/biotak_diag_/.test(flush.text) || !/ChartID\(\)/.test(flush.text))
+        broken.push('the witness is not shared, flushed and per chart');
+      const stages = ['undo', 'fill-show', 'write', 'mid'];
+      for (const stage of stages) {
+        const at = commit.text.indexOf('DrawColorTraceAt("' + stage + '"');
+        const calls = {undo:'DrawStripUndoPush(', 'fill-show':'DrawStripFillShowGroup(', write:'DrawStripWriteValue(', mid:'BoxMidSyncGroup('};
+        if (at < 0 || at > commit.text.indexOf(calls[stage]))
+          broken.push(stage + ' is not witnessed BEFORE its work');
+      }
+      const writes = {
+        'tag-store':'color rc = DrawSlotColorStore(', 'color-write':'if(!DrawKindHasLevels(k)) ObjectSetInteger(0, name, OBJPROP_COLOR, rc)',
+        levels:'if(DrawKindHasLevels(k))\n            DrawLevelsSetColor(', fill:'if(DrawKindHasFillBody(k)) FillChildSync(name)',
+        pen:'PenStackSync(name, false)', 'fill-tag':'DrawTagPut(name, DrawDescTag(', 'fill-child':'if(DrawKindHasFillBody(k)) FillChildSync(name)',
+        'fill-pen':'PenStackSync(name, false)', 'fill-levels':'if(DrawKindHasLevels(k)) DrawLevelsSetColor(',
+        'body-color':'ObjectSetInteger(0, name, OBJPROP_COLOR, bc)', save:'if(s_dkTplHold <= 0) DrawTplSave()'
+      };
+      for (const [stage, work] of Object.entries(writes)) {
+        const at = toolbar.text.indexOf('DrawColorTraceAt("' + stage + '"');
+        if (at < 0 || at > toolbar.text.indexOf(work, at < 0 ? 0 : at))
+          broken.push('the slot writer lost or delayed its ' + stage + ' stage');
+      }
+      if (!/DrawColorTraceBegin\(/.test(harness.text) || !/DrawColorTraceEnd\(/.test(harness.text))
+        broken.push('S11 bypasses the production colour witness');
+    }
+    const budget = bodyOf(linesOf(path.join(BIOTAK, 'DrawStrip_DiagBudget.mqh')), 'bool DrawStripDiagCritical(');
+    if (!budget || !budget.text.includes('[P-COLOR]'))
+      broken.push('the debug budget may drop the stage that names the hang');
+    if (broken.length)
+      failures.push('P-PERF-184: ' + broken.join('; '));
+    else
+      console.log('[PASS] P-PERF-184 three colour commits flush their stages in Full and Lite, including S11, without enabling production diagnostics');
+  }
+
+  // ── P-HANG-02 (2026-11-06) — A CUT WHOSE HEAD IS EMPTY IS NOT "EVERYTHING" ──
+  // MEASURED, MT4 build 1492: `StringSubstr(s, 0, 0)` answers the WHOLE string. The tag
+  // heal asks exactly that when the tag leads the description — which is the state the
+  // FIRST colour pick leaves behind, so the SECOND pick froze the terminal (`S11x i=1
+  // enter=write`, `probe=loop iters=40 out_len=10`, 100% of one core). One owner for the
+  // cut (`DrawTagCut`), used by the heal, the extractor and FibPen's two droppers.
+  {
+    const broken = [];
+    const ta = path.join(BIOTAK, 'Toolbar_A.mqh');
+    const tt = path.join(BIOTAK, 'Toolbar_TagText.mqh');
+    const fib = path.join(BIOTAK, 'FibPen.mqh');
+    const taLines = linesOf(ta);
+    const ttLines = linesOf(tt);
+    const cut = bodyOf(ttLines, 'string DrawTagCut(');
+    const tag = bodyOf(ttLines, 'string DrawDescTag(');
+    const extract = bodyOf(taLines, 'string DrawTagExtract(');
+    if (!cut || !tag || !extract) broken.push('the tag cut or one of its two owners is missing');
+    else {
+      if (!/\(at > 0\)\s*\?/.test(cut.text) || !/\(e \+ 1 < len\)\s*\?/.test(cut.text))
+        broken.push('the cut does not fence its empty head and its end-of-string tail');
+      if (!/DrawTagCut\(out, at, e\)/.test(tag.text))
+        broken.push('the tag heal no longer goes through the one cut');
+      if (!/StringLen\(cut\) >= StringLen\(out\)\) break;/.test(tag.text))
+        broken.push('the heal loop has no shrink fence - a cut that cuts nothing spins for ever');
+      if (!/DrawTagCut\(rest, best, e\)/.test(extract.text))
+        broken.push('the tag extractor no longer goes through the one cut');
+    }
+    const fibCode = codeOf(linesOf(fib));
+    if ((fibCode.match(/DrawTagCut\(d, at, e\)/g) || []).length !== 2)
+      broken.push('FibPen\'s two droppers do not both go through the one cut');
+    for (const [file, text] of [[ta, codeOf(taLines)], [tt, codeOf(ttLines)], [fib, fibCode]]) {
+      if (/StringSubstr\([A-Za-z]+,\s*0,\s*at\)\s*\+/.test(text))
+        broken.push(path.basename(file) + ' still cuts with `StringSubstr(x, 0, at)` (count 0 answers the whole string)');
+    }
+    const harness = bodyOf(linesOf(path.join(ROOT, 'tests', 'TH3_Stress_Test.mq4')), 'void SColorPick(');
+    if (!harness || !/ctags != 1/.test(harness.text))
+      broken.push('S11 does not assert that one colour tag went in and exactly one came out');
+    if (broken.length)
+      failures.push('P-HANG-02: ' + broken.join('; '));
+    else
+      console.log('[PASS] P-HANG-02 the tag cut fences an empty head, heals in a bounded loop, and S11 counts one tag in / one tag out');
+  }
+
+  // ── P-LEVEL-FOREIGN-03 (2026-11-08) — THE SURPLUS CEILING IS PER SIDE ──
+  // User report: «چرا سطوح ها درست پاک و اپدیت نمیشه ... این پایین همه جمع میشه»
+  // while the green custom-price marker was being dragged down. LevelSplitCounts
+  // hands the budget to the side the LIVE PRICE is on, so a drag away from it
+  // SHRINKS the far side every frame; with ONE shared ceiling
+  // max(above, below), every rung the short side lost kept its object ABOVE its
+  // own build but BELOW the long side's ceiling — where this walk never reached
+  // it and the render never re-priced it (it only asserts produced names). The
+  // screenshot showed two zone grids on the same pitch, the second only below
+  // the marker. The rule: each family is swept from ITS side's newest produced
+  // step, and the zone family is not exempted from the walk during a gesture.
+  {
+    const broken = [];
+    const aLines = linesOf(path.join(BIOTAK, 'LevelPipe_A.mqh'));
+    const bCode = codeOf(linesOf(path.join(BIOTAK, 'LevelPipe_B.mqh')));
+    const fn = bodyOf(aLines, 'void CleanupSurplusPipeline(');
+    if (!fn) broken.push('CleanupSurplusPipeline() is gone from Biotak/LevelPipe_A.mqh');
+    else {
+      if (!/maxAboveStep/.test(fn.text) || !/maxBelowStep/.test(fn.text))
+        broken.push('the walk takes ONE shared ceiling again (a side that shrank keeps its orphans below the long side\'s ceiling)');
+      if (/maxLogicalStep/.test(fn.text))
+        broken.push('the shared `maxLogicalStep` ceiling is back in the walk');
+      if (!/maxAboveStep \+ 1/.test(fn.text) || !/maxBelowStep \+ 1/.test(fn.text))
+        broken.push('the per-side start index is not derived from each side\'s own newest produced step');
+      const aboveFrom = (fn.text.match(/_Above_", aboveCleanupFrom\)/g) || []).length;
+      const belowFrom = (fn.text.match(/_Below_", belowCleanupFrom\)/g) || []).length;
+      if (aboveFrom !== 2 || belowFrom !== 2)
+        broken.push('a line/zone family is still swept from the shared start index');
+      if ((fn.text.match(/_Above_", aboveCleanupFrom, 6, "_Label"/g) || []).length !== 1 ||
+          (fn.text.match(/_Below_", belowCleanupFrom, 6, "_Label"/g) || []).length !== 1)
+        broken.push('a label family is still swept from the shared start index');
+    }
+    // The ceilings must come from the list this render asserts, not from a count.
+    if (!/for\(int cm = 0; cm < result\.lineCount; cm\+\+\)/.test(bCode) ||
+        !/lines\[cm\]\.direction > 0/.test(bCode) || !/lines\[cm\]\.direction < 0/.test(bCode))
+      broken.push('ExecutePipeline no longer derives the per-side ceilings from the produced lines (direction + logicalStep)');
+    if ((bCode.match(/CleanupSurplusPipeline\(config, maxAboveStep, maxBelowStep\)/g) || []).length !== 2)
+      broken.push('a render branch still calls the walk with the shared maxStep');
+    // ...and the zone family is not skipped while the custom-price line is dragged:
+    // that is exactly the gesture that shrinks a side.
+    const sweep = bodyOf(linesOf(path.join(BIOTAK, 'ExtDraw_A.mqh')), 'void CleanupSurplusObjects(');
+    if (!sweep) broken.push('CleanupSurplusObjects() is gone from Biotak/ExtDraw_A.mqh');
+    else if (/g_customPriceLineDragging\s*&&\s*StringFind\(prefix, "_Zone_"\)/.test(sweep.text))
+      broken.push('the zone family is exempted again while the custom-price line is dragged — the bands of the lost rungs pile up under the marker');
+    if (broken.length)
+      failures.push('P-LEVEL-FOREIGN-03: ' + broken.join('; '));
+    else
+      console.log('[PASS] P-LEVEL-FOREIGN-03 the surplus walk stops at EACH side\'s newest produced step (from the built lines, per direction), both render branches pass both ceilings, and no gesture exempts the zone family');
+  }
+
+  // ── P-LEVEL-WIPE-01 (2026-11-13) — A WIPE IS THE WHOLE FAMILY, OR NONE OF IT ──
+  // User report: «کاستوم پرایس رو جابجا میکنم و دکمه E رو میزنم» — the ladder
+  // piles up and only a timeframe switch clears it. The topology wipe used to
+  // take `!g_customPriceLineDragging` as its zone flag, so a wipe taken with the
+  // drag flag up deleted every LINE family and kept all TEN zone suffix families
+  // of the five registered modes. Nothing owns them afterwards: the render
+  // asserts the current mode's names only, and both surplus sweeps are scoped to
+  // `config.modeName` (CleanupSurplusPipeline, SweepForeignLadderObjects) — so the
+  // previous mode's bands stayed until a fresh instance wiped them (the TF switch
+  // the user found). The drag flag can be up at a KEY press: a motionless release
+  // emits no event, and the heal waits 1500 ms. The rule: `ClearAllLevels` takes
+  // no family flag, and no call site may be fenced by a gesture flag.
+  {
+    const broken = [];
+    const cLines = linesOf(CALC);
+    const fn = cLines ? bodyOf(cLines, 'void ClearAllLevels(') : null;
+    if (!fn) broken.push('ClearAllLevels() is gone from Biotak/EventHandlers_Calc.mqh');
+    else {
+      if (!/void\s+ClearAllLevels\s*\(\s*const\s+string\s+objectPrefix\s*\)/.test(cLines[fn.at] || ''))
+        broken.push('the wipe takes a second parameter again — a caller can keep the zone families while deleting the lines');
+      if (/clearZones/.test(fn.text))
+        broken.push('the wipe is conditional on a family flag again');
+      if (/if\s*\(\s*!?\s*clearZones/.test(fn.text))
+        broken.push('the zone loop is guarded again — the one state that needs the delete is the one that skips it');
+    }
+    // No call site may be fenced by a gesture flag, and no call may name a family.
+    const calls = [];
+    for (const f of fs.readdirSync(BIOTAK).filter((n) => n.endsWith('.mqh'))) {
+      const lines = linesOf(path.join(BIOTAK, f));
+      if (!lines) continue;
+      lines.forEach((l, i) => {
+        const code = stripComment(l);
+        // A CALL anywhere on the line (a mutation may fence it inline, and that
+        // IS the inverse this rule must see) - but never the definition.
+        if (!/\bClearAllLevels\s*\(/.test(code) || /\bvoid\s+ClearAllLevels\s*\(/.test(code)) return;
+        const around = lines.slice(Math.max(0, i - 2), i + 1).map(stripComment).join('\n');
+        calls.push({
+          at: 'Biotak/' + f + ':' + (i + 1),
+          fenced: /g_customPriceLineDragging|g_s1DragLive/.test(around),
+          named: /ClearAllLevels\s*\([^)]*,/.test(code),
+        });
+      });
+    }
+    if (calls.length !== 2)
+      broken.push('the wipe has ' + calls.length + ' call site(s) — the contract names exactly two (the shouldClearLevels wipe and the levels-off branch)');
+    for (const c of calls) {
+      if (c.fenced) broken.push(c.at + ' is fenced by a gesture flag — a drag must not decide which families a wipe takes');
+      if (c.named) broken.push(c.at + ' passes a family flag to the wipe');
+    }
+    if (broken.length)
+      failures.push('P-LEVEL-WIPE-01: ' + broken.join('; '));
+    else
+      console.log('[PASS] P-LEVEL-WIPE-01 ClearAllLevels takes no family flag, its zone loop is unconditional, and both call sites clear the whole family whatever gesture is live');
+  }
+
+  // ── P-TOOL-DRAW-01 (2026-11-13) — THE TERMINAL'S OWN TOOL OWNS ITS CLICK ──
+  // User report: «وقتی دارم ابزار رسم و کلیک میکنه هی نوار استریپ الکی باز و بسته
+  // میشه» — with MT4's Trend Line tool armed, every click of the drawing opened or
+  // closed our surfaces. The tool's click is a chart click like any other, and all
+  // three doors answered it: `DrawStripClickToggle` opens on a `CHARTEVENT_CLICK`
+  // whose release pixel resolves to a DRAWING (and the object the tool has just
+  // created IS under that pixel), the plate's click-away dismissal closes it on the
+  // next one, and the orb toggles the ring because MT4 hands the click to the button
+  // even while its own tool is armed (the user's screenshot).
+  // MT4 has no "a tool is armed" event (eleven CHARTEVENT_* kinds, none of them that
+  // one), so the proof is the OUTCOME it cannot hide: a gesture of OURS never creates
+  // a drawing, and its tools always do — `CHARTEVENT_OBJECT_CREATE` of a served kind
+  // that is not ours. One writer, one question, and every open/close door asks it.
+  {
+    const broken = [];
+    // P-SIZE-1500 (2026-11-13): the arbiter has its OWN owner. GlobalVariables and
+    // EventHandlers_Router both stood at exactly 1500 lines, so the block moved to
+    // Biotak/GestureNative.mqh — included by DrawToolbar.mqh, above every caller
+    // (DrawStrip_Router, EventHandlers_Objects, BiotakMenu_D) in both entries and
+    // every tests\*.mq4.
+    const gnLines = linesOf(path.join(BIOTAK, 'GestureNative.mqh'));
+    const gnTxt = gnLines ? codeOf(gnLines) : '';
+    if (!gnLines) broken.push('Biotak/GestureNative.mqh is missing — the arbiter has no owner');
+    else {
+      if (!/#define\s+NATIVE_DRAW_WITNESS_MS\s+\d+/.test(gnTxt))
+        broken.push('NATIVE_DRAW_WITNESS_MS is gone — the terminal\'s own create has no window');
+      if (!/void\s+GestureNativeDrawSeen\s*\(\s*const\s+string\s+name\s*\)/.test(gnTxt))
+        broken.push('GestureNativeDrawSeen() is gone — nobody records that a tool drew');
+      const owns = bodyOf(gnLines, 'bool GestureNativeToolOwns(');
+      if (!owns) broken.push('GestureNativeToolOwns() is gone — every door asks nothing again');
+      else {
+        if (!/GestureNativeDrawLive\s*\(\s*\)/.test(owns.text))
+          broken.push('the question ignores the create window — the object the tool just placed stops counting');
+        if (!/GestureGrabBlocked\s*\(\s*\)/.test(owns.text))
+          broken.push('the question ignores the drag heartbeat — a drawing still following the hand stops counting');
+      }
+      // The "not ours, and a served kind" predicate lives in the owner — an
+      // unconditional stamp would let our own chrome refuse the user's next
+      // click for a whole window.
+      const seen = bodyOf(gnLines, 'void GestureNativeCreateSeen(');
+      if (!seen) broken.push('GestureNativeCreateSeen() is gone — the create has no predicate');
+      else {
+        if (!/DrawIsIndicatorObject\(name\)/.test(seen.text) || !/DrawKindOf\(name\)\s*==\s*DK_NONE/.test(seen.text))
+          broken.push('the create predicate lost "not ours, and a served kind"');
+        if (!/GestureNativeDrawSeen\(name\)/.test(seen.text))
+          broken.push('GestureNativeCreateSeen no longer stamps — a native drawing is never recorded');
+      }
+    }
+
+    // ONE writer, fed by the OBJECT_CREATE branch: the router keeps the NAME (the
+    // branch stands at the 1500 ceiling, so the wire is one call), ForeignDrawSeen
+    // feeds GestureNativeCreateSeen, and the predicate above decides.
+    const rLines = linesOf(ROUTER);
+    const rTxt = rLines ? codeOf(rLines) : '';
+    if (!rLines) broken.push('Biotak/EventHandlers_Router.mqh is missing');
+    else {
+      const createAt = rTxt.indexOf('CHARTEVENT_OBJECT_CREATE');
+      const callAt = rTxt.indexOf('ForeignDrawSeen(sparam)');
+      if (createAt < 0 || callAt < 0 || callAt < createAt)
+        broken.push('the OBJECT_CREATE branch no longer reaches ForeignDrawSeen — a native drawing is never recorded');
+    }
+    const oLines = linesOf(path.join(BIOTAK, 'EventHandlers_Objects.mqh'));
+    if (!oLines) broken.push('Biotak/EventHandlers_Objects.mqh is missing');
+    else {
+      const fds = bodyOf(oLines, 'void ForeignDrawSeen(');
+      if (!fds || !/GestureNativeCreateSeen\(name\)/.test(fds.text))
+        broken.push('ForeignDrawSeen no longer feeds GestureNativeCreateSeen — the create witness and the click arbiter split');
+    }
+    // ...and exactly one call site tree-wide: a second writer is a second rule.
+    let stampSites = 0;
+    for (const f of fs.readdirSync(BIOTAK).filter((n) => n.endsWith('.mqh'))) {
+      const lines = linesOf(path.join(BIOTAK, f));
+      if (!lines) continue;
+      for (const l of lines) {
+        const code = stripComment(l);
+        if (/GestureNativeDrawSeen\s*\(/.test(code) && !/void\s+GestureNativeDrawSeen\s*\(/.test(code)) stampSites++;
+      }
+    }
+    if (stampSites !== 1)
+      broken.push('GestureNativeDrawSeen has ' + stampSites + ' call site(s) — exactly one (the create branch) is the rule');
+
+    // THE THREE DOORS. Each is asserted by its own shape, so commenting the guard out
+    // (the mutation) fails here instead of shipping a dead veto.
+    const sLines = linesOf(STRIP_ROUTER);
+    const sTxt = sLines ? codeOf(sLines) : '';
+    if (!sLines) broken.push('Biotak/DrawStrip_Router.mqh is missing');
+    else {
+      if (!/if\s*\(\s*!DrawIsIndicatorObject\(nm\)\s*&&\s*DrawKindOf\(nm\)\s*!=\s*DK_NONE\s*&&\s*GestureNativeToolOwns\(\)\s*\)/.test(sTxt))
+        broken.push('DrawStripClickToggle no longer refuses a click that names a foreign drawing — the strip opens on the tool\'s own object again');
+      if (!/if\s*\(\s*GestureNativeToolOwns\(\)\s*\)\s*\n\s*\{\s*\n\s*DrawStripDiagEmit\("\[drawstrip\] dismiss refused/.test(sTxt))
+        broken.push('the click-away dismissal no longer asks — the open plate shuts under the drawing hand');
+      const toggle = bodyOf(sLines, 'bool DrawStripClickToggle(');
+      if (toggle) {
+        const vetoAt = toggle.text.indexOf('GestureNativeToolOwns()');
+        const actAt = Math.min(
+          ...['DrawStripClose()', 'DrawStripOpen(', 'DrawStripGearClose()', 'DrawStripOpenerArm(']
+            .map((n) => (toggle.text.indexOf(n) < 0 ? Infinity : toggle.text.indexOf(n)))
+        );
+        if (vetoAt < 0) broken.push('DrawStripClickToggle lost the veto');
+        else if (vetoAt > actAt) broken.push('the veto sits BELOW the first open/close — the toggle has already acted');
+      }
+    }
+    const mLines = linesOf(MENU_D);
+    const mTxt = mLines ? codeOf(mLines) : '';
+    if (!mLines) broken.push('Biotak/BiotakMenu_D.mqh is missing');
+    else {
+      const orbVeto = /if\s*\(\s*GestureNativeToolOwns\(\)\s*\)\s*\n\s*\{\s*\n\s*DrawStripDiagEmit\("\[P-TOOL-DRAW-01\] orb click refused/;
+      if (!orbVeto.test(mTxt))
+        broken.push('the orb toggles the ring again while the terminal\'s tool owns the click');
+      const vAt = mTxt.indexOf('[P-TOOL-DRAW-01] orb click refused');
+      const tAt = mTxt.indexOf('ToggleMenuVisibility();');
+      if (vAt < 0 || tAt < 0 || vAt > tAt)
+        broken.push('the orb veto must stand ABOVE ToggleMenuVisibility() — the ring is already open by then');
+    }
+
+    if (broken.length)
+      failures.push('P-TOOL-DRAW-01: ' + broken.join('; '));
+    else
+      console.log('[PASS] P-TOOL-DRAW-01 one writer (a foreign served-kind create), one question (create window or drag heartbeat), and all three doors — the strip toggle, the click-away dismissal and the orb — refuse the terminal\'s own drawing gesture');
+  }
+
+  // ── P-PATH-STRIP-01 (2026-11-13) — THE PATH GESTURE OWNS ITS CLICKS ──
+  // User report: «توی ابزار path هی که کلیک میکنم هر نقطه استریپ باز میشه الکی» —
+  // while the Path tool is armed, EVERY vertex click opened the strip. A path
+  // vertex is a chart click like any other: the press edge names the segment
+  // under the cursor (DrawObjectAt serves path segs, Toolbar_Hit:282), the
+  // release re-resolves it live (DrawStrip_Router CHARTEVENT_CLICK branch), and
+  // DrawStripClickToggle opened the strip on it — once per point. The session
+  // fences of DrawStripHoldLatch / DrawStripClickToggle knew BaseKnot, TH3 and
+  // LegMeasure but never the path, and the finishing click escapes even an
+  // armed-only test because PathFinish disarms BEFORE the strip's router sees
+  // the same release — so the gate is PathGestureLive(): armed OR inside
+  // PATH_DBL_MS of the commit stamp. All three doors ask it: the press naming,
+  // the toggle, and the click-away dismissal (an OPEN strip must not shut under
+  // a drawing hand either — the P-TOOL-DRAW-01 law, one session earlier).
+  {
+    const broken = [];
+    const pLines = linesOf(path.join(BIOTAK, 'PathTool.mqh'));
+    const pTxt = pLines ? codeOf(pLines) : '';
+    if (!pLines) broken.push('Biotak/PathTool.mqh is missing — the path gesture has no owner');
+    else {
+      const live = bodyOf(pLines, 'bool PathGestureLive(');
+      if (!live) broken.push('PathGestureLive() is gone — the strip\'s doors ask nothing again');
+      else {
+        if (!/s_pathArmed/.test(live.text))
+          broken.push('PathGestureLive ignores the armed session — every vertex click toggles again');
+        if (!/s_pathCommitMs/.test(live.text))
+          broken.push('PathGestureLive ignores the commit stamp — the finishing click opens the strip');
+        if (!/PATH_DBL_MS/.test(live.text))
+          broken.push('PathGestureLive lost the gesture window — a committed path could never be clicked again');
+      }
+      const fin = bodyOf(pLines, 'void PathFinish(');
+      if (!fin || !/s_pathCommitMs\s*=\s*GetTickCount\(\)/.test(fin.text))
+        broken.push('PathFinish no longer stamps the commit — the finishing release reads as a stray click');
+    }
+    const sLines = linesOf(STRIP_ROUTER);
+    if (!sLines) broken.push('Biotak/DrawStrip_Router.mqh is missing');
+    else {
+      const sTxt = codeOf(sLines);
+      const latch = bodyOf(sLines, 'void DrawStripHoldLatch(');
+      if (!latch || !/PathGestureLive\(\)/.test(latch.text))
+        broken.push('DrawStripHoldLatch lost the path fence — a vertex press names a drawing again');
+      const toggle = bodyOf(sLines, 'bool DrawStripClickToggle(');
+      if (!toggle) broken.push('DrawStripClickToggle is gone');
+      else {
+        const vetoAt = toggle.text.indexOf('PathGestureLive()');
+        const actAt = Math.min(
+          ...['DrawStripClose()', 'DrawStripOpen(', 'DrawStripGearClose()', 'DrawStripOpenerArm(']
+            .map((n) => (toggle.text.indexOf(n) < 0 ? Infinity : toggle.text.indexOf(n)))
+        );
+        if (vetoAt < 0) broken.push('DrawStripClickToggle lost the path veto — the strip opens on a vertex');
+        else if (vetoAt > actAt) broken.push('the path veto sits BELOW the first open/close — the toggle has already acted');
+      }
+      const dismissAt = sTxt.indexOf('dismiss refused: the path gesture owns it');
+      if (dismissAt < 0)
+        broken.push('the click-away dismissal no longer asks — an open strip shuts under the drawing hand');
+    }
+    if (broken.length)
+      failures.push('P-PATH-STRIP-01: ' + broken.join('; ') + ' (Biotak/PathTool.mqh / Biotak/DrawStrip_Router.mqh)');
+    else
+      console.log('[PASS] P-PATH-STRIP-01 the path gesture owns its clicks: armed OR inside the commit window, all three strip doors (press naming, toggle, dismissal) refuse it, and a committed path clicks open again after the window');
   }
 
   if (failures.length) {

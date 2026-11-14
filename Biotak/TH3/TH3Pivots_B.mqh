@@ -351,32 +351,59 @@ bool TH3RetraceBestStep(const double retracePrice, const double refStep,
 }
 
 //+------------------------------------------------------------------+
-//| P-TH3-BASE-01 (2026-10-24) — THE UNIFIED EQUATION, BASE AT 1:1.  |
+//| P-TH3-STEP-17 (2026-11-14) — THE QUANTUM GEAR SNAPPER.           |
 //|                                                                  |
-//| The market is nested bases at different fractal tiers, and the    |
-//| trader's Base measurement is one of them. Whatever dimension the  |
-//| hand enters IS the base metric — 1:1, no division, no gate.       |
+//| MEASURED across the 12-chart set, the old                         |
+//| `sqrt(base x pattern)` had two defects:                           |
+//|   * with no hand-typed base it multiplied the pattern by the      |
+//|     rung (the SMALLER number on a walk-up), so a true 192.0p      |
+//|     H4 impulse on XAUUSD M5 was dragged to 159.9p and T3 missed   |
+//|     the 3975.55 low by $10.30 (3985.86);                          |
+//|   * it made the step CONTINUOUS, so every chart with a different  |
+//|     symbol/TF needed its own K patch (4.5 -> 1.666 -> 1.0 at the  |
+//|     1.80 boundary).                                               |
 //|                                                                  |
-//| RETIRED with this commit: `motherPivotInput >= 2.5 * thRung ?     |
-//| input/3 : input`. That branch turned 46p into a 46p step and 47p  |
-//| into 47/3 = 15.7p — a 42% cliff between two neighbouring numbers, |
-//| with nothing in the market at the boundary to justify it.         |
+//| THE LAW, measured on the same set: the movement step is a         |
+//| QUANTUM gear of the OWNING TF's TH (TH3PatternStepRungTF):        |
 //|                                                                  |
-//|   Step_base    = BaseInput        (1:1; the TH rung when the hand |
-//|                                    entered nothing — absence,     |
-//|                                    never a guess)                 |
-//|   Step_pattern = |CD| / K         (K = the leg's retrace class)   |
-//|   Step*        = sqrt(base x pattern)   geometric resonance       |
+//|   G = {0.50, 0.75, 1.00, 1.50 (SS), 1.75 (LS), 2.00} x TH*        |
 //|                                                                  |
-//| Continuous by construction: the step moves with the SQUARE ROOT   |
-//| of the base, so 46p -> 47p is +2.17% on the base and +1.08% on    |
-//| the step — monotone, and there is no branch left to fall off.     |
+//| The 1.50/1.75/2.00 rungs are the course's own SS/LS/transition    |
+//| (THCalculations.mqh:22-25: with P = 0.5S, 2S-P = 1.5S and         |
+//| 3S-2P = 2.0S). The 0.50/0.75 rungs are the two lower-chain gears  |
+//| (a half and a three-quarter step) — the set a slower wave rides.  |
 //|                                                                  |
-//| The two components are functions of their own because TH3Recorder |
-//| writes both as dataset columns: one owner of each arithmetic,     |
-//| never a second copy (the /3 had survived there once already).     |
-//| Pure domain: numbers in, one number out.                          |
+//| THE ANCHOR is a READING, never the step:                          |
+//|   base > 0 : sqrt(BaseInput x |CD|/K)   (two independent rulers)  |
+//|   base = 0 : |CD|/K                     (NO rung dilution)        |
+//| Then the anchor SNAPS to the nearest gear. The pattern and the    |
+//| base say WHICH gear; they never average the gear away.            |
+//|                                                                  |
+//| A hand-typed base that forces a scale beyond 2.25 x TH* climbs    |
+//| the x2 fractal chain (the chain itself is the law: time x4 ->     |
+//| volatility x2, TH3_THB_* above), so a macro base keeps its size   |
+//| and lands on the next TF's gear instead of being crushed to 2.0.  |
+//| gearMultOut is always the ABSOLUTE multiple of the OWNER rung     |
+//| (bestGear / TH*), so a caption can never claim "1.00x" for a      |
+//| step that is really 2.00x of the rung it names.                   |
+//|                                                                  |
+//| Ties go to the LOWER gear (the conservative step): at 1.125 x TH* |
+//| 1.00 and 1.25 are equidistant and 1.00 wins.                      |
+//|                                                                  |
+//| Pure domain: numbers in, one number out (plus the gear readout).  |
+//| Pinned `qg:` in tests/Biotak_TH3_Test.mq4.                        |
 //+------------------------------------------------------------------+
+#define TH3_QG_LOW         0.50
+#define TH3_QG_LOW_SYM     0.75
+#define TH3_QG_TH          1.00
+#define TH3_QG_MID         1.25   // P-TH3-STEP-19: harmonic midpoint (1.00+1.50)/2
+#define TH3_QG_SS          1.50
+#define TH3_QG_LS          1.75
+#define TH3_QG_HIGH        2.00
+#define TH3_QG_COUNT       7
+#define TH3_QG_MACRO_CEIL  2.25
+#define TH3_QG_MACRO_CLIMB 4
+
 double TH3UnifiedK(const double ratio)
 {
    if(ratio <= 0.85)      return 2.5;
@@ -385,14 +412,33 @@ double TH3UnifiedK(const double ratio)
    return 1.0;   // major extension: the leg itself is the unit
 }
 
-// Step 1 of the formula: the base component, exactly as the trader entered it.
+// The seven gears, one owner. Index 0..6 is low -> high; a caller that
+// walks the ladder sees them in order, which is also the tie rule.
+double TH3QuantumGearMult(const int idx)
+{
+   switch(idx)
+   {
+      case 0: return TH3_QG_LOW;
+      case 1: return TH3_QG_LOW_SYM;
+      case 2: return TH3_QG_TH;
+      case 3: return TH3_QG_MID;
+      case 4: return TH3_QG_SS;
+      case 5: return TH3_QG_LS;
+      case 6: return TH3_QG_HIGH;
+   }
+   return 0.0;
+}
+
+// The base component, exactly as the trader entered it. It is one half of
+// the anchor when a base exists; with base = 0 the pattern is the anchor,
+// so the rung is NOT multiplied in (the P-TH3-STEP-17 defect).
 double TH3StepBaseComponent(const double baseInput, const double thRung)
 {
    if(baseInput > 0.0) return baseInput;   // 1:1 — the hand's own number
    return (thRung > 0.0) ? thRung : 0.0;   // nothing entered: the fractal rung
 }
 
-// Step 2 of the formula: the leg quantised by its own retrace class.
+// The leg quantised by its own retrace class — the anchor when no base exists.
 double TH3StepPatternComponent(const double legCD, const double ratio)
 {
    if(legCD <= 0.0) return 0.0;
@@ -400,17 +446,233 @@ double TH3StepPatternComponent(const double legCD, const double ratio)
    return (k > 0.0) ? (legCD / k) : legCD;
 }
 
-// Step 3: the two components resonate. One formula, every chart.
+//+------------------------------------------------------------------+
+//| P-TH3-STEP-19 (2026-11-14) — CONTINUOUS NESTED-BASE NORMALIZATION.|
+//| A hand-drawn Base box can span 1x, 2x or 3x the real step (the    |
+//| XAUUSD M15 box measured 618.7p against a 336.3p pattern = ~1.84x, |
+//| which sqrt() inflated by ~sqrt(2) — the "correction" 0.72 factor  |
+//| only cancelled that inflation). The divisor below is a SMOOTH     |
+//| ramp, not a threshold: plateaus at r<=1.25 (1), [1.75,2.25] (2),   |
+//| >=2.75 (3), with ramps CENTRED on the half-integers — [1.25,1.75] |
+//| ramps 1->2 around r=1.50 and [2.25,2.75] ramps 2->3 around 2.50.  |
+//| A ratio like 1.77 physically belongs to the 2x plateau, not the   |
+//| 1->2 ramp tail (the off-centre bounds snapped XAUUSD M15 to       |
+//| 1.50x instead of the 1.25x mid-gear). Continuous at every join — |
+//| no cliff edge, no regime guess (TREND/CORR removed).              |
+//| refScale = max(step_pattern, thRung): the pattern's own quantised |
+//| size is the ruler a nested base is counted against.               |
+//+------------------------------------------------------------------+
+double TH3NormalizeNestedBase(const double baseInput, const double refScale)
+{
+   if(baseInput <= 0.0 || refScale <= 0.0) return baseInput;
+   double r = baseInput / refScale;
+
+   double divisor = 1.0;
+   if(r <= 1.25)
+      divisor = 1.0;
+   else if(r < 1.75)
+      divisor = 1.0 + 2.0 * (r - 1.25);   // smooth ramp 1.0 -> 2.0 centred at 1.50
+   else if(r <= 2.25)
+      divisor = 2.0;
+   else if(r < 2.75)
+      divisor = 2.0 + 2.0 * (r - 2.25);   // smooth ramp 2.0 -> 3.0 centred at 2.50
+   else
+      divisor = 3.0;
+
+   return baseInput / divisor;
+}
+
+//+------------------------------------------------------------------+
+//| P-TH3-STEP-20 (2026-11-14) — WAVE-ENERGY OCTAVE OWNER.            |
+//| The bar-count law (cdBars <= 7 -> stay) cannot see a 1200-pip     |
+//| impulse that happened in 6 M15 bars: it claims M15 (rung ~27p)    |
+//| for a wave whose physical scale is D1. The vector kinetic energy  |
+//| E = sqrt(AB^2 + CD^2) measures that scale directly: the octave    |
+//| index k* = round(log2(E / (3 * TH_M1))) walks the fractal ladder  |
+//| {M1,M4,M16,H1,H4,D1,D1,W1,MN} — a fast spike can no longer hide   |
+//| inside the chart TF's small rung.                                |
+//|                                                                  |
+//| TH_M1 reads through TH3PatternStepRungTF(1) — the SAME guarded    |
+//| owner as every other rung (TH ability in product, ATR fallback   |
+//| in the harness), so no new dependency enters this module.        |
+//| 0 = absence (no energy or no M1 ruler) — the caller keeps the    |
+//| bar-count owner; absence is never a guess.                       |
+//+------------------------------------------------------------------+
+double TH3WaveEnergy(const double legAB, const double legCD)
+{
+   if(legAB > 0.0 && legCD > 0.0)
+      return MathSqrt((legAB * legAB) + (legCD * legCD));
+   return (legCD > 0.0) ? legCD : legAB;
+}
+
+// The octave index itself, pure: energy and the M1 ruler in the same
+// price units, so the ratio is unitless. -1 = cannot resolve.
+int TH3WaveOctaveIndex(const double energy, const double m1th)
+{
+   if(energy <= 0.0 || m1th <= 0.0) return -1;
+   double octVal = MathLog(energy / (3.0 * m1th)) / MathLog(2.0);
+   int k = (int)MathRound(octVal);
+   if(k < 0) k = 0;
+   if(k > 8) k = 8;
+   return k;
+}
+
+// Octave -> owning timeframe (minutes), the fractal ladder's own rungs.
+int TH3WaveOwnerTF(const double legAB, const double legCD)
+{
+   double energy = TH3WaveEnergy(legAB, legCD);
+   if(energy <= 0.0) return 0;
+   double m1th = TH3PatternStepRungTF(1);
+   if(m1th <= 0.0) return 0;
+   int k = TH3WaveOctaveIndex(energy, m1th);
+   if(k < 0) return 0;
+   int octaveTFs[9] = {1, 5, 15, 60, 240, 1440, 1440, 10080, 43200};
+   return octaveTFs[k];
+}
+
+//+------------------------------------------------------------------+
+//| Snap ONE anchor onto the owning TF's gear ladder.                 |
+//| allowClimb is true only for a hand-typed base (P-TH3-STEP-17):    |
+//| the pattern alone must stay on the owner's own six gears, because |
+//| the bar-count gate already chose that TF.                         |
+//| gearMultOut is 0 when no ruler exists — absence, never a guess.   |
+//|                                                                  |
+//| P-TH3-STEP-18: the climb is NO LONGER a blind `activeTH *= 2.0`. |
+//| M15->H1->H4->D1 is not a x2 chain (H4->D1 on gold is ~2.45x), so |
+//| a huge manual base used to print "Gear 16.00x" off a rung that   |
+//| was never that TF's. With ownerTFMin > 0 the climb walks the     |
+//| REAL chain — TH3FractalStepTF + TH3PatternStepRungTF — max 3     |
+//| steps, and an intraday owner caps at D1. ownerTFMin <= 0 keeps   |
+//| the legacy doubling for harness pins that carry no chart TF.     |
+//| gearMultOut stays the ABSOLUTE x of the ORIGINAL rung (every     |
+//| old reader keeps its meaning); localMultOut is the x of the      |
+//| EFFECTIVE (possibly walked) TF's TH — the caption's "D1 1.50x".  |
+//+------------------------------------------------------------------+
+#define TH3_QG_WALK_MAX 3
+double TH3QuantumGearSnapTF(const double anchor, const double thRung,
+                            const int ownerTFMin, const bool allowClimb,
+                            double &gearMultOut, int &walkTFOut,
+                            double &localMultOut)
+{
+   gearMultOut = 0.0; walkTFOut = ownerTFMin; localMultOut = 0.0;
+   if(anchor <= 0.0) return 0.0;
+   if(thRung <= 0.0) return anchor;   // no ruler: never invent a gear
+
+   double activeTH = thRung;
+   int walkTF = ownerTFMin;
+   if(allowClimb)
+   {
+      int maxClimb = (ownerTFMin > 0 ? TH3_QG_WALK_MAX : TH3_QG_MACRO_CLIMB);
+      int climb = 0;
+      while(anchor > TH3_QG_MACRO_CEIL * activeTH && climb < maxClimb)
+      {
+         if(walkTF > 0)
+         {
+            int nextTF = TH3FractalStepTF(walkTF, 1);
+            if(nextTF <= 0 || nextTF == walkTF) break;
+            if(ownerTFMin < PERIOD_D1 && nextTF > PERIOD_D1) break;   // intraday caps at D1
+            double nextRung = TH3PatternStepRungTF(nextTF);
+            if(nextRung <= 0.0) nextRung = activeTH * 2.0;   // no ruler: legacy step
+            walkTF = nextTF;
+            activeTH = nextRung;
+         }
+         else
+         {
+            activeTH *= 2.0;
+         }
+         climb++;
+      }
+   }
+
+   double bestGear = activeTH;
+   double bestDiff = 1e18;
+   for(int i = 0; i < TH3_QG_COUNT; i++)
+   {
+      double g = TH3QuantumGearMult(i);
+      if(g <= 0.0) continue;
+      double gear = g * activeTH;
+      double diff = MathAbs(anchor - gear);
+      if(diff < bestDiff - 1e-12)   // tie -> the lower gear already tested
+      {
+         bestDiff = diff;
+         bestGear = gear;
+      }
+   }
+   gearMultOut  = bestGear / thRung;    // absolute x of the OWNER rung (compat)
+   localMultOut = bestGear / activeTH;  // x of the EFFECTIVE TF's TH
+   walkTFOut    = walkTF;
+   return bestGear;
+}
+
+double TH3QuantumGearSnap(const double anchor, const double thRung,
+                          const bool allowClimb, double &gearMultOut)
+{
+   int ignoredTF = 0;
+   double ignoredLocal = 0.0;
+   return TH3QuantumGearSnapTF(anchor, thRung, 0, allowClimb,
+                               gearMultOut, ignoredTF, ignoredLocal);
+}
+
+//+------------------------------------------------------------------+
+//| Step 3 (P-TH3-STEP-17/19): the anchor reads, the gear decides.   |
+//| The overloads below keep every old caller compiling; the product |
+//| callers pass ownerTFMin and read the walk + local gear back.     |
+//| P-TH3-STEP-19: NO regime argument — the step is regime-invariant.|
+//| A nested manual base is normalised continuously BEFORE the       |
+//| anchor, and the ladder carries the 1.25x harmonic midpoint.      |
+//+------------------------------------------------------------------+
+double CalculateUnifiedMasterStep(const double legCD, const double ratio,
+                                  const double baseInput, const double thRung,
+                                  const int ownerTFMin,
+                                  double &gearMultOut, int &walkTFOut,
+                                  double &localMultOut)
+{
+   gearMultOut = 0.0; walkTFOut = ownerTFMin; localMultOut = 0.0;
+   double step_pattern = TH3StepPatternComponent(legCD, ratio);
+
+   // Continuous nested-base normalisation (P-TH3-STEP-19): a base that
+   // spans ~2x or ~3x the pattern's own step is divided back BEFORE the
+   // geometric anchor, so a fat hand-drawn box cannot inflate the step.
+   double step_base = 0.0;
+   if(baseInput > 0.0)
+      step_base = TH3NormalizeNestedBase(baseInput,
+                                         MathMax(step_pattern, thRung));
+
+   // The defect P-TH3-STEP-17 removes: with baseInput == 0 the old
+   // formula read step_base = thRung and multiplied the pattern by it.
+   // With no hand-typed base the pattern IS the anchor.
+   double anchorStep = 0.0;
+   if(step_base > 0.0 && step_pattern > 0.0)
+      anchorStep = MathSqrt(step_base * step_pattern);
+   else if(step_base > 0.0)
+      anchorStep = step_base;
+   else
+      anchorStep = step_pattern;
+
+   if(anchorStep <= 0.0)
+      return (thRung > 0.0) ? thRung : 0.0;
+
+   return TH3QuantumGearSnapTF(anchorStep, thRung, ownerTFMin,
+                               (baseInput > 0.0), gearMultOut,
+                               walkTFOut, localMultOut);
+}
+
+double CalculateUnifiedMasterStep(const double legCD, const double ratio,
+                                  const double baseInput, const double thRung,
+                                  double &gearMultOut)
+{
+   int ignoredTF = 0;
+   double ignoredLocal = 0.0;
+   return CalculateUnifiedMasterStep(legCD, ratio, baseInput, thRung, 0,
+                                     gearMultOut,
+                                     ignoredTF, ignoredLocal);
+}
+
 double CalculateUnifiedMasterStep(const double legCD, const double ratio,
                                   const double baseInput, const double thRung)
 {
-   double step_base    = TH3StepBaseComponent(baseInput, thRung);
-   double step_pattern = TH3StepPatternComponent(legCD, ratio);
-
-   double finalStep = MathSqrt(step_base * step_pattern);
-   if(finalStep <= 0.0) finalStep = (step_pattern > 0.0) ? step_pattern : thRung;
-
-   return finalStep;
+   double ignoredGear = 0.0;
+   return CalculateUnifiedMasterStep(legCD, ratio, baseInput, thRung, ignoredGear);
 }
 
 //+------------------------------------------------------------------+

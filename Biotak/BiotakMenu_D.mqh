@@ -378,6 +378,16 @@ int HandleButtonClick(const string clickedObject)
       // Without this the sub-menu could only be dismissed by hiding the terminal
       // menu entirely, and the TOOLS button it was opened from no longer exists.
       if(g_ToolsOpen) { DeleteToolsMenu(); return REFRESH_NONE; }
+      //--- P-TOOL-DRAW-01 (2026-11-13): MT4 hands the click to this button even while its
+      //--- own drawing tool is armed (the user's screenshot: the ring open and the trend line
+      //--- starting ON the orb), so the ring must not follow the tool's click.
+      if(GestureNativeToolOwns())
+      {
+         DrawStripDiagEmit("[P-TOOL-DRAW-01] orb click refused: the terminal's tool owns it nativ=\"" +
+               GestureNativeDrawName() + "\" nat=" + IntegerToString((int)GestureNativeDrawAge()) +
+               " drag=" + IntegerToString(GestureGrabBlocked() ? 1 : 0));
+         return REFRESH_NONE;
+      }
       ToggleMenuVisibility();
       return REFRESH_NONE;
    }
@@ -658,21 +668,16 @@ int RingFeatureClick(const int feat)
    //   SaveUIStates();
    //   return REFRESH_NONE;
    //}
-   // TH3TOOL-ON (2026-09-19): restored from TH3TOOL-OFF.
-   // TH3TOOL-OFF (2026-10-24): parked again, and this branch is the tool's THIRD
-   // and last way in. The cell that could press it has no seat (`CircCatRetired`
-   // in BiotakMenu_Ring.mqh) and no grid slot (`CircCatCell`), so `feat` can
-   // never arrive as CIR_TH3 — commented for that guarantee, not because a live
-   // press is expected. `CircArmTH3Draw` keeps its body: it is the arm owner the
-   // day this comes back, and nothing else calls it.
-   //else if(feat == CIR_TH3)
-   //{
-   //   // P-UI-96: the press ARMS the AB=CD draw. One owner for the whole
-   //   // decision (enable + mode repairs + the session itself) lives in
-   //   // `CircArmTH3Draw`; the ENABLED switch this branch used to flip is the
-   //   // TH3 TOOL card's row 0.
-   //   refreshFlags = CircArmTH3Draw();
-   //}
+   // TH3TOOL-ON (2026-11-14): the ring/Tools press arms the AB=CD draw again —
+   // the cell has its seat and slot back (`CircCatRetired` parks nothing).
+   else if(feat == CIR_TH3)
+   {
+      // P-UI-96: the press ARMS the AB=CD draw. One owner for the whole
+      // decision (enable + mode repairs + the session itself) lives in
+      // `CircArmTH3Draw`; the ENABLED switch this branch used to flip is the
+      // TH3 TOOL card's row 0.
+      refreshFlags = CircArmTH3Draw();
+   }
     else if(feat == CIR_HTF)
     {
        // P-UI-194g: `wantOn`, not `!g_UI.showHTF`. The two are the same value on a
@@ -801,8 +806,12 @@ void CleanupUIStates(const int reason)
    // (fresh-instance statics reset to 0, so the watchdog could never heal it
    // — restore here while the old-instance saved values are still intact).
    // No-op when we hold no lock, so a user's own disabled scroll is kept.
-   while(g_ChartLockCount > 0) CircUnlockChart();
-   while(g_PnlForegroundLock > 0) PnlUnlockForeground();
+   // P-UI-229 (2026-11-05): every while() here is bounded — a lock count
+   // that never reaches 0 (foreign reader wrote it up) would hang OnDeinit.
+   int guard = 0;
+   while(g_ChartLockCount > 0 && guard < 100) { CircUnlockChart(); guard++; }
+   guard = 0;
+   while(g_PnlForegroundLock > 0 && guard < 100) { PnlUnlockForeground(); guard++; }
    // P-UI-131e: A REMOVE IS NOT AN UNINSTALL. This branch used to ClearAllGVs() — every
    // saved key (the orb's place, the strip's and the chip's homes, the panel positions,
    // the card settings) died with the indicator, so the next attach re-seeded the

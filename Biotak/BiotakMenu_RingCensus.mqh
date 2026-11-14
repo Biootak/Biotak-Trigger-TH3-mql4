@@ -17,6 +17,16 @@
 #ifndef BIOTAK_MENU_RINGCENSUS_MQH
 #define BIOTAK_MENU_RINGCENSUS_MQH
 
+//--- P-PERF-177 (2026-11-06) — THE CENSUS WALKS EVERY OBJECT, IT DOES NOT
+//--- TRANSCRIBE EVERY OBJECT.
+//--- MEASURED: `MQL4\Logs\20261106.log` ends at 02:02:27.770 in the MIDDLE of an
+//--- `[P-UI-200] inRing obj=...` line — this loop was on the interface thread
+//--- when the terminal stopped draining. On a 1,458-object chart a rebuild asked
+//--- for one flushed line per intersecting object. The rect math and `hits` are
+//--- unchanged: the summary below still reports every hit and the full chart
+//--- count, so the judge loses nothing. Only the per-object transcript is bounded.
+#define RING_CENSUS_MAX_DETAIL 12
+
 void CircRingCensus(const int n)
 {
    // P-UI-204: the rect is the FAMILY's own box (the orb + every seat box), not the ring's
@@ -51,13 +61,18 @@ void CircRingCensus(const int n)
       int oy = (int)ObjectGetInteger(0, nm, OBJPROP_YDISTANCE);
       if(ox > x1 || oy > y1 || ox + ow < x0 || oy + oh < y0) continue;
       hits++;
-      DrawStripDiagEmit(StringFormat("[P-UI-200] inRing obj=%s ty=%d x=%d y=%d w=%d h=%d bmp=%s bg=%s",
-                                     nm, ty, ox, oy, ow, oh,
-                                     (ty == OBJ_BITMAP_LABEL ? ObjectGetString(0, nm, OBJPROP_BMPFILE, 0) : "-"),
-                                     (ty == OBJ_RECTANGLE_LABEL ? (string)(int)ObjectGetInteger(0, nm, OBJPROP_BGCOLOR, 0) : "-")));
+      if(hits <= RING_CENSUS_MAX_DETAIL)   // P-PERF-177: bounded transcript, unbounded count
+         DrawStripDiagEmit(StringFormat("[P-UI-200] inRing obj=%s ty=%d x=%d y=%d w=%d h=%d bmp=%s bg=%s",
+                                        nm, ty, ox, oy, ow, oh,
+                                        (ty == OBJ_BITMAP_LABEL ? ObjectGetString(0, nm, OBJPROP_BMPFILE, 0) : "-"),
+                                        (ty == OBJ_RECTANGLE_LABEL ? (string)(int)ObjectGetInteger(0, nm, OBJPROP_BGCOLOR, 0) : "-")));
    }
    DrawStripDiagEmit(StringFormat("[P-UI-200] ring census n=%d rect=%d,%d..%d,%d hits=%d chart=%d",
                                   n, x0, y0, x1, y1, hits, total));
+   if(hits > RING_CENSUS_MAX_DETAIL)
+      DrawStripDiagEmit("[P-UI-200] inRing transcript capped at " +
+                        IntegerToString(RING_CENSUS_MAX_DETAIL) + " of " +
+                        IntegerToString(hits) + " hits (P-PERF-177)");
 }
 
 #endif // BIOTAK_MENU_RINGCENSUS_MQH

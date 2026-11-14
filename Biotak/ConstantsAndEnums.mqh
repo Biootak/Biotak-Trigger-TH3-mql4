@@ -731,7 +731,8 @@ enum ENUM_ZONE_STYLE {
 // TH3 Drawing Mode
 //     TH3 (Steps       AB=CD)
 enum ENUM_TH3_DRAWING_MODE {
-    TH3_MODE_STEPS = 0,         // Steps Mode (2-point drag)
+    TH3_MODE_STEPS = 0,         // RETIRED (P-TH3-STEP-18): 2-point drag superseded by ABCD;
+                                // kept so persisted OV_D3 values 0/1 still clamp cleanly
     TH3_MODE_ABCD = 1           // AB=CD Mode (3-point click: A, B, C       calculates D)
 };
 

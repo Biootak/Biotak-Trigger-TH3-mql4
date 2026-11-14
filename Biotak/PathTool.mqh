@@ -66,6 +66,7 @@ static string s_pathSessionId = "";        // live session's id
 static uint   s_pathLastVerMs = 0;         // last committed-vertex click stamp
 static int    s_pathLastVerX  = 0;
 static int    s_pathLastVerY  = 0;
+static uint   s_pathCommitMs  = 0;         // last PathFinish stamp — the strip's gesture gate reads it
 static uint   s_pathNoGrabMs  = 0;       // P-UI-142: the terminal's own motion forbids our grab
 static bool   s_pathPrimed    = false;   // ...and the carry writes NOTHING until it knows
 static datetime s_pathPrimT   = 0;       // the gesture is ours (the first move is buffered)
@@ -88,6 +89,20 @@ bool PathGrabBlocked()
 
 bool PathSessionActive() { return s_pathArmed; }
 bool PathViewOwned() { return (s_pathArmed || s_pathDrag != ""); }
+// P-PATH-STRIP-01 (2026-11-13, user: «توی ابزار path هی که کلیک میکنم هر نقطه
+// استریپ باز میشه الکی») — THE STRIP'S THREE DOORS ASK ONE QUESTION: does a path
+// gesture own the chart's clicks right now. Armed is the drawing itself; the
+// commit stamp covers the FINISHING click, whose PathFinish has already disarmed
+// (`s_pathArmed = false`) before the strip's router sees the same release —
+// without it the double-click that ends the path would open the strip as a side
+// effect of the gesture. PATH_DBL_MS is the gesture's own window: past it the
+// path is a committed drawing and its clicks are the strip's again. Cost: one
+// bool or one deadline compare per press/release — never per tick.
+bool PathGestureLive()
+{
+   if(s_pathArmed) return true;
+   return (s_pathCommitMs != 0 && GetTickCount() - s_pathCommitMs <= PATH_DBL_MS);
+}
 void PathArm()
 {
    if(s_pathArmed) return;
@@ -425,7 +440,7 @@ bool PathPressHit(const int mx, const int my, string &id)
 }
 void PathPreviewMove(const datetime t, const double p)
 {
-   if(s_pathAnchorT <= 0 || !(s_pathAnchorP > 0)) return;
+   if(s_pathAnchorT <= 0 || !(s_pathAnchorP > 0) || !(MathIsValidNumber(p) && p > 0)) return;
    string nm = PathPreviewName();
    if(ObjectFind(0, nm) < 0)
       ObjectCreate(0, nm, OBJ_TREND, 0, s_pathAnchorT, s_pathAnchorP, t, p);
@@ -881,6 +896,7 @@ void PathFinish()
    s_pathSessionId = "";
    s_pathLastVerMs = 0;
    s_pathArmed = false;
+   s_pathCommitMs = GetTickCount();   // P-PATH-STRIP-01: the finishing click still owns its release
    ChartViewLockRelease();   // the arm's acquire ends with the commit
    ChartRedraw();
 }

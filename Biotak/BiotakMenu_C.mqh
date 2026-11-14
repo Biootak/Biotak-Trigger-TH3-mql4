@@ -366,7 +366,9 @@ void CircRebuildRing()
    }
    for(int i = 0; i < n; i++) CircCreateItem(i);
    #ifdef DSTRIP_DIAG
+   #ifdef DEBUG_BUILD   // P-PERF-179: the ring census exists only to feed the silent channel
    CircRingCensus(n);   // P-UI-200
+   #endif
    #endif
 }
 void CreateMenu()

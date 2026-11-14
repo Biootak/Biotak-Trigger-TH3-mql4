@@ -232,6 +232,18 @@ when two solutions behave the same, the cheaper one ships and its cost is a numb
   Ported to MT5 byte-identical (`Biotak/BasePriceHistoryManager.mqh` + `CoopPump`).
   Gate: `P-HANG`, mutations `-a..-d`.
 
+- **A cut whose head is empty is not "everything" (P-HANG-02, 2026-11-06, MT4).** MEASURED,
+  this terminal (MT4 build 1492): `StringSubstr(s, 0, 0)` answers the WHOLE string. The tag
+  LEADS every description (`DrawDescTag` returns `want + " " + out`), so the SECOND colour
+  pick is exactly the `at == 0` case: the heal asked `StringSubstr(out, 0, 0)`, got its own
+  input back and re-read it for ever — `S11x i=1 enter=s0d-tag` and then nothing,
+  `probe=loop iters=40 out_len=10 [[CL887700]]`, CPU pinned at one core, RAM flat at 412 MB
+  for 90 s. One owner for the cut (`DrawTagCut`, `Biotak/Toolbar_TagText.mqh`) fences both
+  ends; both heal loops (`DrawDescTag`, `DrawTagExtract`) refuse a cut that did not shrink,
+  and FibPen's two droppers ask the same cut. The witness is a COUNT on the real owner:
+  `S11x done=write dlen=10 ctags=1` three picks in a row.
+  Gate: `P-HANG-02`, mutations `-a..-c`.
+
 ## 6. Gate (definition of done)
 
 1. `compile-th3.ps1 -Project all` → `Result: 0 errors` (Full), then the same for
@@ -809,6 +821,15 @@ One function over the ceiling stays whole and never grows.
   this file — which is why `node tools/check-level-continuity.js` runs in EVERY build
   and fails on all six sites (P-VIEW-06). Changed anything anywhere? That gate is the
   answer, and the runtime pair above is the number.
+- **A wipe is the whole family, or none of it (P-LEVEL-WIPE-01).** `ClearAllLevels` takes
+  no family flag: the `shouldClearLevels` wipe clears the zone families too, because the
+  rebuild asserts only the CURRENT mode's names and both surplus sweeps are scoped to
+  `config.modeName` (`CleanupSurplusPipeline`, `SweepForeignLadderObjects`). A gesture flag
+  may never decide which families a wipe takes — the custom-price drag flag can still be up
+  at a key press (a motionless release emits no event; the heal waits 1500 ms), and a
+  partial wipe leaves the previous mode's bands with no owner until a timeframe switch.
+  `node tools/check-regressions.js` asserts the signature, the unconditional zone loop and
+  both call sites.
 - **Measure before you simplify here.** The one-line census
   (`[P-VIEW] stage=census lines=… absent=… mask=min..max …`) is the arbiter: `absent=0`
   with a uniform mask means every built level is on the chart, so a hole is a DELETION

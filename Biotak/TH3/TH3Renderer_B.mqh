@@ -64,28 +64,45 @@ void DrawABCDPattern(string mainObjName, datetime tA, double pA, datetime tB, do
     double closedStep = 0, closedK = 0, closedRatio = 0;
     bool closedOK = TH3ClosedStepFromLegs(pB, pC, pD, closedStep, closedK, closedRatio);
     int cdBars = TH3ClosedBars(tC, tD);
-    int ownerTF = TH3ClosedOwnerTF(cdBars);
+    // P-TH3-STEP-20: the wave's kinetic energy names the owning octave —
+    // a 1200-pip spike in 6 bars can no longer claim the chart TF's small
+    // rung. The bar-count law stays as the floor: energy may UPGRADE the
+    // owner, never downgrade it (a slow many-bar drift keeps its scale).
+    int ownerTF = TH3WaveOwnerTF(AB_Distance, CD_Distance);
+    int barOwnerTF = TH3ClosedOwnerTF(cdBars);   // bar-count law (P-TH3-STEP-18)
+    if(ownerTF <= 0 || ownerTF < barOwnerTF) ownerTF = barOwnerTF;
     double seedRung = TH3PatternStepRungTF(ownerTF);
     if(seedRung <= 0) seedRung = TH3PatternStepRung();
     double pip0 = GetCachedPipSize();   // local: the seed/lock blocks sit above pipSize's decl
     if(pip0 <= 0) pip0 = Point;
 
-    // P-TH3-BASE-01 (2026-10-24) — THE UNIFIED EQUATION, BASE AT 1:1.
+    // P-TH3-STEP-17 (2026-11-14) — THE QUANTUM GEAR, ON EVERY CHART.
     // The trader's Base measurement enters the formula exactly as typed
     // (CalculateUnifiedMasterStep, TH3Pivots_B.mqh): no division by 3, no
-    // `2.5 x rung` gate. TH3ClosedK above stays as the lock's diagnostic
-    // reference only — the decider ladder is TH3UnifiedK inside the function.
+    // `2.5 x rung` gate. The pattern/base are the ANCHOR; the answer is
+    // snapped to the owning TF's gear (0.50/0.75/1.00/1.50/1.75/2.00 x TH*).
+    // TH3ClosedK above stays as the lock's diagnostic reference only — the
+    // decider ladder is TH3UnifiedK inside the function.
     double baseSize = TH3ManualBaseStep(inpTH3BaseRangePips, pip0);   // pips -> price, 1:1
     double uniRatio = (closedOK ? closedRatio : 0.0);
     if(!closedOK && BC_Distance > 0 && CD_Distance > 0)
         uniRatio = CD_Distance / BC_Distance;
     double uniK = TH3UnifiedK(uniRatio);
     double baseUnit = 0;
+    double uniGear = 0.0;   // 0 = no rung, so no gear (absence, never 1.0x)
+    int    uniWalkTF = 0;   // P-TH3-STEP-18: the TF the gear climb actually landed on
+    double uniLocalMult = 0.0;   // x of THAT TF's TH (the caption's "D1 1.50x")
     string seedHow = "";
-    double uniStep = CalculateUnifiedMasterStep(CD_Distance, uniRatio, baseSize, seedRung);
+    // P-TH3-STEP-18/19: ownerTF feeds the REAL-TF gear climb (no more blind
+    // x2); the step is regime-invariant — a nested base is normalised inside.
+    double uniStep = CalculateUnifiedMasterStep(CD_Distance, uniRatio, baseSize,
+                                                seedRung, ownerTF,
+                                                uniGear, uniWalkTF, uniLocalMult);
     if(uniStep > 0) {
         baseUnit = uniStep;
-        seedHow = StringFormat("uni K=%.1f base=%.1f pat=%.1f th=%.1f%s", uniK,
+        string gearWord = (uniGear > 0.0 ? StringFormat("%.2fx", uniGear) : "--");
+        seedHow = StringFormat("uni K=%.1f gear=%s base=%.1f pat=%.1f th=%.1f%s", uniK,
+                               gearWord,
                                baseSize / pip0,
                                TH3StepPatternComponent(CD_Distance, uniRatio) / pip0,
                                seedRung / pip0,
@@ -98,6 +115,9 @@ void DrawABCDPattern(string mainObjName, datetime tA, double pA, datetime tB, do
     }
     bool atrBasis = (baseUnit > 0);
     if(!atrBasis) baseUnit = (CD_Distance > 0 ? CD_Distance : AB_Distance) * (frequency / 100.0);
+
+    // P-TH3-STEP-19: no regime word — the formula is regime-invariant; the
+    // nested base is normalised inside CalculateUnifiedMasterStep instead.
 
     // P-TH3-PB-MAN (2026-09-21) — PATH 1 IS HAND-TYPED, NOT DRAWN.
     // The user types the base's height in the TH3 TOOL card, in pips
@@ -225,12 +245,12 @@ void DrawABCDPattern(string mainObjName, datetime tA, double pA, datetime tB, do
     // 8 verdict keys: drags and ticks re-derive the same answer for free.
     {
         string logQ = (retHow == "" ? "off" : StringSubstr(retHow, 4));
-        string logKey = StringFormat("%s|%.1f|%.1f|%.1f|%s|%d|%.1f|%d",
+        string logKey = StringFormat("%s|%.1f|%.1f|%.1f|%s|%d|%.1f|%d|%.2f",
                                      mainObjName, pbRaw / pip0,
                                      (closedOK ? closedStep / pip0 : 0.0),
                                      seedRung / pip0, logQ,
                                      (stepLocked ? 1 : 0), baseUnit / pip0,
-                                     (hitOK ? 1 : 0));
+                                     (hitOK ? 1 : 0), uniGear);
         bool logSeen = false;
         int logSlot = -1;
         for(int lq = 0; lq < 8; lq++)
@@ -248,14 +268,15 @@ void DrawABCDPattern(string mainObjName, datetime tA, double pA, datetime tB, do
             s_th3LogPat[logSlot] = mainObjName;
             s_th3LogKey[logSlot] = logKey;
             string logLine = StringFormat(
-                "TH3LOG pat=%s chart=%d st=%d R=%.1f closed=%.1f K=%.2f rung=%.1f owner=%s q=%s pb=%.1f synth=%.1f macro=%d lock=%d step=%.1f proof=%d deep=%.2f",
+                "TH3LOG pat=%s chart=%d st=%d R=%.1f closed=%.1f K=%.2f rung=%.1f owner=%s q=%s pb=%.1f synth=%.1f macro=%d lock=%d step=%.1f proof=%d deep=%.2f gear=%.2f wtf=%s lgear=%.2f",
                 mainObjName, Period(), (long)TimeCurrent(), pbRaw / pip0,
                 (closedOK ? closedStep / pip0 : 0.0),
                 (closedOK ? closedK : 0.0), seedRung / pip0,
                 TH3TfName(ownerTF), logQ, pbStep / pip0,
                 (baseUnit / pip0),
                 0, (stepLocked ? 1 : 0),
-                baseUnit / pip0, (hitOK ? 1 : 0), hitProof.deepestRungs);
+                baseUnit / pip0, (hitOK ? 1 : 0), hitProof.deepestRungs, uniGear,
+                TH3TfName(uniWalkTF > 0 ? uniWalkTF : ownerTF), uniLocalMult);
             Print(logLine);
             TH3LogFileAppend(logLine);
         }
@@ -751,6 +772,10 @@ void DrawABCDPattern(string mainObjName, datetime tA, double pA, datetime tB, do
     for(int i = 0; i < 4; i++) {
         string lineName = mainObjName + "_Target_" + IntegerToString(i+1);
         double centerPrice = targetLevels[i];
+        // targetLevels feeds OBJ_FIBO/OBJ_TREND and OBJ_RECTANGLE directly; a
+        // non-finite member used to reach MT4's writer as-is. An anchor the engine
+        // cannot trust is skipped as a family, never painted as 0.00000.
+        if(!MathIsValidNumber(centerPrice) || centerPrice <= 0.0) continue;
         double upperZone = centerPrice + zoneHalfWidth;
         double lowerZone = centerPrice - zoneHalfWidth;
         // P-UI-97: the ladder's four hues (dodger blue / orange red / lime green / gold)
@@ -762,7 +787,8 @@ void DrawABCDPattern(string mainObjName, datetime tA, double pA, datetime tB, do
         zoneColor = GetZoneRenderColor(zoneColor, inpTH3ZoneTransparency);
         
         if(ObjectFind(0, lineName) < 0) {
-            ObjectCreate(0, lineName, OBJ_FIBO, 0, startTime, centerPrice, endTime, centerPrice);
+            if(!ObjectCreate(0, lineName, OBJ_FIBO, 0, startTime, centerPrice, endTime, centerPrice))
+                continue;   // incompatible type/name for this fibo — the zone for this target is retried next pass, not hijacked
             ObjectSetInteger(0, lineName, OBJPROP_COLOR, targetInk);
             ObjectSetInteger(0, lineName, OBJPROP_LEVELCOLOR, targetInk);
             ObjectSetInteger(0, lineName, OBJPROP_WIDTH, 2);
@@ -1334,16 +1360,26 @@ void DrawABCDPattern(string mainObjName, datetime tA, double pA, datetime tB, do
                                       uniRatio,
                                       uniK,
                                       (uniRatio > 0 ? CalculateFibonacciDeviation(uniRatio) : 0.0));
+    // P-TH3-STEP-18: the caption names the TF the gear ACTUALLY landed on
+    // and its LOCAL multiplier ("D1 1.50x"), never the absolute x of the
+    // original rung — that reading is what printed the bogus "16.00x".
+    string gearTxt = "--";
+    if(uniLocalMult > 0.0)
+        gearTxt = StringFormat("%s %.2fx",
+                               TH3TfName(uniWalkTF > 0 ? uniWalkTF : ownerTF),
+                               uniLocalMult);
+    else if(uniGear > 0.0)
+        gearTxt = StringFormat("%.2fx", uniGear);
     string rowBase;
     if(baseSize > 0)
-        rowBase = StringFormat("Base %.1fp | Pattern %.1fp | Step %.1fp",
+        rowBase = StringFormat("Base %.1fp | Pattern %.1fp | Gear %s -> %.1fp",
                                baseSize / pipSize,
                                TH3StepPatternComponent(CD_Distance, uniRatio) / pipSize,
-                               stepPips);
+                               gearTxt, stepPips);
     else
-        rowBase = StringFormat("Base auto (TH) | Pattern %.1fp | Step %.1fp",
+        rowBase = StringFormat("Base auto (TH) | Pattern %.1fp | Gear %s -> %.1fp",
                                TH3StepPatternComponent(CD_Distance, uniRatio) / pipSize,
-                               stepPips);
+                               gearTxt, stepPips);
     string rowCalc  = StringFormat("rung %.1fp | closed %.1fp",
                                    seedRung / pipSize,
                                    (closedOK ? closedStep / pipSize : 0.0));
@@ -1371,6 +1407,14 @@ void DrawABCDPattern(string mainObjName, datetime tA, double pA, datetime tB, do
     }
     if(StringLen(mileState) > 0) rowLive += " | gate " + mileState;
     rowLive += (hitOK ? " | proved" : " | seed");
+    // P-TH3-STEP-19: the skeleton's own axes ride along as supporting
+    // signals (abSpeed / coverDepth) instead of stepPips sitting unmeasured.
+    TH3Pattern skelPat;
+    if(TH3PatternStoreGet(mainObjName, skelPat) && skelPat.skeleton.valid)
+        rowLive += StringFormat(" | skel m%d c%d s%.2f",
+                                (int)skelPat.skeleton.momentum,
+                                (int)skelPat.skeleton.coverDepth,
+                                skelPat.skeleton.abSpeed);
 
     // P-TH3-INFO-14: ONE visible caption, ONE Y — the slot pitch is retired (its
     // note lives in the geometry block above with the arithmetic). Only the active

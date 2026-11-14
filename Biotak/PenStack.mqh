@@ -546,6 +546,13 @@ bool PenStackSync(const string name, const bool dropAll)
       {
          string nm2 = PenStackName(name, q2);
          int off = FibPenOffPx(log, q2);          // the ONE offset law (FibPen's ring)
+         // A derived anchor price is written straight to OBJ_HLINE/OBJ_TREND — never
+         // with one the engine could not trust (the input prices already passed
+         // `anchorsOk`, but a 10-figure multiplier off a degenerate scale is not
+         // finite by construction).
+         if(k == DK_HLINE && !MathIsValidNumber(p1 + off * px)) continue;
+         if(!shape && k != DK_VLINE && k != DK_HLINE &&
+            (!MathIsValidNumber(p1 + off * step) || !MathIsValidNumber(p2 + off * step))) continue;
          if(ObjectFind(0, nm2) < 0)
          {
             bool made = false;
@@ -717,6 +724,11 @@ void PenStackChaseReset()
 void PenStackDragArm(const string name)
 {
    if(name != "" && name == s_psDragObj) return;
+   // P-UI-228 (2026-11-05): a foreign drag (e.g. measuring with cursor on a
+   // rectangle) must not arm the pen stack. GestureGrabBlocked() is the same
+   // fence the panel toggle uses (P-UI-227): if the terminal never reported
+   // a drag for an indicator object, the hand is measuring a foreign drawing.
+   if(GestureGrabBlocked()) { s_psDragObj = ""; PenStackPreviewEnd(); PenStackChaseReset(); return; }
    s_psDragObj = "";
    PenStackPreviewEnd();   // P-DRAGF3: a missed release must not hold the previous body hostage
    PenStackChaseReset();
@@ -765,7 +777,7 @@ void PenStackDragFollow(const int mx, const int my)
       }
       if(nMovS > 0)
       {
-         ChartRedraw();
+         ChaseFrameRedraw();   // P-PERF-173: a per-move flush is paced by its own frame
          uint nowMs2 = GetTickCount();
          if(nowMs2 - s_psMovMs > 1000 || nowMs2 < s_psMovMs)
          {
@@ -897,9 +909,10 @@ void PenStackDragFollow(const int mx, const int my)
    }
    //--- the frame the chase moved is the frame it paints (P-DRAW-74b-f's law, one
    //--- family over). A still frame moves nothing and therefore repaints nothing.
+   //--- P-PERF-173 (2026-11-06): paced — this is the MOVE channel, not the drag event.
    if(nMov > 0)
    {
-      ChartRedraw();
+      ChaseFrameRedraw();
       uint nowMs = GetTickCount();
       if(nowMs - s_psMovMs > 1000 || nowMs < s_psMovMs)
       {

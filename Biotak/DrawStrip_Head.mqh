@@ -352,6 +352,12 @@
 //--- SAME state, and `python tools/diag-diff.py <log>` names the objects that differ.
 //--- commented out = silent (the call sites compile away). Never per paint: armed by
 //--- `DrawStripGearDiagDump()` on a user action, the same bound the census always had.
+//--- P-PERF-178 (2026-11-06): this switch now owns the census STRUCTURE only, NOT
+//--- whether a line is emitted. Emission is owned by DEBUG_BUILD through DiagGate.mqh,
+//--- which compiles all 220 DrawStripDiagEmit call sites away in a shipped build. Keep
+//--- it 1: the snapshot/after-frame symbols are referenced by unguarded call sites
+//--- (DrawStrip_Paint.mqh:14, DrawStrip_GearB.mqh:50) and turning it off breaks the
+//--- unit's build. To silence the log, leave DEBUG_BUILD commented out in BuildConfig.
 #define DSTRIP_DIAG 1
 //--- the group row (DSTRIP_GRK_GROUP) and its own two seats: the value DIGEST is
 //--- right-aligned `DSTRIP_GEAR_DG_PAD` in from the cell, and the label is fitted

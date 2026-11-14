@@ -66,7 +66,7 @@ bool FibPenLookDrop(const string fibo)
    if(at < 0) return false;
    int e = StringFind(d, "]", at + StringLen(FIBPEN_LK));
    if(e <= at) return false;
-   string nd = StringSubstr(d, 0, at) + StringSubstr(d, e + 1);
+   string nd = DrawTagCut(d, at, e);   // P-HANG-02: never `StringSubstr(d, 0, at)` — count 0 answers the whole string
    if(StringLen(nd) > 0 && StringGetCharacter(nd, 0) == ' ') nd = StringSubstr(nd, 1);
    if(nd == d) return false;
    DrawTagPut(fibo, nd);
@@ -161,6 +161,9 @@ void FibPenDragArm(const string name)
    //--- the snapshot behind the hand. Only a new name — or the first event after a
    //--- disarm — opens a chase; the gesture's own end is FibPenDragDisarm (button up).
    if(name != "" && name == s_fibDragObj) return;
+   // P-UI-228 (2026-11-05): a foreign drag (e.g. measuring with cursor on a
+   // rectangle) must not arm the fibo pen. Same fence as P-UI-227/P-UI-228.
+   if(GestureGrabBlocked()) { s_fibDragObj = ""; FibPenPreviewEnd(); FibPenChaseReset(); return; }
    s_fibDragObj = "";
    FibPenPreviewEnd();   // P-DRAGF3: a missed release must not hold the previous body hostage
    FibPenChaseReset();   // a new gesture asks its own questions: no snapshot survives it
@@ -436,7 +439,11 @@ void FibPenDragFollow(const int mx, const int my)
    //--- without a flush the children wait for the terminal's own next repaint — the
    //--- "one frame behind" the flush law exists to end. A still frame moves nothing and
    //--- therefore repaints nothing.
-   if(nMov > 0) ChartRedraw();
+   //--- P-PERF-173 (2026-11-06): the flush is PACED, because this runs per MOVE.
+   //--- MEASURED: MOUSE_MOVE ui=141..172ms and ChartRedraw 1,015ms at 1,458 objects,
+   //--- against 60..100 moves a second — an unpaced flush here is the hang itself.
+   //--- The rows are still moved on every move; only the repaint waits its turn.
+   if(nMov > 0) ChaseFrameRedraw();
    //--- DIAG-139/141: same sampled witness as the sync — one line per second max, and it
    //--- now names the CHANNEL's own answer: which anchor the hand took and the delta it is
    //--- being carried by, so the next drag reports its case instead of asking for one.
@@ -590,7 +597,7 @@ bool FibPenTagDrop(const string fibo)
    if(at < 0) return false;
    int e = StringFind(d, "]", at + StringLen(FIBPEN_TAG));
    if(e <= at) return false;
-   string nd = StringSubstr(d, 0, at) + StringSubstr(d, e + 1);
+   string nd = DrawTagCut(d, at, e);   // P-HANG-02: never `StringSubstr(d, 0, at)` — count 0 answers the whole string
    if(StringLen(nd) > 0 && StringGetCharacter(nd, 0) == ' ') nd = StringSubstr(nd, 1);
    if(nd == d) return false;
    DrawTagPut(fibo, nd);
@@ -762,7 +769,28 @@ string FibPenChildParent(const string name)
 //--- P-WARN-46 (2026-10-04): no prototype owed - `DrawStripDiagEmit`'s body is in this
 //--- unit (DrawStrip_Base.mqh) and MQL4 resolves it.
 #else
+#undef DrawStripDiagEmit   // P-PERF-178: Lite's own fallback is a REAL definition - disarm first
 void DrawStripDiagEmit(const string line) { Print(line); }
+#ifndef DEBUG_BUILD
+#define DrawStripDiagEmit(_line) DrawStripDiagGateNop()   // P-PERF-181: INLINE re-arm (an #include here is a no-op)
+#endif
+#endif
+
+//--- P-PERF-184: a colour witness survives the production log switch in both builds.
+#ifdef DEBUG_BUILD
+#define DrawColorTraceEmit(_line) DrawStripDiagEmit(_line)
+#else
+#define DrawColorTraceEmit(_line) DrawColorTraceFlush(_line)
+void DrawColorTraceFlush(const string line)
+{
+   static int handle = INVALID_HANDLE;
+   if(handle == INVALID_HANDLE)
+      handle = FileOpen("biotak_diag_" + Symbol() + "_" + IntegerToString(ChartID()) + ".txt",
+                        FILE_WRITE | FILE_TXT | FILE_ANSI | FILE_SHARE_READ);
+   if(handle == INVALID_HANDLE) return;
+   FileWrite(handle, line);
+   FileFlush(handle);
+}
 #endif
 
 //--- name-keyed sweep for the delete hub (DrawStrip_Router): the object is gone,

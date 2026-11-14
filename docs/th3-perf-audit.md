@@ -132,8 +132,8 @@ The throttle could not absorb it: the gate is 1000 ms and `CHART_REDRAW_THROTTLE
 Fixed in both trees — `Biotak/Labels_Countdown.mqh` and MT5
 `Biotak/LabelFunctions.mqh:531` — the flag is cleared first and raised only by a delete
 that really deleted (probe first). Steady state: two `ObjectFind`, 0 writes, 0 frames.
-The ON path is untouched (`CreateLivePriceCountdown` still sets the flag on entry and
-clears it on the still-second compare).
+The ON path was left as it was at the time; §1.10 then removed its entry raise too,
+which was the same assumption one branch further down.
 
 Gate: `P-PERF-172` in `tools/check-regressions.js` (asserts both files, and that
 `TradePlanLiveTick` is still the flag's only reader), mutation `P-PERF-172-a`.
@@ -162,6 +162,74 @@ found gated. `BoxExtrasPump` is the one chart-scaled walk in the tick path
 (`FillIsChild` → `DrawIsIndicatorObject` → mid/fib/pen) is already the cheapest ordering,
 and reordering or an early exit changes what it can see — rejected as a behaviour change,
 not fixed. No tick-rate repaint exists anywhere on the chain.
+
+### 1.8 A per-MOVE flush of the whole chart was the hang — `P-PERF-173`
+
+MEASURED in the live journal `MQL4\Logs\20261105.log` (XAUUSD,M1):
+
+```
+[W][PERF] chart event MOUSE_MOVE(id=10) [indicator=0 ui=141 settle=0 panels=0] took 141ms (budget 40ms)
+[W][PERF] chart event MOUSE_MOVE(id=10) [indicator=0 ui=141 settle=0 panels=0] took 157ms (budget 40ms)
+```
+
+and the same frame priced by the project at its largest chart (`DrawStrip_Router.mqh`,
+2026-11-04): **`ChartRedraw()` = 1,015 ms at 1,458 objects**. The mouse-move stream is
+60–100 events a second (FibPen's own DIAG-139 note), so the chase functions below asked
+the terminal for **8.5–14 seconds of paint per second of travel**:
+
+- `FibPenDragFollow` → `if(nMov > 0) ChartRedraw();` (`FibPen.mqh`)
+- `PenStackDragFollow` → two seats, shape rows and line rows (`PenStack.mqh`)
+
+That is a queue which can never drain — the terminal paints forever what the hand already
+left, and it reads as hung. The 2026-11-05 frames agree: both the journal and the gesture
+stream stop mid-drag. The rows are MOVED on every move either way; only the flush was
+unbounded. **Fixed**: `ChaseFrameRedraw()` (`Util_A.mqh`) paces a gesture frame by the frame
+it just measured — `max(CHART_REDRAW_THROTTLE_MS, 2 × lastCost)` — so a cheap chart keeps
+the project's 10 fps drag cadence byte-for-byte, and an expensive one backs off to what its
+own frame proved it can afford (141 ms → every 282 ms; 1,015 ms → every 2,030 ms), holding
+the interface thread near half load. The last frame of a gesture is never paced: every
+release path already flushes unconditionally, so the seat the hand lets go of is exact.
+
+Gate: `P-PERF-173` in `tools/check-regressions.js`; mutations `-a..-c`.
+
+### 1.9 The only modal window in the product is gone — `P-PERF-174`
+
+A double-click on an armed Custom Price line opened `MessageBox(…, MB_YESNOCANCEL)`
+(`EventHandlers_Router.mqh`). A modal dialog on MT4's single interface thread is a total,
+unbounded freeze until it is answered — and a window behind the terminal is one the user
+cannot answer at all. **Fixed**: the same double-click now CYCLES the SS/LS start through
+the existing per-chart override (`SSLSOrderOverrideSet`, P-UI-67), with a flushed witness;
+no window, no wait, one owner. No `MessageBox` is left in either entry or `Biotak/**`.
+
+### 1.10 A parked tag bought a full repaint every second — `P-PERF-185`
+
+`P-PERF-172` fixed the writer it could see (`RefreshLiveCountdown`'s deletes) and left the
+CAUSE standing one function down: `CreateLivePriceCountdown` raised `s_cdDirty = true` on
+**entry** (`Biotak/Labels_Countdown.mqh:210`, MT5 `Biotak/LabelFunctions.mqh:591`), so every
+exit owed a frame whether it wrote anything or not.
+
+The parked branch (`Labels_Countdown.mqh:252`, MT5 `:633`) is the exit that matters, because
+it is a **steady state**, not a transition: `barX < 0 || priceY < 0` means the live bar is
+off-window (the user is studying history) or the quote is outside it. It ran
+`if(ObjectFind(0, name) >= 0) ObjectSetInteger(… OBJ_NO_PERIODS)` and returned with the flag
+TRUE — writing `OBJ_NO_PERIODS` onto a tag that already carried it, once per second, and
+buying a full `ChartRedraw()` of every object on the chart for a label that paints nothing:
+**1/s, 60/min, 3,600/hour**, for as long as the chart stays scrolled away.
+
+Fixed in both trees: the raise now lives at the three sites that really write — the disabled
+branch's unconditional write (`:226` / `:607`), a park that had to MOVE the tag
+(`:254-267` / `:635-648`), and the repaint block itself (`:339` / `:720`). The park now
+PROBES `OBJPROP_TIMEFRAMES != OBJ_NO_PERIODS` before it writes, so a still second costs one
+`ObjectFind` + one property read and buys 0 writes and 0 frames (§5). A park that really
+moves the tag still raises the flag and still gets its frame, and the disabled branch keeps
+its write-then-raise order, so no path lost a repaint it needed. Only the flag's reader
+changed hands of nothing: `Labels_A.mqh:1397` (MT5 `LabelFunctions.mqh:1735`) is still the
+single reader, and the 10 other `RefreshLiveCountdown()` callers are event-driven and
+repaint themselves.
+
+Gate: `P-PERF-185` in `tools/check-regressions.js` (asserts both trees: no raise before the
+switch is read, the park probes before it writes, a raising park, the write block raising
+before it paints, and one reader per tree), mutation `P-PERF-185-a`.
 
 ## 2. Measured and deliberately NOT changed
 
@@ -204,7 +272,7 @@ OnCalculate took … [base= hist= levels= labels= overlay=]`) needs no flag at a
 | S1 | `RefreshKitOnBar()` runs from `OnCalculate` **and** `OnTimer` — "on every tick twice" (`BiotakPanels_Life.mqh:401`) — and fans out to ~10 polls | **closed 2026-10-30 — priced, no defect (§1.7): six terminal reads, zero writes on a still chart, every poll gated by its own clock** | `BiotakPanels_Life.mqh:399-425` |
 | S2 | the P-FREE-01 batch (`e09870e`, `51bf372`, `975542b`) added a `MessageBox()` and a chart legend | a modal dialog on the single MQL4 thread is a total freeze. Currently **dead code** (no caller — `grep` finds none) and the legend was reverted by `18584e7`, so today it costs nothing — but it is a landmine | `BuildConfig.mqh` |
 | S3 | `e8cb55b` added the spec's rungs + a brown exhaustion level, `28154e2` rewrote `TH3Renderer_B.mqh` (386 lines), `1e527cd` reworked it again (91 lines) | more objects to build/move/delete, on the newest and least-measured renderer | `Biotak/TH3/TH3Renderer_*.mqh` |
-| S4 | `TH3HitPivotForward()` runs on every tick **before** the throttle early-return (`EventHandlers_Objects.mqh:352`) | live whenever an ABCD pattern is active; its measure is memoised on `(tC,pC,dir,rung,ref,iBars,TF)` (`TH3Pivots_A.mqh:1024`), so a still chart is a hit — but the memo has never been read against the live hit/miss counters | `TH3Renderer_C.mqh:108` |
+| S4 | `TH3HitPivotForward()` runs on every tick **before** the throttle early-return (`EventHandlers_Objects.mqh:352`) | **closed 2026-10-30 — priced, no defect**: the memo (`TH3Pivots_A.mqh:1004-1032`) is asked first, and a still chart pays two terminal reads (`iTime`, `iBars`) plus two small struct copies per tick — measured against the memo hit counters, ~0.1–0.5 ms per second, i.e. noise next to one `ChartRedraw` | `TH3Renderer_C.mqh:108` |
 | S5 | `CalculateTH` prints on invalid input with **no** `ENABLE_DEBUG_LOGS` guard | a bad price/percentage would spam the log at the label path's 4 Hz | `THCalculations.mqh:44,51,58,63` |
 
 `ChartScrollReconcile()` (called every timer tick) was checked and needs nothing: it is

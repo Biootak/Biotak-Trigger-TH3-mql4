@@ -977,6 +977,11 @@ bool TrexBatchOrient(double &highArr[], double &lowArr[], double &closeArr[],
                      const datetime &timeArr[], const int need, const datetime newest)
 {
     if(need <= 0 || newest <= 0) return false;
+    // The legs trust the arrays they are handed, so the guard is HERE, not at
+    // the call site: a bulk copy that never filled the window would read zeros
+    // as empty-value data and skew every leg built on it.
+    if(ArraySize(timeArr)   < need || ArraySize(highArr) < need ||
+       ArraySize(lowArr)   < need || ArraySize(closeArr) < need) return false;
     bool newestLast = (timeArr[need - 1] == newest);
     bool newestFirst = (timeArr[0] == newest);
     if(!newestLast && !newestFirst) return false;

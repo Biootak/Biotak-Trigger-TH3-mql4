@@ -112,6 +112,8 @@ double CalculateWaveAngle(datetime tStart, double pStart, datetime tEnd, double 
     if(timeChangeMinutes <= 0) timeChangeMinutes = 1;
 
     double pipSize = GetCachedPipSize();
+    if(pipSize <= 0) pipSize = Point * 10;
+    if(pipSize <= 0) return 0;
     double priceInPips = priceChange / pipSize;
 
     double dailyATR = GetCachedDailyATR();
@@ -414,6 +416,8 @@ double CalculateMovementSpeed(datetime tA, double pA, datetime tB, double pB)
     if(timeChangeMinutes <= 0) return 1.0;
 
     double pipSize = GetCachedPipSize();
+    if(pipSize <= 0) pipSize = Point * 10;
+    if(pipSize <= 0) return 1.0;
     double priceInPips = priceChange / pipSize;
     double speed = priceInPips / timeChangeMinutes;
 
@@ -456,6 +460,7 @@ WaveAnalysis AnalyzeThreeWaves(datetime tX, double pX, datetime tA, double pA,
 {
     WaveAnalysis analysis;
     double pipSize = GetCachedPipSize();
+    if(pipSize <= 0) pipSize = Point * 10;
 
     if(!(tX < tA && tA < tB && tB < tC)) {
         Print("TH3 Math: AnalyzeThreeWaves - Invalid time ordering (X < A < B < C required)");
@@ -562,7 +567,8 @@ WaveAnalysis AnalyzeThreeWaves(datetime tX, double pX, datetime tA, double pA,
 
     // Relative strength vs ATR reference
     double dailyATR = GetCachedDailyATR();
-    double dailyATRInPips = dailyATR / pipSize;
+    if(pipSize <= 0) pipSize = Point * 10;
+    double dailyATRInPips = (pipSize > 0) ? dailyATR / pipSize : 0;
     double referenceSpeed = dailyATRInPips / 1440.0;
     if(referenceSpeed <= 0) referenceSpeed = 0.1;
 

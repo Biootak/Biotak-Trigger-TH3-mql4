@@ -146,7 +146,22 @@ param(
     [string]$StressSymbol = "EURUSD",
     [string]$StressPeriod = "H1",
     [ValidateRange(30, 900)]
-    [int]$StressTimeoutSec = 240
+    [int]$StressTimeoutSec = 240,
+
+    #--- P-TH3-TEST-RUN (2026-11-14) — THE ARCHITECTURE HARNESS, ONE COMMAND.
+    #--- `tests/Biotak_TH3_Test.mq4` pins the pure domain (the quantum gear
+    #--- engine included) plus the live-data sections; a green compile proves
+    #--- the names resolve, this run proves the NUMBERS. Same machinery as
+    #--- -Stress: deploy into the running instance's Scripts\, write the
+    #--- "Configuration at Startup" file, restart MT4 on it, wait on the
+    #--- harness's own TH3Test.done marker (the journal is RAM-buffered,
+    #--- P-DRAW-126), grade TH3Test-lines.txt for FAIL lines, then bring the
+    #--- user's terminals back.
+    [switch]$TH3Test,
+    [string]$TH3TestSymbol = "EURUSD",
+    [string]$TH3TestPeriod = "H1",
+    [ValidateRange(30, 900)]
+    [int]$TH3TestTimeoutSec = 240
 )
 
 # ============================================================
@@ -1242,6 +1257,28 @@ function Invoke-StripShot {
         $markerText = (Get-Content -LiteralPath $marker -Raw -ErrorAction SilentlyContinue)
         if ($markerText) { $markerText = $markerText.Trim() }
     }
+    #--- P-STRESS-3 (2026-11-05): THE STRESS VERDICT IS READ FROM THE FLUSHED CHANNEL.
+    #--- MEASURED: a complete `fail=0 slow=0` run wrote every `[STRESS]` line into the
+    #--- journal AFTER the `THStress.done` marker, because the journal is RAM-buffered
+    #--- (P-DRAW-126). The marker broke the wait, `$lines` held one empty row, and the
+    #--- build reported `lines=1` and exited 1 on a green run. The harness already
+    #--- emits each line through `DrawStripDiagEmit` (per-line flush, FILE_SHARE_READ,
+    #--- P-LOG-3) into `biotak_diag_<SYMBOL>_<CHARTID>.txt`; read those files, newest
+    #--- last, and take every `[STRESS]` line they hold. The stale ones were deleted
+    #--- before the launch (P-LOG-2), so every file here is this run's.
+    if ($Tag -eq "[STRESS]") {
+        $diagDir = Join-Path $deployDir "Files"
+        $diagLines = @()
+        foreach ($df in @(Get-ChildItem -LiteralPath $diagDir -Filter "biotak_diag_*.txt" -File -ErrorAction SilentlyContinue |
+                          Where-Object { $shotLaunchedAt -and $_.LastWriteTime -ge $shotLaunchedAt } |
+                          Sort-Object LastWriteTime)) {
+            foreach ($raw in @(Get-Content -LiteralPath $df.FullName -ErrorAction SilentlyContinue)) {
+                $at = $raw.IndexOf($Tag)
+                if ($at -ge 0) { $diagLines += $raw.Substring($at) }
+            }
+        }
+        if ($diagLines.Count -gt 0) { $lines = $diagLines }
+    }
     if ($lines.Count -eq 0 -and -not $markerText) {
         Write-Host "  [FAIL] neither the marker ($marker) nor a $Tag journal line appeared within ${TimeoutSec}s" -ForegroundColor Red
         Write-Host "         (the script did not run on that instance — check its Experts tab)" -ForegroundColor Yellow
@@ -2069,6 +2106,17 @@ elseif ($Stress) {
         Write-Host "  WARN: tests\TH3_Stress_Test.mq4 is missing" -ForegroundColor Yellow
     }
 }
+elseif ($TH3Test) {
+    #--- the harness's one unit — the same compiler call `-Tests` makes.
+    Write-Banner "TH3 test: harness"
+    $th3Harness = Join-Path $SCRIPT_ROOT "tests\Biotak_TH3_Test.mq4"
+    if (Test-Path -LiteralPath $th3Harness) {
+        $results["tests\Biotak_TH3_Test.mq4"] = Invoke-SourceUnit -SourceFile $th3Harness -CompilerPath $resolvedCompiler -ResolvedMql4Dir $resolvedMql4Dir -TerminalRoot $terminalRoot
+    }
+    else {
+        Write-Host "  WARN: tests\Biotak_TH3_Test.mq4 is missing" -ForegroundColor Yellow
+    }
+}
 elseif ($Shot) {
     # P-BUILD-10: the shot's one unit. `-Tests` already builds it, so this is only
     # for `-Shot` on its own (and it is the same compiler call either way).
@@ -2380,6 +2428,54 @@ if ($Stress) {
     }
 }
 
+#--- P-TH3-TEST-RUN: THE NUMBERS, ASKED BY THE BUILD. The harness pins the pure
+#--- domain (quantum gears, K ladder, ladder arithmetic, dataset paths) and the
+#--- live-data sections; its verdict is the flushed TH3Test.done marker plus the
+#--- TH3Test-lines.txt it writes line-by-line — never the buffered journal.
+$th3TestRelaunched = $false
+if ($TH3Test) {
+    Write-Host ""
+    Write-Banner "TH3 TEST (the architecture harness)"
+    if (-not $resolvedMql4Dir) {
+        Write-Host "  [FAIL] no MQL4 folder resolved — there is nowhere to deploy the harness." -ForegroundColor Red
+        $allSuccess = $false
+    }
+    else {
+        $th3Launch = ($RestartTerminal -and $allSuccess)
+        if (-not $th3Launch) {
+            Write-Host "  prepare only (no -RestartTerminal): MT4 is left alone." -ForegroundColor DarkGray
+        }
+        $th3Ok = Invoke-StripShot -Mql4Dir $resolvedMql4Dir -Symbol $TH3TestSymbol -Period $TH3TestPeriod `
+                                     -TimeoutSec $TH3TestTimeoutSec -Launch:$th3Launch `
+                                     -Harness "Biotak_TH3_Test" -MarkerName "TH3Test.done" `
+                                     -Tag "[TH3TEST]" -ReportName "TH3Test-report.txt" -NeedPng $false
+        if ($th3Launch -and $th3Ok) { $th3TestRelaunched = $true }
+        if (-not $th3Ok) { $allSuccess = $false }
+        if ($th3Launch -and $th3Ok) {
+            #--- grade on the harness's OWN flushed files, in the instance's Files\
+            #--- (the same deployDir Invoke-StripShot resolved through Get-ShotInstance).
+            $th3Inst = Get-ShotInstance
+            $th3Dir = $resolvedMql4Dir
+            if ($th3Inst -and $th3Inst.Mql4Dir) { $th3Dir = $th3Inst.Mql4Dir }
+            $th3Done = Join-Path $th3Dir "Files\TH3Test.done"
+            $th3Lines = Join-Path $th3Dir "Files\TH3Test-lines.txt"
+            $th3Verdict = ""
+            if (Test-Path -LiteralPath $th3Done) {
+                $th3Verdict = (Get-Content -LiteralPath $th3Done -Raw -ErrorAction SilentlyContinue)
+                if ($th3Verdict) { $th3Verdict = $th3Verdict.Trim() }
+            }
+            Write-Host "  verdict: $th3Verdict" -ForegroundColor DarkGray
+            $th3Fails = @()
+            if (Test-Path -LiteralPath $th3Lines) {
+                $th3Fails = @(Get-Content -LiteralPath $th3Lines -ErrorAction SilentlyContinue |
+                              Where-Object { $_ -match "FAIL \|" })
+            }
+            foreach ($l in $th3Fails) { Write-Host "    $l" -ForegroundColor Red }
+            if ($th3Verdict -notmatch "fail=0" -or $th3Fails.Count -gt 0) { $allSuccess = $false }
+        }
+    }
+}
+
 #--- P-BUILD-10: THE REAL RENDER, AFTER THE GATES (a broken tree never gets shot).
 $shotRelaunched = $false
 if ($Shot -and -not $Stress) {
@@ -2438,6 +2534,14 @@ if ($Stress -and $stressRelaunched) {
 elseif ($Stress) {
     Write-Host "  NEXT: the stress harness is deployed and the config is written; run -Stress -RestartTerminal" -ForegroundColor Yellow
     Write-Host "        (or the terminal.exe `"build-logs\th3-shot.ini`" line above) to price the worst cases." -ForegroundColor DarkGray
+}
+elseif ($TH3Test -and $th3TestRelaunched) {
+    Write-Host "  NEXT: nothing — the TH3 test restarted the terminal on the new ex4." -ForegroundColor Yellow
+    Write-Host "        verdict: <data>\MQL4\Files\TH3Test.done   lines: TH3Test-lines.txt" -ForegroundColor DarkGray
+}
+elseif ($TH3Test) {
+    Write-Host "  NEXT: the TH3 test harness is deployed and the config is written; run -TH3Test -RestartTerminal" -ForegroundColor Yellow
+    Write-Host "        (or the terminal.exe `"build-logs\th3-shot.ini`" line above) to price the assertions." -ForegroundColor DarkGray
 }
 elseif ($Shot -and $shotRelaunched) {
     Write-Host "  NEXT: nothing — the shot run restarted the terminal on the new ex4." -ForegroundColor Yellow

@@ -251,6 +251,17 @@ int PnlDdHit(const int mx,const int my)
    int item=g_PnlDdItem, row=g_PnlDdRow;
    return PnlApplyOption(item,row,idx);
 }
+// P-UI-228 (2026-11-08): the open dropdown floats ABOVE the card (z 1558-1568),
+// so its pixels are the POPOVER's even where it hangs over the footer's Done or
+// the header's X. Every close test asks this first: the press used to reach
+// `PnlClosePressHit` before `PnlDdHit`, and a row drawn over the footer closed
+// the whole card instead of picking the option («روی پترن کلیک میکنم پنل بسته میشه»).
+bool PnlDdContains(const int mx,const int my)
+{
+   if(g_PnlDdItem < 0) return false;
+   return (mx >= g_PnlDdX && mx <= g_PnlDdX+g_PnlDdW &&
+           my >= g_PnlDdY && my <= g_PnlDdY+g_PnlDdH);
+}
 bool PnlDdAnchorHit(const int mx,const int my,int &item,int &row)
 {
    item=-1; row=-1;
@@ -859,6 +870,9 @@ void PnlValueFromX(const int item,const int row,const int mouseX,double &v)
 bool PnlClosePressHit(const int mx,const int my)
 {
    if(g_PnlOpen < 0 || g_PnlOpen == 13) return false;   // strip has no X/Done
+   // P-UI-228: a dropdown row over the footer is still a dropdown row — it must
+   // not read as Done (PnlDdHit runs AFTER this test in both press channels).
+   if(PnlDdContains(mx,my)) return false;
    int it = g_PnlOpen;
    int px = g_PnlX[it], py = g_PnlY[it];
    int cw = PnlCardW(it);

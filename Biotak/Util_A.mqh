@@ -1095,22 +1095,61 @@ bool CreateGenericMidZone(const string zoneName, const double prevPrice, const d
     return true;
 }
 
+#define CHASE_FRAME_DUTY 2                // one frame, then the time it cost, twice
+
 //+------------------------------------------------------------------+
-//| Throttled ChartRedraw() to prevent excessive CPU usage           |
-//| GOLD FIX: Prevents rapid ChartRedraw calls in OnChartEvent      |
+//| P-PERF-173 (2026-11-06) — A GESTURE'S FRAME IS PACED BY THE       |
+//| FRAME IT MEASURED, NOT BY A CONSTANT.                            |
+//|                                                                  |
+//| MEASURED, live journal `MQL4\Logs\20261105.log` (XAUUSD,M1):     |
+//|   [W][PERF] chart event MOUSE_MOVE(id=10) ... ui=141..172ms      |
+//| and the same frame priced by the project itself at its largest    |
+//| chart (DrawStrip_Router.mqh, 2026-11-04):                        |
+//|   ChartRedraw() = 1,015 ms at 1,458 objects.                     |
+//| A mouse-move stream is ~60..100 events a second (FibPen.mqh's own |
+//| DIAG-139 note), so a flush per move asks the terminal for 8.5..14 |
+//| SECONDS of paint per second of the hand's travel. The event queue |
+//| never drains, and the terminal reads as hung — which is exactly    |
+//| what the 2026-11-05 frame shows: the journal stops mid-gesture    |
+//| (`[gest] id=10 ...` then a cut line) while the flushed channel    |
+//| keeps writing.                                                    |
+//|                                                                  |
+//| The floor is the project's own drag cadence                  |
+//| (CHART_REDRAW_THROTTLE_MS = 100, P-UI-75b), so a cheap chart     |
+//| behaves EXACTLY as it did (10 frames a second, no visible change)|
+//| — and an expensive one backs off to a pace its own frame proved   |
+//| it can afford (a 141 ms frame -> every 282 ms; a 1,015 ms frame   |
+//| -> every 2,030 ms), keeping the interface thread at about half    |
+//| load instead of permanently behind.                               |
+//|                                                                  |
+//| The LAST frame of a gesture is never this function's: every       |
+//| release path flushes unconditionally (DrawStrip_Router.mqh:731,  |
+//| FibPen/PenStack's own release syncs), so the seat the hand lets go|
+//| of is exact. The children are MOVED on every move either way —   |
+//| only the flush is paced, so no pixel is ever left at an old seat  |
+//| for longer than one frame.                                       |
 //+------------------------------------------------------------------+
-void ThrottledChartRedraw(bool forceRedraw = false) {
-    uint nowMs = GetTickCount();
-    if(forceRedraw) {
-        ChartRedraw();
-        g_lastChartRedrawTime = nowMs;
-        return;
-    }
-    if(IsIndicatorHidden()) return;
-    if(nowMs - g_lastChartRedrawTime > CHART_REDRAW_THROTTLE_MS) {
-        ChartRedraw();
-        g_lastChartRedrawTime = nowMs;
-    }
+static uint s_chaseFrameMs     = 0;       // last chase frame
+static uint s_chaseFrameCostMs = 0;       // what that frame cost
+void ChaseFrameRedraw()
+{
+   uint now = GetTickCount();
+   uint pace = s_chaseFrameCostMs * CHASE_FRAME_DUTY;
+   if(pace < CHART_REDRAW_THROTTLE_MS) pace = CHART_REDRAW_THROTTLE_MS;
+   //--- a wrap (`now < s_chaseFrameMs`) must never silence the gesture: it falls
+   //--- through to the redraw, exactly like the deadline helpers do.
+   if(s_chaseFrameMs != 0 && now >= s_chaseFrameMs && now - s_chaseFrameMs < pace) return;
+   s_chaseFrameMs = now;
+   uint t0 = GetTickCount();
+   ChartRedraw();
+   s_chaseFrameCostMs = GetTickCount() - t0;
+   // P-PERF-177: Util_A is included BEFORE RepaintPace.mqh, so the interception
+   // macro is not active here and this frame is still the built-in. Its private
+   // `s_chaseFrameCostMs` clock paced the chase only against ITSELF: the shared
+   // pacer never learned that a 1,015 ms frame was just paid, so the very next
+   // ThrottledChartRedraw() in the same gesture bought a SECOND 1 s frame.
+   // Publish the price here; the 628-mutation gate guards this line.
+   RepaintPacePaid(s_chaseFrameCostMs);
 }
 
 //+------------------------------------------------------------------+
@@ -1132,7 +1171,13 @@ void ThrottledChartRedraw(bool forceRedraw = false) {
 //| per applied batch of a live drag, and nothing else.               |
 //+------------------------------------------------------------------+
 void DragFrameRedraw() {
+    uint t0 = GetTickCount();
     ChartRedraw();
+    // P-PERF-177: this owner stamped only the TICK clock, never the measured
+    // COST, so the shared pacer kept believing the next frame was cheap and
+    // handed out another ~1 s paint immediately after this one. Publish both.
+    // (Util_A precedes RepaintPace.mqh, so ChartRedraw() here is the built-in.)
+    RepaintPacePaid(GetTickCount() - t0);
     // The frame WE just paid for counts for the tick throttle too, so the
     // tick cannot immediately re-paint the same picture (P-PERF-06's rule).
     g_lastChartRedrawTime = GetTickCount();

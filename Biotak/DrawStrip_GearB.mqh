@@ -164,15 +164,33 @@ void DrawStripGearDiagDump()
       s_dsDiagArm = false;
    }
    #endif
+   #ifdef DEBUG_BUILD   // P-PERF-179: the tab census is a whole-chart walk with no shipped reader
    DrawStripGearTabCensus();
+   #endif
 }
 
 void DrawStripGearClose()
 {
    DrawStripColorHoverClear();
    if(s_dsGear == 0 && s_dsGRN <= 0 && s_dsGGN <= 0 && s_dsGearHeadY < 0) return;
+   //--- P-DEL-BULK, THE PANEL'S OWN PURGE (2026-11-04). A tab switch and a close
+   //--- both drop the whole family (`DrawStripGearObjectsPurge` = one prefix wipe),
+   //--- and every one of those deletes came back to the strip router as a HAND
+   //--- delete: cascade scan, journal line and a full-chart `ChartRedraw`
+   //--- (DrawStrip_Router.mqh:997). MEASURED at the shot chart's 1,560 objects:
+   //---   [W][PERF] chart event OBJ_DELETE(id=6) [indicator=0 ui=1015] took 1015ms
+   //--- — one second PER purged object, so the panel's own teardown read as a hang.
+   //--- The window is the one P-DEL-BULK already owns (250 ms tail); the caller's
+   //--- paint is what redraws, so nothing is owed here.
+   bool gWasSuppressed = g_suppressDeleteEvents;
+   g_suppressDeleteEvents = true;
    DrawStripTplCommit("close");   // P-DRAW-131: every close flushes a pending save before the purge eats its field
    DrawStripGearObjectsPurge();
+   if(!gWasSuppressed)
+   {
+      g_suppressDeleteEventsUntilMs = GetTickCount() + 250;
+      g_suppressDeleteEvents = false;
+   }
    s_dsGear = 0; s_dsGRN = 0; s_dsGGN = 0;
    s_dsGearHeadY = -1; s_dsGearSecN = 0;
    s_dsGearPressSpent = false;   // P-DRAW-84: the purge is where a panel's press ends
@@ -182,6 +200,20 @@ void DrawStripGearClose()
 
 void DrawStripClose()
 {
+   //--- P-DEL-BULK, THE STRIP'S OWN CLOSE (2026-11-04). This body deletes the strip's
+   //--- whole family (slots, icons, grip, badge, separators, acts, pickers, the gear
+   //--- panel, the skin). Every unsuppressed delete is treated as the HAND's by the
+   //--- strip router, which ends in a full-chart `ChartRedraw()` (DrawStrip_Router.mqh:997)
+   //--- — MEASURED 2026-11-04 in the live journal at the shot chart's 1,560 objects:
+   //---   [W][PERF] chart event OBJ_DELETE(id=6) [indicator=0 ui=1015] took 1015ms
+   //--- i.e. ~1 s per object, ~90 s for one close, which the terminal reports as a hang
+   //--- (the 2026-11-04 shot run stalled on exactly this door twice). One window, one
+   //--- frame: the deletes are ours, and one `ChartRedraw` at the end paints the
+   //--- removal. The served drawing's OWN delete still closes the strip (that test sits
+   //--- above the suppression gate, DrawStrip_Router.mqh:937), so nothing is lost.
+   bool dsWasSuppressed = g_suppressDeleteEvents;
+   g_suppressDeleteEvents = true;
+   int dsObjsBefore = ObjectsTotal(0, -1, -1);
    DrawStripColorHoverClear();
    for(int i = 0; i < DSTRIP_MAX_SLOTS; i++)
 
@@ -241,6 +273,16 @@ void DrawStripClose()
    // P-DRAW-09b: the group belongs to the OPEN strip — a new one takes its own
    // snapshot (the selection may have changed on the chart in between).
    DrawSelClear();
+   //--- P-DEL-BULK: close the window this call opened (and only that one — a caller
+   //--- already inside a purge keeps its own), then paint the removal ONCE. The
+   //--- object count is the honest test: a close on an already-empty chart pays no
+   //--- frame at all, which is what the repaint-per-delete was charging for.
+   if(!dsWasSuppressed)
+   {
+      g_suppressDeleteEventsUntilMs = GetTickCount() + 250;
+      g_suppressDeleteEvents = false;
+   }
+   if(ObjectsTotal(0, -1, -1) != dsObjsBefore) ChartRedraw();
 }
 
 //--- P-DRAW-09d: GUARDED WRITES. In MT4 every `ObjectSet*` marks the chart dirty

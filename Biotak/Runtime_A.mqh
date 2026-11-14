@@ -346,7 +346,7 @@ enum FactorySetting
     FF_SECTION_GAP,       // inpSectionGap (P-UI-131)
      FF_MAX_LABEL_W,       // inpMaxLabelWidth (P-UI-131)
      FF_USE_LEG_ATR,       // inpUseLegATR (P-LEGATR — appended: FF_ addresses never renumber)
-     FF_TH_VOLNORM,        // inpTHVolNorm (P-TH-VOLNORM — appended: FF_ addresses never renumber)
+     FF_TH_VOLNORM,   // inpTHVolNorm (P-TH-STEP-18 appended: FF_ addresses never renumber; FF_TH3_REGIME retired P-TH3-STEP-19 — it was last, nothing renumbered)
      FF_COUNT
 };
 static double g_factoryDefaults[FF_COUNT];
@@ -425,7 +425,7 @@ void RuntimeSettingsInit()
     g_factoryDefaults[FF_ENABLE_TH3]          = inpEnableTH3Tool;
     g_factoryDefaults[FF_TH3_DRAW_MODE]       = inpTH3DrawingMode;
     g_factoryDefaults[FF_TH3_BASE_STEP]       = inpTH3BaseStepPercent;
-    g_factoryDefaults[FF_TH3_PIVOT_BASE]      = inpTH3BaseRangePips;   // P-TH3-BASE-01 (1:1, 0 = OFF -> TH rung)
+    g_factoryDefaults[FF_TH3_PIVOT_BASE]      = inpTH3BaseRangePips;   // P-TH3-BASE-01
     g_factoryDefaults[FF_TH3_WIDTH]           = inpTH3Width;
     g_factoryDefaults[FF_TH3_STYLE]           = inpTH3Style;
     g_factoryDefaults[FF_TH3_SHOW_LABELS]     = inpShowTH3Labels;
@@ -1144,7 +1144,7 @@ void RuntimeSettingsSaveOverrides()
    RSSetNext(p + "C3",  g_th3Color);
    RSSetNext(p + "P3",  g_th3PipTextColor);
     RSSetNext(p + "L3",  g_showTH3Labels ? 1 : 0);
-    RSSetNext(p + "PBP", g_th3BaseRangePips);   // P-TH3-BASE-01: "PBP" is the STORED address — the input was renamed, the key never is (a stored number must survive the rename)
+    RSSetNext(p + "PBP", g_th3BaseRangePips);   // P-TH3-BASE-01 ("R3" regime slot retired P-TH3-STEP-19)
    RSSetNext(p + "CW",  g_customPriceLevelWidth);
    RSSetNext(p + "CC",  g_customPriceLevelColor);
    RSSetNext(p + "CPT", g_customPriceTransparency);
@@ -1371,7 +1371,7 @@ void RuntimeSettingsLoadOverrides()
     if(GlobalVariableCheck(p + "L3"))  g_showTH3Labels = (GlobalVariableGet(p + "L3") > 0.5);
     // P-TH3-PB-MAN: 0 = OFF (the pattern TF's own ATR); the panel slider and the
     // dialog input share this bound, so a stored value is always reproducible.
-    if(GlobalVariableCheck(p + "PBP")) g_th3BaseRangePips = ClampSettingDbl(GlobalVariableGet(p + "PBP"), 0.0, 2000.0);
+    if(GlobalVariableCheck(p + "PBP")) g_th3BaseRangePips = ClampSettingDbl(GlobalVariableGet(p + "PBP"), 0.0, 2000.0);   // P-TH3-BASE-01 ("R3" regime slot retired P-TH3-STEP-19)
    if(GlobalVariableCheck(p + "CW"))  g_customPriceLevelWidth = ClampSettingInt((int)GlobalVariableGet(p + "CW"), 1, 5);
    if(GlobalVariableCheck(p + "CC"))  g_customPriceLevelColor = (color)(int)GlobalVariableGet(p + "CC");
    if(GlobalVariableCheck(p + "CPT")) g_customPriceTransparency = ClampSettingInt((int)GlobalVariableGet(p + "CPT"), 0, 100);

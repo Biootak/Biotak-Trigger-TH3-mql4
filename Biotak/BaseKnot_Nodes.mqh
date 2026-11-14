@@ -272,8 +272,12 @@ int BaseKnotM1Window(const datetime s1, const datetime s2,
    if(s2 <= 0) return 0;
    int sh = iBarShift(_Symbol, PERIOD_M1, s2, false);
    if(sh < 0) return 0;
+   // Terminal's own M1 series is the hard bound — a read past its end returns 0, and
+   // a 0 low/high would be indistinguishable from a real 0 unless the bound is explicit.
+   int availM1 = iBars(_Symbol, PERIOD_M1);
+   if(availM1 <= 0) return 0;
    int n = 0;
-   for(int s = sh; s < sh + BK_KNOT_M1_MAX; s++)
+   for(int s = sh; s < sh + BK_KNOT_M1_MAX && s < availM1; s++)
    {
       datetime bt = iTime(_Symbol, PERIOD_M1, s);
       if(bt <= 0 || bt < s1) break;                  // the story's own left edge

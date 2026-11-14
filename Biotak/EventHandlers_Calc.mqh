@@ -15,7 +15,27 @@
 //| Clear all level objects from all modes (OPTIMIZED + SAFE)       |
 //| Uses suffix registries for maintainable bulk deletion           |
 //+------------------------------------------------------------------+
-void ClearAllLevels(const string objectPrefix, bool clearZones = true)
+// P-LEVEL-WIPE-01 (2026-11-13): A WIPE IS ALL OF THE FAMILY, OR NONE OF IT.
+//
+// This function used to take a second argument, `clearZones`, and the
+// shouldClearLevels caller passed `!g_customPriceLineDragging`. A topology
+// wipe taken while the drag flag was up therefore deleted every LINE family
+// and kept ALL TEN zone suffix families of the five registered modes
+// (GetAllZoneSuffixes: zoneSuffix + zoneCenter per mode). Nothing owns them
+// afterwards: the render asserts only the CURRENT mode's names, and both
+// surplus sweeps are scoped to `config.modeName` (CleanupSurplusPipeline,
+// SweepForeignLadderObjects) - so the previous mode's bands stayed on the
+// chart until a timeframe switch (whose fresh instance has the flag false).
+//
+// The flag CAN be up at a KEY press: a motionless release emits no
+// CHARTEVENT_MOUSE_MOVE (the gesture ends on that event, Router_Gesture),
+// and CustomPriceDragHealStale drops it only after 1500 ms on the 250 ms
+// timer - so drag, release, then E inside that window took the partial path.
+//
+// Nothing is lost by clearing: shouldClearLevels always restarts the staged
+// rebuild (g_buildStage = BUILD_STAGE_LINES), so every family this deletes is
+// re-created by the same pass. One shape, no caller choice.
+void ClearAllLevels(const string objectPrefix)
 {
     if(StringLen(objectPrefix) == 0) return;
 
@@ -64,11 +84,9 @@ void ClearAllLevels(const string objectPrefix, bool clearZones = true)
     g_suppressDeleteEvents = true;
     int totalDeleted = 0;
 
-    // Delete zone objects (only if clearZones is true)
-    if(clearZones) {
-        for(int z = 0; z < ArraySize(ZONE_SUFFIXES); z++) {
-            totalDeleted += ObjectsDeleteAll(0, objectPrefix + ZONE_SUFFIXES[z]);
-        }
+    // Delete zone objects (never optional — P-LEVEL-WIPE-01)
+    for(int z = 0; z < ArraySize(ZONE_SUFFIXES); z++) {
+        totalDeleted += ObjectsDeleteAll(0, objectPrefix + ZONE_SUFFIXES[z]);
     }
 
     // Delete level objects (pipeline suffixes)
@@ -78,7 +96,6 @@ void ClearAllLevels(const string objectPrefix, bool clearZones = true)
 
     // Delete legacy objects
     for(int l = 0; l < ArraySize(LEGACY_SUFFIXES); l++) {
-        if(!clearZones && LEGACY_SUFFIXES[l] == "TH_Level_") continue;
         totalDeleted += ObjectsDeleteAll(0, objectPrefix + LEGACY_SUFFIXES[l]);
     }
 
@@ -906,7 +923,6 @@ void RedrawAllObjects(bool force_redraw=false)
         }
         #endif
 
-        bool skipZones = g_customPriceLineDragging;
         TH3_PROF_START(Levels);
 
         // PERF: Topology signature guard - clear only when structure-defining inputs changed.
@@ -964,7 +980,11 @@ void RedrawAllObjects(bool force_redraw=false)
 
         if(shouldClearLevels) {
             TH3_PROF_START(LevelsClear);
-            ClearAllLevels(objectPrefix, !skipZones);
+            // P-LEVEL-WIPE-01: a topology wipe takes the WHOLE family (zones
+            // included). The drag flag may still be up here - a motionless
+            // release emits no event and the heal waits 1500 ms - and a
+            // partial wipe leaves the previous mode's bands with no owner.
+            ClearAllLevels(objectPrefix);
             TH3_PROF_END(LevelsClear);
         }
 

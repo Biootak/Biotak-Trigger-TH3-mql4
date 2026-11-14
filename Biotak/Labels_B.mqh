@@ -237,9 +237,16 @@ bool CreateTHLabel(const string objectPrefix, const string timeframeName, const 
         CacheUpdateLabel(mainObjName, mainText, textColor);
     }
     
-    if(mainCreated) SetLabelFont(mainObjName);
-    if(stepsCreated) SetLabelFont(stepsObjName);
-    if(targetsCreated) SetLabelFont(targetsObjName);
+    //--- P-LBL-14 (2026-11-02) — A FACE IS RE-ASSERTED, NOT ONLY CREATED. Same
+    //    defect and same owner as Labels_A's twin: `SetLabelFont` ran only when the
+    //    object was born, and P-PERF-38g's produced-list sweep stopped deleting the
+    //    family on a relayout — so the LABEL SIZE / FONT rows re-spaced the columns
+    //    (`inpFontSize + lineGap`) and left every glyph at its old size. Written on
+    //    the one pass that rebuilds the grid; still frames pay nothing.
+    bool faceDirty = g_labelsRelayoutNeeded;
+    if(mainCreated || faceDirty) SetLabelFont(mainObjName);
+    if(stepsCreated || faceDirty) SetLabelFont(stepsObjName);
+    if(inpShowTHTargets && (targetsCreated || faceDirty)) SetLabelFont(targetsObjName);
     
     ENUM_BASE_CORNER corner = CORNER_LEFT_LOWER;
     ENUM_ANCHOR_POINT anchor = ANCHOR_LEFT_UPPER;
@@ -544,7 +551,7 @@ void StoreLabelPosition(const string name, const int xPos, const int yPos) {
         }
     }
     int size=ArraySize(g_labelPositions);
-    if(ArrayResize(g_labelPositions,size+1)) {
+    if(ArrayResize(g_labelPositions,size+1) == size+1) {
         g_labelPositions[size].name=name;
         g_labelPositions[size].xPos=xPos;
         g_labelPositions[size].yPos=yPos;

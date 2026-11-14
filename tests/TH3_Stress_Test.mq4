@@ -26,7 +26,7 @@
 //|                      create, click — each stage timed, and the     |
 //|                      copy's look + the source's selection checked  |
 //|   S4 grab-door       the one heavy branch a create can reach       |
-//|                      (CustomPriceForeignDrawSeen → forced          |
+//|                      (ForeignDrawSeen → forced          |
 //|                      RedrawAllObjects) priced against the same     |
 //|                      create with the door shut                     |
 //|   S5 delete-storm    300 deletes of our own namespace, through the |
@@ -44,6 +44,11 @@
 //|                      the strip and a few hundred objects             |
 //|   S4b grab-door storm the one heavy create branch × 20 creates: a    |
 //|                      held grab base + a burst is the runaway shape   |
+//|   S11 colour-pick    the reported gesture, PRICED IN HALVES: one     |
+//|                      click, the strip's own repaint, a 40-crossing   |
+//|                      hover sweep, and the same sweep with the frame  |
+//|                      not forced — so (c − d) is the frame's price    |
+//|                      and the slow half is named instead of guessed   |
 //|                                                                  |
 //| HOW TO RUN: drag onto any chart with at least ~60 bars, with the  |
 //| drawing strip CLOSED and no settings panel open (it shares those   |
@@ -143,12 +148,34 @@ int  g_stFail = 0;
 int  g_stWarn = 0;
 long g_stUs = 0;      // the µs clock of the action being measured (long: 2^32 µs is 71 min)
 
+//--- P-PERF-180 (2026-11-06): THE VERDICT OUTLIVES THE LOG SWITCH.
+//--- P-PERF-178 made DrawStripDiagEmit() a no-op in a shipped build, which
+//--- silenced THIS harness too. `compile-th3.ps1 -Stress` reads `[STRESS]`
+//--- from flushed `biotak_diag_*.txt` files (P-STRESS-3), because the Experts
+//--- journal is RAM-buffered (P-DRAW-126) and can still be empty when
+//--- `THStress.done` appears. With only Print() left, a GREEN run reaches its
+//--- marker with an empty verdict and the build fails on `RESULT fail=` being
+//--- absent — indistinguishable from a run that actually hung. So the verdict
+//--- owns a channel NO build switch can compile away.
+//--- The name stays in the `biotak_diag_*.txt` family ON PURPOSE: that is the
+//--- glob Clear-StaleDiagFiles sweeps before the launch (P-LOG-2) and the one
+//--- P-STRESS-3 reads after it. No build-script change is needed.
+//--- This is the harness only: ~80 lines per run, not a per-frame channel.
+void StVerdictEmit(const string line)
+{
+   static int vh = INVALID_HANDLE;
+   if(vh == INVALID_HANDLE)
+      vh = FileOpen("biotak_diag_STRESS_" + Symbol() + "_" + IntegerToString(ChartID()) + ".txt",
+                    FILE_WRITE | FILE_TXT | FILE_ANSI | FILE_SHARE_READ);
+   if(vh == INVALID_HANDLE) return;
+   FileWrite(vh, line);
+   FileFlush(vh);       // P-STRESS-3: every verdict line is on disk before the marker
+}
+
 void StW(const string line)
 {
    Print("[STRESS] ", line);
-#ifndef BUILD_LITE
-   DrawStripDiagEmit("[STRESS] " + line);
-#endif
+   StVerdictEmit("[STRESS] " + line);
 }
 
 //--- P-STRESS-1: THE MARKER IS THE ORACLE, the journal is the record. MT4 buffers
@@ -167,6 +194,37 @@ void StDone(const string verdict)
 }
 
 void StBegin() { g_stUs = (long)GetMicrosecondCount(); }
+
+//+------------------------------------------------------------------+
+//| P-STRESS-2 — THE HARNESS DRIVES THE SAME OWNERS THE ENTRY DOES.    |
+//|                                                                   |
+//| MEASURED 2026-11-05: the harness called ONLY `OnChartEventHandler` |
+//| and reported `S7 move-storm n=300 total_ms=0.0` — because the UI  |
+//| half, the strip's router and the two one-way bridges run AFTER it  |
+//| in `OnChartEvent` (`Biotak Trigger TH3.mq4:372-421`). A harness   |
+//| that prices half an event cannot see the 125 ms panel press the   |
+//| live journal reports, and a green `fail=0` from it proves nothing |
+//| about the path the user's mouse takes. This mirrors the entry     |
+//| line for line; it is a test unit, so it may learn the order.      |
+//+------------------------------------------------------------------+
+void StDispatch(const int id, const long &lparam, const double &dparam, const string &sparam)
+{
+   bool wasInEvent = g_inChartEvent;
+   g_inChartEvent = true;
+   OnChartEventHandler(id, lparam, dparam, sparam);
+   HandleUIChartEvent(id, lparam, dparam, sparam);
+   DrawStripOnEvent(id, lparam, dparam, sparam);
+   int palAsk = DrawStripPalAsked();
+   if(palAsk >= 0) PalOpenDraw(DrawStripPlateX(), DrawStripPlateY(), DrawStripPlateW());
+   int dsAsk = DrawStripRefreshTake();
+   if(dsAsk > 0) RefreshDisplay(REFRESH_ALL);
+   if(DrawStripPalRepaintTake()) { DrawStripPaint(); ThrottledChartRedraw(true); }   // P-PERF-176: parity with the FULL entry — the harness must not buy its own unpaced frame
+   if(!DrawStripPalParentLive() && PalKindIsDrawing(g_PalKind)) PalClose();
+   DrawStripSurfaceClear();
+   if(g_PalOpen && PalKindIsDrawing(g_PalKind) && DrawStripPalTargetLive())
+      DrawStripSurfacePublish(g_PalX, g_PalY, PalW(), PalH());
+   g_inChartEvent = wasInEvent;
+}
 
 // µs since the action started by StBegin() — as an INTEGER µs count. The
 // division is integer on purpose: `… / 10000 * 10 / 100` is ms with one decimal
@@ -268,7 +326,7 @@ void SCreate()
       ObjectDelete(0, nm);
       MakeRect(nm, 0);
       StBegin();
-      OnChartEventHandler(CHARTEVENT_OBJECT_CREATE, zero, zd, nm);
+      StDispatch(CHARTEVENT_OBJECT_CREATE, zero, zd, nm);
       double ms = StEnd();
       double dms = StDrain(0);
       total += ms;
@@ -292,7 +350,7 @@ void SCreate()
       if(!MakeRect(nmk, k % 20)) break;
       made++;
       StBegin();
-      OnChartEventHandler(CHARTEVENT_OBJECT_CREATE, zero, zd, nmk);
+      StDispatch(CHARTEVENT_OBJECT_CREATE, zero, zd, nmk);
       double ms = StEnd();
       total += ms;
       if(ms > worst) worst = ms;
@@ -347,19 +405,19 @@ void SCtrlCopy()
 
    //--- the terminal's own order for a Ctrl+drag copy: a drag of the source, the
    //--- copy's create, then the click that lands on it. Each stage priced alone.
-   StBegin(); OnChartEventHandler(CHARTEVENT_OBJECT_DRAG, zero, zd, src);
+   StBegin(); StDispatch(CHARTEVENT_OBJECT_DRAG, zero, zd, src);
    double msDrag = StEnd();
    StW("S3 step=drag");
 
    MakeRect(dst, 2);
    // the copy is born in the terminal's FACTORY look — that is the point of the
    // report «چرا رنگش پیش‌فرض که میکشم سفید هستش»: our branch must dress it.
-   StBegin(); OnChartEventHandler(CHARTEVENT_OBJECT_CREATE, zero, zd, dst);
+   StBegin(); StDispatch(CHARTEVENT_OBJECT_CREATE, zero, zd, dst);
    double msCreate = StEnd();
    double msDrain = StDrain(500);   // P-COPY-DEFER: the style lands on the terminal's next beat
    StW("S3 step=create");
 
-   StBegin(); OnChartEventHandler(CHARTEVENT_OBJECT_CLICK, zero, zd, dst);
+   StBegin(); StDispatch(CHARTEVENT_OBJECT_CLICK, zero, zd, dst);
    double msClick = StEnd();
    StW("S3 step=click");
 
@@ -413,8 +471,8 @@ void SCopyStorm()
       string dst = "THStress_S10_" + IntegerToString(i);
       StBegin();
       MakeRect(dst, i % 20);
-      OnChartEventHandler(CHARTEVENT_OBJECT_CREATE, zero, zd, dst);
-      OnChartEventHandler(CHARTEVENT_OBJECT_CLICK, zero, zd, dst);
+      StDispatch(CHARTEVENT_OBJECT_CREATE, zero, zd, dst);
+      StDispatch(CHARTEVENT_OBJECT_CLICK, zero, zd, dst);
       double dms = StDrain(0);   // the beat the terminal would spend styling it
       double ms = StEnd() + dms;
       total += ms;
@@ -443,7 +501,7 @@ void SGrabDoor()
    // the door shut: no grab reference held → CustomPriceForeignDrawSeen() only
    // stamps a window.
    s_ownGrabPrice = 0.0;
-   StBegin(); OnChartEventHandler(CHARTEVENT_OBJECT_CREATE, zero, zd, nm);
+   StBegin(); StDispatch(CHARTEVENT_OBJECT_CREATE, zero, zd, nm);
    double shut = StEnd();
 
    // the door open: a held grab reference makes the SAME create call
@@ -452,7 +510,7 @@ void SGrabDoor()
    // whether a copy can cost a whole ladder rebuild.
    s_ownGrabPrice = (double)ObjectGetDouble(0, nm, OBJPROP_PRICE, 0);
    if(s_ownGrabPrice <= 0) s_ownGrabPrice = Close[1];
-   StBegin(); OnChartEventHandler(CHARTEVENT_OBJECT_CREATE, zero, zd, nm);
+   StBegin(); StDispatch(CHARTEVENT_OBJECT_CREATE, zero, zd, nm);
    double open = StEnd();
    s_ownGrabPrice = 0.0;   // the harness never leaves a grab held
 
@@ -491,7 +549,7 @@ void SGrabDoorStorm()
       if(!MakeRect(nmk, k % 20)) break;
       made++;
       StBegin();
-      OnChartEventHandler(CHARTEVENT_OBJECT_CREATE, zero, zd, nmk);
+      StDispatch(CHARTEVENT_OBJECT_CREATE, zero, zd, nmk);
       double ms = StEnd();
       total += ms;
       if(ms > worst) worst = ms;
@@ -527,7 +585,7 @@ void SDeleteStorm()
       string nm = "THLevels_Stress_" + IntegerToString(i);
       ObjectDelete(0, nm);
       StBegin();
-      OnChartEventHandler(CHARTEVENT_OBJECT_DELETE, zero, zd, nm);
+      StDispatch(CHARTEVENT_OBJECT_DELETE, zero, zd, nm);
       double ms = StEnd();
       total += ms;
       if(ms > worst) worst = ms;
@@ -545,7 +603,7 @@ void SDeleteStorm()
       string nm = "THLevels_Stress_" + IntegerToString(i);
       ObjectDelete(0, nm);
       StBegin();
-      OnChartEventHandler(CHARTEVENT_OBJECT_DELETE, zero, zd, nm);
+      StDispatch(CHARTEVENT_OBJECT_DELETE, zero, zd, nm);
       double ms = StEnd();
       total += ms;
       if(ms > worst) worst = ms;
@@ -611,7 +669,7 @@ void SMoveStorm()
       lx = (i * 7) % cw;
       ly = (i * 11) % ch;
       StBegin();
-      OnChartEventHandler(CHARTEVENT_MOUSE_MOVE, lx, ly, off);
+      StDispatch(CHARTEVENT_MOUSE_MOVE, lx, ly, off);
       double ms = StEnd();
       total += ms;
       if(ms > worst) worst = ms;
@@ -697,6 +755,188 @@ void SHistoryPath()
 }
 
 //+------------------------------------------------------------------+
+//| S11 - THE COLOUR PICK, PRICED IN HALVES (P-PERF-183)             |
+//|                                                                  |
+//| THE REPORT: «وقتی رنگ عوض میکنم باکس رو هنگ میکنه» — and the    |
+//| static gates cannot price it, because the cost is the SAME route |
+//| the cards' palette already takes, with the strip on the far end. |
+//| Every half of that route is priced separately here, so the       |
+//| verdict names the ONE that eats the second instead of inviting   |
+//| another guess:                                                   |
+//|   S11a   one CLICK  = PaletteApplyColor + PalUpdateLive + the    |
+//|          bridge the entry spends (DrawStripPaint + the pacer).   |
+//|   S11b   the strip's own repaint, alone.                         |
+//|   S11c   one HOVER crossing (remember=false) x40 — the sweep a   |
+//|          hand makes over the grid, which is the report.          |
+//|   S11d   the same sweep with the frame NOT forced: the strip's   |
+//|          painters only. Subtracting c-d is the frame's price.    |
+//| `pace_ms` rides every line: it is the pacer's own window, i.e.   |
+//| what the LAST ChartRedraw() on this chart really cost.           |
+//+------------------------------------------------------------------+
+void SColorPick()
+{
+   string nm = "THStress_Box_C";
+   if(!MakeRect(nm, 2)) { StW("S11 SKIP: the terminal refused a rectangle"); return; }
+   //--- MEASURED 2026-11-06 05:29: the first run of this scenario skipped with
+   //--- `parent=0 hidden=1` — the chart's own F-mute was still latched in the terminal's
+   //--- GlobalVariable (`Biotak_isHidden_<chartid>`), and `DrawStripPaint` closes the strip
+   //--- on a muted chart (P-DRAW-08c). The harness must hand the strip a VISIBLE chart,
+   //--- which is the state the hand always opens it in.
+   SetIndicatorHiddenState(false);
+   if(!DrawStripOpenAt(nm, 120, 120))
+   { StW("S11 SKIP: the strip refused to open on the rectangle"); ObjectDelete(0, nm); return; }
+   int liveAfterOpen = DrawStripPalParentLive() ? 1 : 0;
+   DrawStripPaint();
+   int liveAfterPaint = DrawStripPalParentLive() ? 1 : 0;
+   int tf = (int)ObjectGetInteger(0, nm, OBJPROP_TIMEFRAMES);
+   StW("S11 state afterOpen=" + IntegerToString(liveAfterOpen) +
+       " afterPaint=" + IntegerToString(liveAfterPaint) +
+       " hidden=" + IntegerToString(IsIndicatorHidden() ? 1 : 0) +
+       " tf=" + IntegerToString(tf));
+   //--- the strip's colour cell leaves a REQUEST; the entry's bridge opens the popup.
+   //--- This harness mirrors that bridge line for line (see StDispatch above).
+   DrawStripPalAsk(DRAW_SLOT_COLOR);
+   int ask = DrawStripPalAsked();
+   if(ask >= 0) PalOpenDraw(DrawStripPlateX(), DrawStripPlateY(), DrawStripPlateW());
+   if(!g_PalOpen || !DrawStripPalTargetLive())
+   {
+      StW("S11 SKIP: the palette did not open on the drawing (pal=" + IntegerToString(g_PalOpen ? 1 : 0) +
+          " live=" + IntegerToString(DrawStripPalTargetLive() ? 1 : 0) +
+          " ask=" + IntegerToString(ask) +
+          " parent=" + IntegerToString(DrawStripPalParentLive() ? 1 : 0) +
+          " slot=" + IntegerToString(DrawStripPalTargetSlot()) + ")");
+      DrawStripClose(); SweepStress(); return;
+   }
+   StW("S11 ready kind=" + IntegerToString(g_PalKind) +
+       " slot=" + IntegerToString(DrawStripPalTargetSlot()) +
+       " pace_ms=" + IntegerToString((int)RepaintPaceMs()));
+
+   //--- (a) ONE CLICK — the whole route, exactly as the entry runs it.
+   //--- MEASURED 2026-11-06 05:28:53: the run before this witness STOPPED between
+   //--- `S11 ready` and the first `S11a` line, so the freeze reproduces in the harness —
+   //--- and the missing line is the whole answer, because a step that never returns can
+   //--- only be named by the last step that DID. Every step of one click is priced and
+   //--- flushed on its own below (`StVerdictEmit` is the always-on channel, not Print).
+   //--- MEASURED 05:34:04: with the steps split, `apply/live/paint/frame i=0` all
+   //--- returned (0.2 / 0.0 / 0.4 / 0.0 ms) and the SECOND apply never came back — so
+   //--- the hang is inside the DRAW branch's own commit. The block below walks that
+   //--- commit's four calls one at a time, witness BEFORE each, so the line that has no
+   //--- `done` beside it is the call that owns the freeze.
+   //--- P-HANG-02 (2026-11-06): THE SECOND PICK IS THE ONE THAT FROZE THE TERMINAL.
+   //--- MEASURED, before the fix, three runs in a row died on the same line:
+   //---   S11x i=1 enter=write     <- and nothing after it, ever
+   //--- The first pick writes `[CL…]` into the drawing's description; the tag LEADS by
+   //--- construction, so the second pick's heal asks the cut for the bytes BEFORE the
+   //--- tag — position 0 — and `StringSubstr(s, 0, 0)` answers the WHOLE string here, so
+   //--- the heal loop re-read its own input for ever (100% of one core, RAM flat, the
+   //--- launcher killing the terminal at 90 s). Walked call by call it was
+   //---   probe at=0 e=9 sub10_len=0   then   probe=loop iters=40 out_len=10 [[CL887700]].
+   //--- The block below drives the REAL owner (`DrawStripWriteValue`), and `ctags` is the
+   //--- number the fix is asserted on: one `[CL` in, exactly one `[CL` out, three picks
+   //--- running. A heal that cuts nothing shows up here as ctags=2 — the old bytes, the
+   //--- old corruption, both proved by a count instead of a screenshot.
+   for(int i = 0; i < 3; i++)
+   {
+      color c = (color)(0x7788 + i * 0x112233);
+      int slot = DrawStripPalTargetSlot();
+      StW("S11x i=" + IntegerToString(i) + " enter=undo slot=" + IntegerToString(slot));
+      DrawStripUndoPush();
+      StW("S11x i=" + IntegerToString(i) + " done=undo");
+      StW("S11x i=" + IntegerToString(i) + " enter=write");
+      DrawColorTraceBegin(nm, slot);
+      DrawStripWriteValue(slot, (double)(int)c, true);
+      DrawColorTraceEnd(nm, slot);
+      string dnow = DrawTagBlob(nm);
+      int ctags = 0;
+      for(int q = 0; q + 2 < StringLen(dnow); q++)
+         if(StringGetCharacter(dnow, q) == '[' && StringGetCharacter(dnow, q + 1) == 'C' &&
+            StringGetCharacter(dnow, q + 2) == 'L') ctags++;
+      StW("S11x i=" + IntegerToString(i) + " done=write dlen=" + IntegerToString(StringLen(dnow)) +
+          " ctags=" + IntegerToString(ctags) + " [" + dnow + "]");
+      if(ctags != 1)
+      { g_stFail++; StW("S11x verdict=FAIL the colour tag was not healed (ctags=" + IntegerToString(ctags) +
+                        ") - a cut that cuts nothing (P-HANG-02)"); }
+      StW("S11x i=" + IntegerToString(i) + " enter=mid");
+      if(slot == DRAW_SLOT_COLOR) BoxMidSyncGroup();
+      StW("S11x i=" + IntegerToString(i) + " done=mid");
+      StW("S11x i=" + IntegerToString(i) + " enter=recent");
+      DrawStripRecentPush(c);
+      StW("S11x i=" + IntegerToString(i) + " done=recent");
+   }
+   double worstA = 0, totalA = 0; int nA = 0;
+   for(int i = 0; i < 3; i++)
+   {
+      color c = (color)(0x203040 + i * 0x101010);
+      StBegin();
+      PaletteApplyColor(PAL_DRAW_BORDER, c);
+      double mApply = StEnd();
+      StW("S11a step=apply i=" + IntegerToString(i) + " ms=" + DoubleToString(mApply, 1));
+      StBegin();
+      PalUpdateLive();
+      double mLive = StEnd();
+      StW("S11a step=live i=" + IntegerToString(i) + " ms=" + DoubleToString(mLive, 1));
+      StBegin();
+      DrawStripPaint();
+      double mPaint = StEnd();
+      StW("S11a step=paint i=" + IntegerToString(i) + " ms=" + DoubleToString(mPaint, 1));
+      StBegin();
+      if(DrawStripPalRepaintTake()) ThrottledChartRedraw(true);
+      double mFrame = StEnd();
+      StW("S11a step=frame i=" + IntegerToString(i) + " ms=" + DoubleToString(mFrame, 1));
+      double ms = mApply + mLive + mPaint + mFrame;
+      nA++; totalA += ms; if(ms > worstA) worstA = ms;
+   }
+   StReport("S11a colour-click", nA, worstA, totalA,
+            " pace_ms=" + IntegerToString((int)RepaintPaceMs()));
+
+   //--- (b) THE STRIP'S OWN REPAINT, alone: the half a colour pick cannot avoid.
+   double worstB = 0, totalB = 0;
+   for(int i = 0; i < 3; i++)
+   {
+      StBegin();
+      DrawStripPaint();
+      double ms = StEnd();
+      totalB += ms; if(ms > worstB) worstB = ms;
+   }
+   StReport("S11b strip-paint", 3, worstB, totalB, "");
+
+   //--- (c) THE SWEEP — 40 hover crossings, the gesture the report describes.
+   double worstC = 0, totalC = 0;
+   for(int i = 0; i < 40; i++)
+   {
+      color c = (color)(0x101010 * (i + 1));
+      StBegin();
+      PaletteApplyColor(PAL_DRAW_BORDER, c, false);   // remember=false: a PREVIEW
+      PalUpdateLive();
+      if(DrawStripPalRepaintTake()) { DrawStripPaint(); ThrottledChartRedraw(true); }
+      double ms = StEnd();
+      totalC += ms; if(ms > worstC) worstC = ms;
+   }
+   StReport("S11c colour-sweep", 40, worstC, totalC,
+            " pace_ms=" + IntegerToString((int)RepaintPaceMs()));
+
+   //--- (d) ...and the same sweep with the strip's painter as the only cost, so the
+   //--- frame's own price is (c - d) and no line has to be trusted on its own.
+   double worstD = 0, totalD = 0;
+   for(int i = 0; i < 40; i++)
+   {
+      color c = (color)(0x202020 * (i + 1));
+      StBegin();
+      PaletteApplyColor(PAL_DRAW_BORDER, c, false);
+      PalUpdateLive();
+      DrawStripPalRepaintTake();   // spend the ask WITHOUT the frame
+      double ms = StEnd();
+      totalD += ms; if(ms > worstD) worstD = ms;
+   }
+   StReport("S11d sweep-no-frame", 40, worstD, totalD,
+            " pace_ms=" + IntegerToString((int)RepaintPaceMs()));
+
+   PalClose();
+   DrawStripClose();
+   SweepStress();
+}
+
+//+------------------------------------------------------------------+
 void OnStart()
 {
    if(Bars < 60) { StW("SKIP: the chart has fewer than 60 bars"); StDone("SKIP: fewer than 60 bars"); return; }
@@ -719,6 +959,7 @@ void OnStart()
    SDeleteStorm();
    SStripCycle();
    SMoveStorm();
+   SColorPick();
    SAttachWalk();
    SHistoryPath();
 

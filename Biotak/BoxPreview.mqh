@@ -68,6 +68,9 @@ bool BoxPreviewEnd()
 }
 void BoxPreviewArm(const string obj)
 {
+   // P-UI-228 (2026-11-05): a foreign drag (e.g. measuring with cursor on a
+   // rectangle) must not arm the box preview. Same fence as P-UI-227.
+   if(GestureGrabBlocked()) { BoxPreviewEnd(); return; }
    if(obj == "" || !DrawTypeHasFillChild(DrawObjectType(obj))) return;
    if(BoxPreviewOwns(obj)) return;
    BoxPreviewEnd();   // a missed release must not hold the previous box hostage

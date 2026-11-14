@@ -12,6 +12,10 @@
 #define UTILITY_FUNCTIONS_MQH
 
 #include "Util_A.mqh"
+//--- P-PERF-174: the repaint's ONE owner, split out of Util_A by owner (contract §7).
+//--- Included AFTER Util_A because it paces with CHASE_FRAME_DUTY, the constant the
+//--- chase frame beside ChaseFrameRedraw already owns — one spelling, one rule.
+#include "RepaintPace.mqh"
 #include "Util_B.mqh"
 
 #endif // UTILITY_FUNCTIONS_MQH

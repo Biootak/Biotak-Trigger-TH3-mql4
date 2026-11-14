@@ -77,6 +77,11 @@ enum TH3_COVER_DEPTH {
     TH3_CD_DEEP    = 3       // body covered AND 2+ earlier candles engulfed
 };
 
+//| P-TH3-STEP-19: the TREND/CORRECTION regime enum is RETIRED. A 0.72/1.00 |
+//| split misclassifies by 28%; the step is now regime-invariant — a       |
+//| nested manual base is normalised continuously inside the formula       |
+//| (TH3NormalizeNestedBase, TH3Pivots_B.mqh) instead of guessed per chart. |
+
 //+------------------------------------------------------------------+
 //| One pattern's skeleton coordinate + the step derived from it      |
 //+------------------------------------------------------------------+

@@ -24,18 +24,14 @@
 //--- built to read it. `FILE_SHARE_READ` is the flag that lets another process open
 //--- the handle the terminal holds (the stock `MQL4\Scripts\PeriodConverter.mq4`
 //--- uses it), so each flushed line is now readable the moment it is written.
-//--- P-LOG-3b (2026-10-01) — AND THE FILE IS PER CHART, NOT PER SYMBOL. MEASURED
-//--- 21:52..21:58 with the panel open on EURUSD,M1 AND EURUSD,H1: `Symbol()` names
-//--- both charts the same, so each instance opened its OWN handle to ONE path and
-//--- wrote it from its own position. The file stopped growing (62,965 bytes at
-//--- 21:52:50 and again at 21:58:51) while two charts were emitting whole frames,
-//--- and the two frames the bytes actually held were both the M1 chart's (221 and
-//--- 230 lines, matching the journal's EURUSD,M1 at 21:52:49/21:52:50) — the H1
-//--- frames the screen was showing were nowhere in it. `ChartID()` is what
-//--- separates two charts of one symbol, so the name carries it.
+//--- P-PERF-177: the channel's LINE BUDGET owns its own file (contract §7).
+#include "DrawStrip_DiagBudget.mqh"
+
+#undef DrawStripDiagEmit   // P-PERF-178: disarm the shipped gate while the REAL writer is defined
 #ifdef DSTRIP_DIAG
 void DrawStripDiagEmit(const string line)
 {
+   if(!DrawStripDiagBudgetAllow(line)) return;   // P-PERF-177: bounded, critical lines never dropped
    Print(line);
    static int dh = INVALID_HANDLE;
    if(dh == INVALID_HANDLE)
@@ -43,7 +39,7 @@ void DrawStripDiagEmit(const string line)
                     FILE_WRITE | FILE_TXT | FILE_ANSI | FILE_SHARE_READ);
    if(dh == INVALID_HANDLE) return;
    FileWrite(dh, line);
-   FileFlush(dh);
+   FileFlush(dh);                     // P-DRAW-126 / P-LOG-3: EVERY emitted line is current
 }
 #else
 // P-UI-136 (2026-10-02): the symbol stays DEFINED when the switch is 0, because
@@ -51,7 +47,10 @@ void DrawStripDiagEmit(const string line)
 // channel is borrowed by name, this file owns the handle) must not turn the
 // whole unit's build into "function not defined" when the census is switched
 // off. The fallback is the journal, never silence (AGENTS law 3).
-void DrawStripDiagEmit(const string line) { Print(line); }
+void DrawStripDiagEmit(const string line) { if(!DrawStripDiagBudgetAllow(line)) return; Print(line); }
+#endif
+#ifndef DEBUG_BUILD
+#define DrawStripDiagEmit(_line) DrawStripDiagGateNop()   // P-PERF-181: INLINE re-arm (an #include here is a no-op)
 #endif
 
 #ifdef DSTRIP_DIAG
@@ -538,11 +537,28 @@ void DrawStripPublishRect()
 //--- press's whole life, the MOVE STREAM's release witness shortens it to the
 //--- twin-event tail, a new press edge (or a close) ends it.
 #define DSTRIP_OPEN_TAIL_MS      800     // twin-event tail after the release witness
-#define DSTRIP_OPEN_PRESS_MAX_MS 10000   // the longest a press may claim its own clicks
-static uint s_dsOpenerUntil = 0;         // 0 = disarmed; else the press's own deadline
+#define DSTRIP_OPEN_PRESS_MAX_MS 10000   // RETIRED as the token's life — see P-MT5-OPENER
+//--- P-MT5-OPENER (ported from the MT5 twin, 2026-11-08) — ONE TOKEN, AND ITS LIFE
+//--- IS THE TWIN'S. This window was written when a HOLD fired the open mid-press, so
+//--- it armed TWO tokens and kept them alive for TEN SECONDS. Two things changed and
+//--- neither was carried into this line:
+//---   * the open is a CLICK-TOGGLE now, so the release has ALREADY happened when
+//---     `DrawStripOpenerArm()` runs; the twin, if it comes at all, is milliseconds
+//---     away.
+//---   * MT4 reports ONE release on two channels, but only ONE of them needs spending
+//---     — the second token was never spent, and it sat there for ten seconds eating
+//---     the first genuine click after every open.
+//--- MEASURED SHAPE (the MT5 twin's live log): open the strip, click the chart,
+//--- nothing happens (the token eats it), click again, it works. That is exactly the
+//--- «گاهی باز میشه گاه باز نمیشه» report, and with a ten-second life it is every click.
+//--- THE LAW NOW: one release, one click, one token, and a life equal to the window
+//--- in which a second click could still be the same physical release (MT5Compat's
+//--- COMPAT_CLICK_TWIN_MS = 300 ms). Past that window a click is a NEW gesture.
+#define DSTRIP_OPENER_TWIN_MS 300        // one physical release's twin window
+static uint s_dsOpenerUntil = 0;         // 0 = disarmed; else the twin's own deadline
 static uint s_dsOpenerTailUntil = 0;     // the twin-event tail (after the release witness)
-static int  s_dsOpenerN = 0;             // twin events left to spend (one release = two channels)
-void DrawStripOpenerArm()    { s_dsOpenerUntil = GetTickCount() + DSTRIP_OPEN_PRESS_MAX_MS; s_dsOpenerTailUntil = 0; s_dsOpenerN = 2; }
+static int  s_dsOpenerN = 0;             // twin events left to spend (exactly one)
+void DrawStripOpenerArm()    { s_dsOpenerUntil = GetTickCount() + DSTRIP_OPENER_TWIN_MS; s_dsOpenerTailUntil = 0; s_dsOpenerN = 1; }
 void DrawStripOpenerDisarm() { s_dsOpenerUntil = 0; s_dsOpenerTailUntil = 0; s_dsOpenerN = 0; }
 //--- P-UI-155 (2026-10-08) — THE FALLBACK'S OWN TWIN FLAG. A chart-first open
 //--- (hollow interior) may be followed by the same release's object channel;
@@ -623,6 +639,7 @@ static uint     s_dsPressEdgeMs = 0;         // P-UI-155: when that edge ran (0 
 static bool     s_dsPressCycle = false;  // the latch named THIS press cycle
 static string   s_dsPressCycleObj = "";  // the drawing its press pixel landed on ("" = chart)
 static uint     s_dsPressCycleMs = 0;    // the cycle's life bound: the press cap below
+static uint     s_dsPressCycleAt = 0;    // P-DRAW-150: when it was NAMED (the flap window's origin)
 //--- P-UI-130 (2026-10-02) — THE CYCLE'S LIFE IS THE PRESS'S, NOT THE OPENER'S.
 //--- P-UI-115 armed this cycle and left its life bound at `DSTRIP_OPEN_PRESS_MAX_MS`
 //--- — the OPENER WINDOW's own budget, ten seconds — and the live chart says what
@@ -640,11 +657,29 @@ static uint     s_dsPressCycleMs = 0;    // the cycle's life bound: the press ca
 //--- A gesture already IN MOTION is guarded by its own witness instead: the
 //--- router's drag heartbeat (P-UI-130 in DrawStrip_Router.mqh).
 #define DSTRIP_PRESS_CYCLE_MS 2000
+//--- P-DRAW-150 (2026-11-08) — A FLAP IS MILLISECONDS, A NEW PRESS IS NOT.
+//--- The refusal below is the flap guard: the terminal's button bit drops and lifts
+//--- WITHIN one physical press (measured 179/252/488 ms apart), and each lift is a
+//--- fresh move-stream edge. What a refused edge must never do is outlive its press:
+//--- EVERY release ends the cycle, so a cycle still live at a LATER press means the
+//--- release was lost (a drag whose button-up never reached the click channel, a
+//--- release off-window) — and that stale cycle then classified the NEW press by the
+//--- OLD gesture's travel, so a plain click on a drawing was read as a drag-release
+//--- and the strip did not open («پرتی نداشته باشه … به کلیک دوم نیاز نداشته باشه»).
+//--- So the window is measured from the NAMING, not from the edge: inside it the
+//--- press is the one we already named (a flap), outside it the press owns itself.
+#define DSTRIP_FLAP_MS 300
 void DrawStripPressCycleSet(const string nm)
-{ s_dsPressCycle = true; s_dsPressCycleObj = nm; s_dsPressCycleMs = GetTickCount() + DSTRIP_PRESS_CYCLE_MS; }
-void DrawStripPressCycleClear() { s_dsPressCycle = false; s_dsPressCycleObj = ""; s_dsPressCycleMs = 0; }
+{ s_dsPressCycle = true; s_dsPressCycleObj = nm; s_dsPressCycleMs = GetTickCount() + DSTRIP_PRESS_CYCLE_MS;
+  s_dsPressCycleAt = GetTickCount(); }
+void DrawStripPressCycleClear() { s_dsPressCycle = false; s_dsPressCycleObj = ""; s_dsPressCycleMs = 0; s_dsPressCycleAt = 0; }
 bool DrawStripPressCycleLive()
 { return (s_dsPressCycle && TickDeadlinePending(s_dsPressCycleMs)); }
+bool DrawStripPressCycleFlap()
+{
+   return (DrawStripPressCycleLive() &&
+           (int)(GetTickCount() - s_dsPressCycleAt) < DSTRIP_FLAP_MS);
+}
 //--- P-UI-114 (2026-09-23) — dead right-click era deleted (user order:
 //--- extra code out, compile back down). The strip opens on a LEFT hold now.
 
@@ -1421,80 +1456,8 @@ int DrawStripResH(const string res)
    return DrawStripIconPx(res);
 }
 
-//--- P-DRAW-09c — THE CELL'S TWO READING AIDS.
-//
-// 1. THE COLOUR CELL SHOWS A NAME A TRADER CAN READ. `ColorToString` says
-//    `clrWhite` (a programming name) or `C'255,128,0'` (a compiler literal).
-//    Neither is a caption: the first loses its spaces — `clrDodgerBlue` — and the
-//    second is unreadable at a glance. So the MT4 names are un-CamelCased into
-//    words («Dodger Blue») and anything else becomes the hex the rest of the
-//    industry shows («#FF8000»), which is both modern and exact.
-//
-// 2. AND ITS INK CONTRASTS WITH THE SWATCH. The cell's face IS the object's
-//    colour (that is what makes it a swatch), so the label sits on a colour the
-//    user chose — and this project already paid for this lesson once (P-UI-69,
-//    «رنگ ها کار نمیکنه»: an invisible control reads as a broken one). The maths
-//    is WCAG's relative luminance, the same one `PnlLum` uses; it is local
-//    because its owner (`BiotakPanels.mqh`) is included after this module.
-// ══════════════════════════════════════════════════════════════════════════
-double DrawStripLum(const color c)
-{
-   // `color` is UNSIGNED in MQL4, so `c < 0` is always false (warning 65): a
-   // stray clrNONE only shows up once the value is seen as a signed int.
-   int v = (int)c;
-   if(v < 0) return 1.0;
-   double r = (double)(v % 256) / 255.0;
-   double g = (double)((v / 256) % 256) / 255.0;
-   double b = (double)(v / 65536) / 255.0;
-   if(r > 0.03928) r = MathPow((r + 0.055) / 1.055, 2.4); else r = r / 12.92;
-   if(g > 0.03928) g = MathPow((g + 0.055) / 1.055, 2.4); else g = g / 12.92;
-   if(b > 0.03928) b = MathPow((b + 0.055) / 1.055, 2.4); else b = b / 12.92;
-   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
-color DrawStripInkOn(const color bg)
-{
-   // the threshold sits where the eye does: above it the face is light, so the
-   // ink is the dark plate's own ink; below it, the light one. No colour is
-   // rejected — the swatch keeps the user's exact colour either way.
-   return (DrawStripLum(bg) > 0.45) ? DSTRIP_CLR_ACCENTT : DSTRIP_CLR_LABEL;
-}
-
-string DrawStripColorLabel(const color c)
-{
-   string s = ColorToString(c, false);
-   if(StringFind(s, "clr") == 0)
-   {
-      s = StringSubstr(s, 3);
-      string out = "";
-      for(int i = 0; i < StringLen(s); i++)
-      {
-         // a capital that is not the first character starts a new word (a plain
-         // character-code test: `StringToUpper(ch)` on a one-char string costs a
-         // temporary and warns on some builds' implicit conversions)
-         int code = StringGetCharacter(s, i);
-         if(i > 0 && code >= 'A' && code <= 'Z') out += " ";
-         out += StringSubstr(s, i, 1);
-      }
-      if(StringLen(out) > 10) out = StringSubstr(out, 0, 10);
-      return out;
-   }
-   // `C'r,g,b'` -> `#RRGGBB`
-   int nOpen = StringFind(s, "'");
-   int nClose = StringFind(s, "'", nOpen + 1);
-   if(nOpen >= 0 && nClose > nOpen)
-   {
-      string t = StringSubstr(s, nOpen + 1, nClose - nOpen - 1);
-      int p1 = StringFind(t, ",");
-      int p2 = StringFind(t, ",", p1 + 1);
-      if(p1 > 0 && p2 > p1)
-      {
-         int r = (int)StringToInteger(StringSubstr(t, 0, p1));
-         int g = (int)StringToInteger(StringSubstr(t, p1 + 1, p2 - p1 - 1));
-         int b = (int)StringToInteger(StringSubstr(t, p2 + 1, StringLen(t) - p2 - 1));
-         return StringFormat("#%02X%02X%02X", r, g, b);
-      }
-   }
-   return "Color";   // P-UI-69d: ONE spelling in user-visible text (`Color`), like the one verb
-}
+// P-SIZE-1500 split (2026-11-08): the colour cell's two reading aids
+// (DrawStripLum / DrawStripInkOn / DrawStripColorLabel) moved VERBATIM to
+// DrawStrip_Ink.mqh — this file had reached 1516 lines against contract §7's
+// 1500-line ceiling. The hub includes the new member right after this file.
 #endif // DRAW_STRIP_BASE_MQH
