@@ -245,7 +245,7 @@ input int inpFontSize = 8;                       // Font Size
 input group "12) DISPLAY - MODE LABEL"
 input string S18 = "[12] DISPLAY / MODE LABEL";
 input bool inpShowModeChangeLabel = true;
-input int inpModeLabelDuration = 5;              // Label Duration (sec, 0=Permanent)
+input int inpModeLabelDuration = 2;              // Label Duration (sec, 0=Permanent)
 input ENUM_BASE_CORNER inpModeLabelCorner = CORNER_LEFT_UPPER;
 input int inpModeLabelXDistance = 15;
 input int inpModeLabelYDistance = 25;
@@ -315,7 +315,7 @@ input int inpMaxLabelWidth = 250;
 input group "14) TH3 TOOL"
 input string S12 = "[14] TH3 TOOL";
 input bool inpEnableTH3Tool = true;
-input ENUM_TH3_DRAWING_MODE inpTH3DrawingMode = TH3_MODE_ABCD;
+input ENUM_TH3_DRAWING_MODE inpTH3DrawingMode = TH3_MODE_LEG;
 input double inpTH3BaseStepPercent = 28.125;
 // P-TH3-BASE-01 (2026-10-24): the base is a RANGE, and the number typed here
 // IS that range — 1:1, in pips. No division by 3, no `knot vs span` guess:

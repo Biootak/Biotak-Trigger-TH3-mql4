@@ -41,6 +41,26 @@ double TH3PatternStepRung()
     return TH3PatternStepRungTF(Period());
 }
 
+// P-TH3-LEG-01f (2026-11-15): THE SAME RUNG, READ AT A NAMED BAR. The live owner
+// above always reads bar 1; the LAST OBJECT contract needs the rung of the bar
+// the readout is anchored to (the leg's own time), because «کشف فرمول گام» means
+// comparing the step with the ruler AS IT WAS at that leg — not with today's.
+// 0 = no history at that bar: not a reading (same honesty as the live one).
+double TH3PatternStepRungTFAt(const int tfMin, const datetime atTime)
+{
+#ifdef TH_CALCULATIONS_MQH
+    double th = THAbilityPrice(tfMin, atTime);
+    if(th > 0.0) return th;
+    return 0.0;
+#else
+    int sh = iBarShift(NULL, tfMin, atTime, false);
+    if(sh < 0) return 0.0;
+    double a = iATR(NULL, tfMin, 14, sh);
+    if(a == EMPTY_VALUE || a <= 0) return 0.0;
+    return a;
+#endif
+}
+
 //+------------------------------------------------------------------+
 //| P-TH3-THB (2026-09-19) — THE FRACTAL TH BRACKETS (user task #3). |
 //| The law: time x4 -> volatility x2 (TH_n = TH_0 x 2^n — the       |
@@ -528,6 +548,210 @@ int TH3WaveOwnerTF(const double legAB, const double legCD)
    if(k < 0) return 0;
    int octaveTFs[9] = {1, 5, 15, 60, 240, 1440, 1440, 10080, 43200};
    return octaveTFs[k];
+}
+
+//+------------------------------------------------------------------+
+//| P-TH3-STEP-21 (2026-11-14) — INVARIANT WAVE-ENERGY KINETIC STEP.  |
+//| One closed form, no TF rung, no gear table, no regime, no        |
+//| symbol branch:                                                   |
+//|   E    = sqrt(legAB^2 + legCD^2)          (TH3WaveEnergy)        |
+//|   K(r) = 1 + 2.5 / (1 + exp(-2*(r-1)))    continuous harmonic    |
+//|   kin  = E / (3 * sqrt(1 + (legBC/legCD)^2))                     |
+//|   SF   = max(1, sqrt(N_bars / 7))         multi-wave dissipation |
+//|   step = kin / SF — then a hand-typed base enters by the same    |
+//|          continuous nested-base normalisation + geometric anchor |
+//|          the gear engine used (TH3NormalizeNestedBase).          |
+//| Pure domain: legs in, one number out.                            |
+//+------------------------------------------------------------------+
+double TH3WaveHarmonicK(const double ratio)
+{
+   return 1.0 + 2.5 / (1.0 + MathExp(-2.0 * (ratio - 1.0)));
+}
+
+// The kinetic step BEFORE the bar-count dissipation: the wave's own
+// energy over its own phase-space denominator.
+double TH3WaveKineticStep(const double legAB, const double legBC, const double legCD)
+{
+   double energy = TH3WaveEnergy(legAB, legCD);
+   if(energy <= 0.0) return 0.0;
+   double bc_cd = (legCD > 0.0) ? legBC / legCD : 0.0;
+   return energy / (3.0 * MathSqrt(1.0 + bc_cd * bc_cd));
+}
+
+// The full invariant step: kinetic energy, multi-wave dissipation,
+// then the manual base (normalised, geometric anchor). energyOut and
+// scaleOut carry the witnesses the caption/log export.
+//+------------------------------------------------------------------+
+//| P-TH3-STEP-ATR (2026-11-15) — THE STEP IS ONE FITTED MULTIPLE OF |
+//| THE RULER.                                                        |
+//|                                                                   |
+//| P-TH3-STEP-13 (2026-11-15) — THE TARGET NOW CARRIES THE TRADER'S   |
+//| OWN RULE: BY THE THIRD RUNG THERE HAS BEEN AT LEAST ONE STEP BACK. |
+//| A step fitted to the amplitude alone can break it, so the target is|
+//| the LARGEST step both conditions allow:                            |
+//|   S* = min(R/3, Ret)   (R = move to the reversal, Ret = the bounce)|
+//| FITTED on 4,184 legs (5 symbols, M5/M15/H1/H4):                    |
+//|   ln(S*) = 0.476 + 0.997*ln(ATR14)   sigma = 1.07   c = 1.61       |
+//| The ATR exponent is 1 (0.98-1.04 per timeframe), so the law is     |
+//| homogeneous of degree 1: doubling the ruler doubles the step.      |
+//| The collided base, the leg's length, the bar count and the ER all  |
+//| fitted to ~0 inside a symbol (0.02-0.13), and the same constant    |
+//| holds across all 5 symbols (R/ATR median 5.96-6.80), which is why  |
+//| there is no per-symbol table here.                                |
+//|                                                                   |
+//| 1.61 is the least-squares value for that target; the MEDIAN is 1.89|,
+//| so 1.61 keeps the ladder inside the rule more often than it breaks  |
+//| it. One number, one place — a re-fit changes this line, nothing else|
+//| (judge: python -m th3step.judge data/leg_v4.csv).                  |
+//+------------------------------------------------------------------+
+#define TH3_STEP_ATR_MULT 1.61
+
+double TH3StepFromAtr(const int tfIn, const datetime at)
+{
+   int tf = (tfIn > 0 ? tfIn : Period());
+   int sh = (at > 0 ? iBarShift(NULL, tf, at, false) : 1);
+   if(sh < 0) return 0.0;
+   double a = iATR(NULL, tf, 14, sh + 1);          // the last CLOSED bar before the point
+   if(a == EMPTY_VALUE || a <= 0.0) a = iATR(NULL, tf, 14, sh);
+   if(a == EMPTY_VALUE || a <= 0.0) return 0.0;
+   return TH3_STEP_ATR_MULT * a;
+}
+
+//+------------------------------------------------------------------+
+//| P-TH3-STEP-27 (2026-11-15) — THE DISCOVERED LAW, EXECUTED.        |
+//|                                                                   |
+//| No constant, no table, no gear. The step is chosen by THIS symbol |
+//| and THIS timeframe's own distribution of turn distances, read from |
+//| pivots that had already CONFIRMED before now (zero lookahead).    |
+//|                                                                   |
+//| The law (derived, not fitted):                                   |
+//|     E(S) = S * P(R >= 3S)      ->     S* = argmax                |
+//| S->0 fills always and pays nothing; a huge step never fills. The  |
+//| maximum is where P(x) = x*f(x) with x = 3S — so the answer is the |
+//| market's own hazard at that distance, measured per chart, not a   |
+//| number someone typed.                                            |
+//|                                                                   |
+//| A model fitted on 4,184 legs gave sigma(ln R/ruler) ~ 1.07 for    |
+//| EVERY ruler; that is why a fixed constant always breaks on the    |
+//| next leg and a measured distribution does not.                   |
+//+------------------------------------------------------------------+
+double TH3LearnedStep(const int lookbackBars, const double maxStepAtr)
+{
+   static datetime c_bar  = 0;
+   static double   c_step = 0.0;
+   datetime bar = iTime(NULL, 0, 0);
+   if(c_bar == bar && c_step > 0.0) return c_step;
+
+   double atr = iATR(NULL, 0, 14, 1);
+   if(atr == EMPTY_VALUE || atr <= 0.0) return 0.0;
+
+   int lb = (lookbackBars > 100 ? lookbackBars : 600);
+   TH3PivotSix piv[];
+   ArrayResize(piv, 4096);
+   int n = TH3SixPivotsScanTF(Period(), piv, 4096, lb, 0);
+   if(n < 8) return 0.0;
+
+   //--- the empirical turn distances, in ATR units. Order-independent: the
+   //--- "next" pivot is the one with the smallest time still AFTER this one.
+   double rs[], rets[];
+   ArrayResize(rs, n);
+   ArrayResize(rets, n);
+   int m = 0;
+   for(int i = 0; i < n; i++)
+   {
+      if(!piv[i].valid) continue;
+      int bestJ = -1;
+      datetime bestT = 0;
+      for(int j = 0; j < n; j++)
+      {
+         if(j == i || !piv[j].valid) continue;
+         if(piv[j].isHigh == piv[i].isHigh) continue;     // opposite type only
+         if(piv[j].time <= piv[i].time) continue;         // strictly later
+         if(bestJ < 0 || piv[j].time < bestT) { bestJ = j; bestT = piv[j].time; }
+      }
+      if(bestJ < 0) continue;
+      double r = MathAbs(piv[i].price - piv[bestJ].price);
+      if(r <= 0.0) continue;
+
+      //--- P-TH3-STEP-29 (2026-11-15) — THE TRADER'S FIRST RULE, IN THE LAW.
+      //--- "At the third rung the market must give back at least ONE FULL STEP."
+      //--- So a candidate S is only a hit when BOTH hold on the same swing:
+      //---     R  >= 3S        (the third rung is reached)
+      //---     Ret >= S        (the reversal then pays a whole step back)
+      //--- MEASURED on the trader's H4 chart 2026.09.09: step 89.3p gave a
+      //--- 40-pip reaction = 0.45 x step — it FAILS this rule, and it is the
+      //--- rule, not "does T3 sit on a shelf", that decides. Without Ret the
+      //--- objective always drifts to the biggest step that still fills.
+      int bestK = -1;
+      datetime bestKT = 0;
+      for(int k2 = 0; k2 < n; k2++)
+      {
+         if(!piv[k2].valid) continue;
+         if(piv[k2].isHigh != piv[i].isHigh) continue;      // same type as i
+         if(piv[k2].time <= piv[bestJ].time) continue;      // after the reversal
+         if(bestK < 0 || piv[k2].time < bestKT) { bestK = k2; bestKT = piv[k2].time; }
+      }
+      double ret = (bestK >= 0 ? MathAbs(piv[bestJ].price - piv[bestK].price) : 0.0);
+      rs[m]   = r / atr;
+      rets[m] = ret / atr;
+      m++;
+   }
+   if(m < 8) return 0.0;
+
+   double bestS = 0.0, bestE = -1.0;
+   for(double s = 0.10; s <= 8.0001; s += 0.05)
+   {
+      int hit = 0;
+      for(int k = 0; k < m; k++)
+         if(rs[k] >= 3.0 * s && rets[k] >= s) hit++;   // both rules, same swing
+      double p = (double)hit / (double)m;
+      double e = s * p;
+      if(e > bestE) { bestE = e; bestS = s; }
+   }
+   double step = bestS * atr;
+   if(maxStepAtr > 0.0 && step > maxStepAtr * atr) step = maxStepAtr * atr;
+   c_bar = bar; c_step = step;
+   return step;
+}
+
+//+------------------------------------------------------------------+
+//| P-TH3-STEP-22 (2026-11-15) — THE STEP IS DECIDED AT B.            |
+//|                                                                   |
+//| STEP-14 read the first swing AFTER B and re-anchored the ladder to |
+//| it. That is future information: the grid could only be redrawn     |
+//| once the first leg had already printed, which is useless for       |
+//| taking T3. It is deleted, not disabled, so nothing can call it.   |
+//|                                                                   |
+//| P-TH3-STEP-24 (2026-11-15): the leg/3 cap that used to follow this law   |
+//| is GONE. It was a hand constant and the data rejects it: on 4,184 legs it|
+//| binds on 50.4% of rows and costs 4.1pp ("T3 on the turn", raw 15.0% ->   |
+//| capped 10.9%), because the median answer is Step = 0.49 x leg.           |
+//+------------------------------------------------------------------+
+
+
+double TH3WaveMasterStep(const double legAB, const double legBC, const double legCD,
+                         const int bars, const double baseInput,
+                         double &energyOut, double &scaleOut)
+{
+   energyOut = 0.0; scaleOut = 1.0;
+   double kin = TH3WaveKineticStep(legAB, legBC, legCD);
+   if(kin <= 0.0) return 0.0;
+   energyOut = TH3WaveEnergy(legAB, legCD);
+
+   double n = (bars > 0) ? (double)bars : 0.0;
+   double sf = MathSqrt(n / 7.0);
+   if(sf < 1.0) sf = 1.0;          // max(1, sqrt(N/7)) — never amplifies
+   scaleOut = sf;
+   double step_pattern = kin / sf;
+
+   double step_base = 0.0;
+   if(baseInput > 0.0)
+      step_base = TH3NormalizeNestedBase(baseInput, step_pattern);
+
+   if(step_base > 0.0 && step_pattern > 0.0)
+      return MathSqrt(step_base * step_pattern);
+   if(step_base > 0.0) return step_base;
+   return step_pattern;
 }
 
 //+------------------------------------------------------------------+

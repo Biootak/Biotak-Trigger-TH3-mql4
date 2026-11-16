@@ -916,7 +916,7 @@ void PnlSetDef(const int item,const int row,int &kind,string &label,
     else if(item==5)   // TH3 TOOL
     {
        if(row==0)       { kind=1; label="ENABLED"; }
-       else if(row==1)  { kind=2; label="MODE"; opts="Steps|AB=CD"; }
+       else if(row==1)  { kind=2; label="MODE"; opts="Steps|AB=CD|LEG"; }
        // "MOVEMENT STEP", not "BASE STEP": this slider is the step of the move
        // (its old label sat next to nothing called a "base", and the tool also
        // called the same number a "frequency" on the chart — one value, one name).

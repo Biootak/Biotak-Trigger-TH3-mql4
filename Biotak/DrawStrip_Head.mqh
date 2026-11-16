@@ -939,6 +939,19 @@ bool DrawStripAnchorOwner(const string nm)
       int len = StringLen(nm);
       if(len > 5 && StringSubstr(nm, len - 5) == "_Line") return true;
    }
+   // P-TH3-LEG-01f (2026-11-15): A TH3 LEG IS THE THIRD ANCHOR OWNER. It reads its
+   // whole strip as-of one bar (the LAST OBJECT contract in TH3Renderer_B), and
+   // this cell is the ONLY seat that arms that switch — without this term the cell
+   // never appeared on a selected TH3 leg, so the strip could not be armed for it
+   // at all (`توی نوار استریپش last object هم باش مثل قبلی‌ها ... برای اینجا هم
+   // باشه`). Membership is the leg registry's own answer, never a name guess: a
+   // 4-point AB=CD carries no anchor read, so it must not wear the cell (C-04).
+   if(StringFind(nm, TH3_PATTERN_PREFIX) == 0)
+   {
+      int len = StringLen(nm);
+      if(len > 5 && StringSubstr(nm, len - 5) == "_Line")
+         return LegMeasureForeign(StringSubstr(nm, 0, len - 5));
+   }
    int n = BaseKnotCount();
    for(int i = 0; i < n; i++)
    {

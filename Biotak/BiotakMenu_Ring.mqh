@@ -25,7 +25,7 @@
 // ring seat (RingFeature's own law below). The old RING_* slot table is retired —
 // a seat's feature is now `RingFeature(seat)`, answered from the star mask.
 #define CAT_TOOLS_COUNT 7            // cells 0..6 — the Tools half-circle, indices unchanged
-#define CAT_COUNT       16           // 7 tools + 9 features — the whole catalog
+#define CAT_COUNT       17           // 7 tools + 10 features — the whole catalog
 #define RING_MAX_SEATS  (CAT_COUNT + 1)  // worst-case seats a purge loop must sweep
 #define CAT_ZONES      7
 #define CAT_TRIGGER    8
@@ -36,6 +36,7 @@
 #define CAT_TH3        13
 #define CAT_LEG        14
 #define CAT_SESSIONS   15            // P-SESS — Sessions Zones (card 15)
+#define CAT_TH3MODE    16            // P-TH3-STEP-23 — TH3 draw mode AB=CD <-> LEG
 //--- the shipped membership: the 9 features are IN the ring, the 7 tools live in
 //--- the Tools menu only. Bits are CAT_* indices; 0xFF80 = bits 7..15.
 //--- P-SESS-04: bit 16 is the HANDOFF STAMP, not a membership bit (a cat is
@@ -43,6 +44,10 @@
 //--- written before the clock existed and CircStarLoad stars SESSIONS once.
 #define CIRC_STAR_STAMP   0x10000
 #define CIRC_STAR_DEFAULT (0xFF80 | CIRC_STAR_STAMP)
+//--- P-TH3-STEP-23: cat 16's star bit CANNOT be bit 16 — that bit IS the stamp.
+//--- Its membership rides bit 17 instead; the two readers/writers below own the
+//--- mapping, so the mask stays one uint and no saved key changes shape.
+#define CIRC_STAR_BIT_TH3MODE 0x20000
 
 // P-UI-161 (2026-10-17) — THE STAR IS THE MEMBERSHIP, THE CATALOG IS  |
 // THE ONE ORDER, AND THE DOOR IS ALWAYS LAST.                         |
@@ -100,6 +105,7 @@ bool CircCatStarred(const int cat)
 {
    if(cat < 0 || cat >= CAT_COUNT) return false;
    if(CircCatRetired(cat)) return false;   // TH3TOOL-OFF: a retired cell can never hold a seat
+   if(cat == CAT_TH3MODE) return (g_CircStarMask & CIRC_STAR_BIT_TH3MODE) != 0;
    return ((g_CircStarMask >> cat) & 1) != 0;
 }
 
@@ -110,6 +116,12 @@ bool CircStarSet(const int cat, const bool on)
    if(cat < 0 || cat >= CAT_COUNT) return false;
    if(CircCatRetired(cat)) return false;   // TH3TOOL-OFF: no star, so the ring cannot re-seat it
    bool was = CircCatStarred(cat);
+   if(cat == CAT_TH3MODE)   // bit 16 is the stamp — this cell's bit is 17 (P-TH3-STEP-23)
+   {
+      if(on) g_CircStarMask |=  CIRC_STAR_BIT_TH3MODE;
+      else   g_CircStarMask &= ~CIRC_STAR_BIT_TH3MODE;
+      return was;
+   }
    if(on) g_CircStarMask |=  (1 << cat);
    else   g_CircStarMask &= ~(1 << cat);
    return was;
@@ -215,6 +227,7 @@ int ToolFeature(const int toolIdx)
    if(toolIdx == CAT_TH3)              return CIR_TH3;
    if(toolIdx == CAT_LEG)              return CIR_LEG;
    if(toolIdx == CAT_SESSIONS)         return CIR_SESSIONS;   // P-SESS
+   if(toolIdx == CAT_TH3MODE)          return CIR_TH3MODE;    // P-TH3-STEP-23
    return -1;
 }
 

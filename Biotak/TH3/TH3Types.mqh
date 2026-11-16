@@ -12,6 +12,49 @@
 #define TH3_SESSION_POINTS 4   // A, B, C, D (P-TH3-D4: X retired, 4 clicks are A/B/C/D)
 #define TH3_PIVOT_BASE_LEVELS 4  // 0, 0.333, 0.666, 1.0
 
+// P-TH3-STEP-23: the leg-measure inks moved here from TH3Tool_B so the TH3
+// renderer can paint a LEG family's ends in the same directional colours the
+// P-tool uses (strong blue up / red down) — one owner, both readers.
+#define LEG_BULL_INK   C'31,95,255'    // an up leg: early price below late price
+#define LEG_BEAR_INK   C'224,64,64'    // a down leg
+
+// P-TH3-LEG-02: THE leg direction ink — ONE rule for every reader (the measure's
+// drag/restore/readout, the foreign-leg finish, the TH3 renderer). Direction is
+// a function of TIME, not of which click was second: the LATER-in-time endpoint's
+// price against the earlier one's (P-LM-19's own formula). A raw p2-vs-p1 read
+// lies the moment the second point is dragged to the LEFT of the first — the
+// segment's direction is what time says, not what the click order was.
+color LegInkFor(const datetime t1, const double p1, const datetime t2, const double p2)
+{
+    return ((t2 >= t1 ? p2 : p1) >= (t2 >= t1 ? p1 : p2)) ? LEG_BULL_INK : LEG_BEAR_INK;
+}
+
+// P-TH3-LEG-03: THE IMPULSE'S DIRECTION OVER TIME — the same law LegInkFor
+// gives the ink, as a bool. The impulse (C->D; for a LEG, A->D since C==A)
+// "runs up" when the LATER-in-time endpoint's price is above the earlier one's.
+// dirDown (the fade direction the ladder projects) is this answer; a raw
+// pD>pC read lies the moment a point is dragged to the LEFT of its partner —
+// the click order is not the time order («استپ‌ها باید مثل رنگ درست باشن»).
+bool TH3ImpulseUp(const datetime t1, const double p1, const datetime t2, const double p2)
+{
+    return (t2 >= t1 ? p2 : p1) > (t2 >= t1 ? p1 : p2);
+}
+
+// P-TH3-LEG-TIP (2026-11-16) — B IS THE SECOND POINT OF THE MOVE, NOT THE SECOND CLICK.
+// The trader: "در نزول نقطه دوم نزولی B است، در صعود نقطه دوم صعودی B است".
+// Direction is read over TIME (LegInkFor / TH3ImpulseUp), so the move's tip is
+// always the LATER-in-time endpoint. A drag can put the second CLICK earlier
+// than the first; the ladder must still start at the tip. ONE owner, called by
+// create / drag / restore — never re-derive the order at a painter.
+void TH3LegOrderedAnchors(const datetime t1, const double p1,
+                          const datetime t2, const double p2,
+                          datetime &tEarly, double &pEarly,
+                          datetime &tTip,   double &pTip)
+{
+    if(t2 < t1) { tEarly = t2; pEarly = p2; tTip = t1; pTip = p1; }
+    else        { tEarly = t1; pEarly = p1; tTip = t2; pTip = p2; }
+}
+
 //+------------------------------------------------------------------+
 //| One pattern point (time + price)                                 |
 //+------------------------------------------------------------------+
@@ -122,6 +165,22 @@ struct TH3Pattern {
     double     pivotBaseTop;     // RETIRED (always 0 via TH3PatternBuild)
     double     pivotBaseBottom;  // RETIRED (always 0 via TH3PatternBuild)
 };
+
+//+------------------------------------------------------------------+
+//| P-TH3-STEP-23 — IS THIS FAMILY A LEG? One question, one answer.  |
+//| A LEG pattern is stored as the virtual collapse A=B=C=start,     |
+//| D=end (TH3CompletePattern). ABCD can never produce three        |
+//| identical consecutive pivots — the duplicate-click guard         |
+//| (TH3SessionAddPoint) refuses the same bar+price twice — so the   |
+//| collapse IS the marker, readable from coords alone: the store,   |
+//| a reattach and a dragged point all answer the same way.          |
+//+------------------------------------------------------------------+
+bool TH3CoordsAreLeg(const datetime tA, const double pA,
+                     const datetime tB, const double pB,
+                     const datetime tC, const double pC)
+{
+    return (tA == tB && tB == tC && pA == pB && pB == pC);
+}
 
 //+------------------------------------------------------------------+
 //| Drawing session states                                           |

@@ -41,6 +41,8 @@ int TH3PatternsHideAll()
         string base = g_th3Patterns.items[i].name;
         TH3LadderSetVisible(base, false);
         TH3InfoFamilySetVisible(base, false);   // rows mask, plate drops (existence)
+        // P-TH3-LEG-01c: a leg's rings park through LegMeasureHideAll — the
+        // leg is in the measure's registry now (foreign entry), one owner.
     }
     return n;
 }
@@ -63,6 +65,7 @@ int TH3PatternsShowAll()
     {
         string base = g_th3Patterns.items[i].name;
         TH3LadderSetVisible(base, (base == g_activeABCDPattern));   // P-TH3-P6f: one ladder lit
+        // P-TH3-LEG-01c: the parked rings come back through LegMeasureShowAll.
     }
     return n;
 }

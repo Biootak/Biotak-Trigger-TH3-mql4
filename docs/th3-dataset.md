@@ -32,24 +32,42 @@ A refused `FolderCreate` (a locked data folder) is **not** a lost sample: the
 recorder falls back to the flat `Screenshots/`+`Logs/` pair and says which mode
 wrote it in the TXT's `DATASET_PATH_MODE` line.
 
-## The database — `Dataset.csv`, 34 columns
+## The database — `Dataset.csv`, 45 columns
 
 One list, written twice from one array by the recorder: into the sample's own
 folder and into the global index, so the two cannot drift.
+`TH3_DATASET_COLS` in [Biotak/TH3/TH3DatasetPaths.mqh](../Biotak/TH3/TH3DatasetPaths.mqh)
+is the count, `TH3DatasetHeader()` the names, and `tools/th3-dataset-sync.js`'s
+`COLS` must match them or the sync refuses the sample.
 
 | group | columns |
 |---|---|
 | who/when | `Sample_ID`, `Capture_Date`, `Capture_Clock`, `Capture_Stamp`, `Symbol`, `TF`, `Owner_TF`, `Pattern`, `Direction` |
-| the structure | `D_Time`, `D_Price`, `Digits`, `Pip_Size`, `Mother_Pips`, `Leg_AB`, `Leg_BC`, `Leg_CD`, `Ratio_BC_AB`, `Ratio_CD_BC`, `K` |
+| the structure | `B_Time`, `B_Price`, `Digits`, `Pip_Size`, `Mother_Pips`, `Leg_AB`, `Leg_BC`, `Leg_CD`, `Ratio_BC_AB`, `Ratio_CD_BC`, `K` |
+| the formula | `Step_Mother`, `Step_Pattern`, `Step_Pips`, `Target_1`, `Target_3`, `Target_5`, `Target_7`, `Rung_Pips` |
+| the market | `Actual_Turn`, `Error_Pips`, `Rungs_Hit` |
+| the files | `Folder`, `Log_File`, `Screenshot` |
+| the fit inputs | `Base_Zone_Pips`, `Base_PrevLeg_Pips`, `ATR14_Pips`, `ATR_H1_Pips`, `ATR_H4_Pips`, `ATR_D1_Pips`, `Bars_CD`, `ER` |
+| the label | `R_Turn_Pips`, `Bars_To_Turn`, `Ret_Pips` |
 
 `Rung_Pips` (the owning TF's rung) is an **input** of the formula — it is the
 gear grid every step snaps to (P-TH3-STEP-17), and the base component's
 fallback when no base was typed — so a dataset meant to tune that formula has
 to carry it.
-It is the 34th and last column, appended so every earlier index stays where it was.
-| the formula | `Step_Mother`, `Step_Pattern`, `Step_Pips`, `Target_1`, `Target_3`, `Target_5`, `Target_7`, `Rung_Pips` |
-| the market | `Actual_Turn`, `Error_Pips`, `Rungs_Hit` |
-| the files | `Folder`, `Log_File`, `Screenshot` |
+
+P-TH3-REC-07 (2026-11-15): the three right-hand groups are appended after
+`Rung_Pips`, so every earlier index stays where it was. A column that does not
+exist is written **empty**, never `0` — a fit has to be able to tell "absent"
+from "zero".
+
+P-TH3-REC-14 (2026-11-15): in the one-leg model (`A->B` + typed base) the
+trader draws no `B->C`, so `Base_PrevLeg_Pips` used to be empty. It now carries
+the **measured swing into the leg's start** — the last confirmed pivot of the
+opposite kind strictly before `A`, i.e. the same quantity the exporter calls
+`basePrevLeg` (`tools/th3-abcd-export.py:734`). That is the `L_prior` of
+`rho = L / L_prior`, and without it the ratio cannot be fitted from samples the
+trader actually typed. `Ret_Pips` is the pullback after the reversal, the second
+half of the label `S = min(R/3, Ret)`.
 
 P-TH3-BASE-01: `Mother_Pips` carries the typed **base range** and `Step_Mother`
 its component, both 1:1 — the names are a stored-data contract and stay, the

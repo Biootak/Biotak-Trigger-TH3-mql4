@@ -125,7 +125,8 @@ function load(inline) {
       Step: num(r.Step_Pips),
       Legs: [num(r.Leg_AB), num(r.Leg_BC), num(r.Leg_CD)],
       Targets: [num(r.Target_1), num(r.Target_3), num(r.Target_5), num(r.Target_7)],
-      D: num(r.D_Price),
+      // P-TH3-REC-11: the collision column is B_* now; D_* is the old name.
+      D: num(r.B_Price || r.D_Price),
       Turn: num(r.Actual_Turn),
       Pip: num(r.Pip_Size) || 0.0001,
       // RELATIVE TO THE SAMPLES ROOT, not to the page: the page must work both
@@ -406,17 +407,22 @@ function kpis(list) {
 const GROUPS = [
   ['چه کسی و کِی', ['Sample_ID', 'Capture_Date', 'Capture_Clock', 'Capture_Stamp',
     'Symbol', 'TF', 'Owner_TF', 'Pattern', 'Direction']],
-  ['ساختار', ['D_Time', 'D_Price', 'Digits', 'Pip_Size', 'Mother_Pips', 'Rung_Pips',
+  ['ساختار', ['B_Time', 'B_Price', 'Digits', 'Pip_Size', 'Mother_Pips', 'Rung_Pips',
     'Leg_AB', 'Leg_BC', 'Leg_CD', 'Ratio_BC_AB', 'Ratio_CD_BC', 'K']],
   ['فرمول', ['Step_Mother', 'Step_Pattern', 'Step_Pips',
     'Target_1', 'Target_3', 'Target_5', 'Target_7']],
   ['بازار واقعی', ['Actual_Turn', 'Error_Pips', 'Rungs_Hit']],
+  // P-TH3-REC-14: the columns a fit actually reads (P-TH3-REC-07) were never
+  // grouped, so the one page that makes the dataset auditable could not show
+  // them — including Base_PrevLeg_Pips, which the one-leg model now fills.
+  ['ورودی‌های فیت', ['Base_Zone_Pips', 'Base_PrevLeg_Pips', 'ATR14_Pips', 'ATR_H1_Pips',
+    'ATR_H4_Pips', 'ATR_D1_Pips', 'Bars_CD', 'ER', 'R_Turn_Pips', 'Bars_To_Turn', 'Ret_Pips']],
   ['فایل‌ها', ['Folder', 'Log_File', 'Screenshot']],
 ];
 const LABELS = {
   Sample_ID: 'شماره نمونه', Capture_Date: 'تاریخ ثبت', Capture_Clock: 'ساعت ثبت',
   Capture_Stamp: 'مهر زمانی', Symbol: 'نماد', TF: 'تایم‌فریم', Owner_TF: 'تایم‌فریم مالک',
-  Pattern: 'الگو', Direction: 'جهت', D_Time: 'زمان D', D_Price: 'قیمت D',
+  Pattern: 'الگو', Direction: 'جهت', B_Time: 'زمان B', B_Price: 'قیمت B',
   Digits: 'ارقام', Pip_Size: 'اندازه پیپ', Mother_Pips: 'بیس (پیپ)',
   Rung_Pips: 'رانگ تایم‌فریم (پیپ)',
   Leg_AB: 'پای AB', Leg_BC: 'پای BC', Leg_CD: 'پای CD',
@@ -424,6 +430,10 @@ const LABELS = {
   Step_Mother: 'گام بیس', Step_Pattern: 'گام الگو', Step_Pips: 'گام نهایی (پیپ)',
   Target_1: 'هدف ۱', Target_3: 'هدف ۳', Target_5: 'هدف ۵', Target_7: 'هدف ۷',
   Actual_Turn: 'واکنش واقعی بازار', Error_Pips: 'خطا (پیپ)', Rungs_Hit: 'رانگ‌های لمس‌شده',
+  Base_Zone_Pips: 'بیس خودکار (پیپ)', Base_PrevLeg_Pips: 'موج قبل (پیپ)',
+  ATR14_Pips: 'ATR14 (پیپ)', ATR_H1_Pips: 'ATR H1', ATR_H4_Pips: 'ATR H4', ATR_D1_Pips: 'ATR D1',
+  Bars_CD: 'کندل‌های لگ', ER: 'بازدهی مسیر', R_Turn_Pips: 'R تا برگشت (پیپ)',
+  Bars_To_Turn: 'کندل تا برگشت', Ret_Pips: 'پولبک برگشت (پیپ)',
   Folder: 'پوشه', Log_File: 'فایل لاگ', Screenshot: 'تصویر',
 };
 const BY_ID = {};
@@ -479,7 +489,7 @@ function card(s) {
     '<div class="meta">' +
     cell('نماد', s.Symbol || '—') + cell('تایم‌فریم', (s.TF || '—') + (s.Owner_TF ? ' / ' + s.Owner_TF : '')) +
     cell('ثبت', (s.Capture_Date || '') + ' ' + (s.Capture_Clock || '')) +
-    cell('D', (s.D_Time || '') + ' @ ' + (s.D_Price || '—')) +
+    cell('B', (s.B_Time || s.D_Time || '') + ' @ ' + (s.B_Price || s.D_Price || '—')) +
     cell('پوشه', s.Folder || '—') +
     cell('الگو', s.Pattern || '—') +
     cell('AB / BC / CD', fmt(s.Legs[0]) + ' / ' + fmt(s.Legs[1]) + ' / ' + fmt(s.Legs[2]) + ' پیپ') +
@@ -520,7 +530,8 @@ function render() {
     if (vd && s.Verdict !== vd) return false;
     if (Number.isFinite(errMax) && (s.Error === null || s.Error > errMax)) return false;
     if (q) {
-      const hay = [s.Sample_ID, s.Symbol, s.TF, s.Pattern, s.Folder, s.Note, s.D_Time].join(' ').toLowerCase();
+      const hay = [s.Sample_ID, s.Symbol, s.TF, s.Pattern, s.Folder, s.Note,
+                   (s.B_Time || s.D_Time)].join(' ').toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;

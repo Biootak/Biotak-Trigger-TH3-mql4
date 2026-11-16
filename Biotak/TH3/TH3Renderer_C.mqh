@@ -113,6 +113,12 @@ void TH3HitPivotForward()
     // ladder would never come back on a chart that only moved during the mute.
     if(IsIndicatorHidden()) return;
     if(g_activeABCDPattern == "") return;
+    // P-TH3-LEG-01e: THE HOLD OWNS THE FAMILY. A TH3 leg being dragged has its
+    // dependents SWEPT and its STORE still on the pre-drag anchors, so this
+    // pass would rebuild the whole family at the old spot — the leftovers the
+    // user watched for a few seconds. The release's one full pass is the
+    // owner of everything this probe could draw mid-gesture.
+    if(TH3LegDragActive()) return;
     TH3Pattern pat;
     if(!TH3PatternStoreGet(g_activeABCDPattern, pat)) return;
     if(pat.D.time <= 0 || pat.D.price <= 0) return;
@@ -137,7 +143,7 @@ void TH3HitPivotForward()
 
     double rung = TH3PatternStepRung();   // P-TH3-STEP-08: the pattern TF's own TH
     if(rung <= 0) return;
-    bool dirDown = (pat.D.price > pat.C.price);
+    bool dirDown = TH3ImpulseUp(pat.C.time, pat.C.price, pat.D.time, pat.D.price);   // P-TH3-LEG-03: the draw path's own time-ordered rule
     TH3HitProof hp;
     // P-TH3-STEP-09: same closed seed the draw path votes against, so the
     // forward re-measure cannot adopt what the draw would refuse.

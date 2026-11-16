@@ -81,11 +81,18 @@ const TERMINALS = path.join(
 // is the SAME list TH3DatasetHeader() writes, and `checkHeader` says so out
 // loud instead of quietly producing a database with shifted columns.
 const COLS = ['Sample_ID', 'Capture_Date', 'Capture_Clock', 'Capture_Stamp', 'Symbol',
-  'TF', 'Owner_TF', 'Pattern', 'Direction', 'D_Time', 'D_Price', 'Digits', 'Pip_Size',
+  // P-TH3-REC-11: the model is A->B, one leg — the collision columns are B_*.
+  'TF', 'Owner_TF', 'Pattern', 'Direction', 'B_Time', 'B_Price', 'Digits', 'Pip_Size',
   'Mother_Pips', 'Leg_AB', 'Leg_BC', 'Leg_CD', 'Ratio_BC_AB', 'Ratio_CD_BC', 'K',
   'Step_Mother', 'Step_Pattern', 'Step_Pips', 'Target_1', 'Target_3', 'Target_5',
   'Target_7', 'Actual_Turn', 'Error_Pips', 'Rungs_Hit', 'Folder', 'Log_File',
-  'Screenshot', 'Rung_Pips'];
+  'Screenshot', 'Rung_Pips',
+  // P-TH3-REC-07 (2026-11-15): the fit inputs and the step-free label.
+  'Base_Zone_Pips', 'Base_PrevLeg_Pips', 'ATR14_Pips', 'ATR_H1_Pips', 'ATR_H4_Pips',
+  'ATR_D1_Pips', 'Bars_CD', 'ER', 'R_Turn_Pips', 'Bars_To_Turn',
+  // P-TH3-REC-14 (2026-11-15): the label's second half — Ret caps the step
+  // (S = min(R/3, Ret)) and is what the offline exporter scores with.
+  'Ret_Pips'];
 
 //+------------------------------------------------------------------+
 //| P-TH3-REC-07 — PALETTE COMPRESSION, PROVEN LOSSLESS OR REFUSED.    |
@@ -227,8 +234,8 @@ function legacyRow(txt, id, folder, logName, shotName, ms) {
   row.Owner_TF = k.OWNER_TF || '';
   row.Pattern = k.PATTERN || '';
   row.Direction = (cPrice && dPrice && parseFloat(dPrice) > parseFloat(cPrice)) ? 'down' : 'up';
-  row.D_Time = k.DATETIME_D || '';
-  row.D_Price = dPrice;
+  row.B_Time = k.DATETIME_D || k.DATETIME_B || '';
+  row.B_Price = dPrice;
   row.Digits = String(digits);
   row.Pip_Size = pip ? String(pip) : '';
   row.Mother_Pips = k.Size_Pips || '';
@@ -268,13 +275,17 @@ function checkHeader(dir, where) {
   if (!fs.existsSync(csv)) return true;
   const header = fs.readFileSync(csv, 'utf8').split(/\r?\n/)[0];
   const got = splitCsv(header);
-  const same = got.length === COLS.length && got.every((c, i) => c === COLS[i]);
-  if (!same) {
-    console.error(`  WARNING ${where}: Dataset.csv header does not match the ` +
-      `tool's column list (${got.length} vs ${COLS.length} columns) — the MQL4 ` +
-      `header and this tool have drifted apart.`);
-  }
-  return same;
+  // P-TH3-REC-14: a header SHORTER than COLS is a file written before a column
+  // was appended. The recorder migrates it in place on the next press
+  // (TH3RecorderEnsureHeader pads and keeps), and this tool rebuilds the index
+  // from the folders anyway — so it is not drift, and warning on it would make
+  // the one real warning (a SHIFTED column) unreadable.
+  const prefix = got.length <= COLS.length && got.every((c, i) => c === COLS[i]);
+  if (prefix) return true;
+  console.error(`  WARNING ${where}: Dataset.csv header does not match the ` +
+    `tool's column list (${got.length} vs ${COLS.length} columns) — the MQL4 ` +
+    `header and this tool have drifted apart.`);
+  return false;
 }
 
 /**
@@ -410,10 +421,22 @@ function rebuildIndex(dest, state) {
       state.failed.push(`${folder}: no sample.csv — the index would lose it`);
       continue;
     }
-    const cells = splitCsv(fs.readFileSync(csv, 'utf8').split(/\r?\n/)[1] || '');
-    if (cells.length !== COLS.length) {
-      state.failed.push(`${folder}: sample.csv has ${cells.length} columns, expected ${COLS.length}`);
+    let cells = splitCsv(fs.readFileSync(csv, 'utf8').split(/\r?\n/)[1] || '');
+    // P-TH3-REC-14 (2026-11-15): A NEW COLUMN IS A MIGRATION, NOT A RESET.
+    // Every column this tool has ever gained was APPENDED (the MQL4 side pads
+    // and keeps: TH3RecorderEnsureHeader), so a row written yesterday is a
+    // PREFIX of today's schema. Padding it with empty cells keeps the sample in
+    // the index and reads as absent (not zero); dropping it - what this loop did
+    // before - silently deleted every earlier sample the day a column was added.
+    // A row LONGER than the schema is still a failure: that means the schema
+    // shrank, and every cell after the gap would be in the wrong column.
+    if (cells.length > COLS.length) {
+      state.failed.push(`${folder}: sample.csv has ${cells.length} columns, expected ${COLS.length} — a longer row means the schema shrank`);
       continue;
+    }
+    if (cells.length < COLS.length) {
+      cells = cells.concat(Array(COLS.length - cells.length).fill(''));
+      state.padded = (state.padded || 0) + 1;
     }
     const row = {};
     COLS.forEach((c, i) => { row[c] = cells[i]; });
@@ -712,6 +735,8 @@ function main(argv) {
     `${indexed} row(s) in Dataset.csv, ${(state.bytes / 1024).toFixed(0)} KB written`);
   if (legacyFolded) console.log(`  Master_Dataset.csv folded into the folders (${legacyFolded} row(s)) and removed`);
   if (state.dupes) console.log(`  ${state.dupes} duplicate Sample_ID(s): the newer capture won`);
+  if (state.padded) console.log(`  ${state.padded} older row(s) padded to ${COLS.length} columns ` +
+    `(a column was appended; empty = absent, and the sample stays in the index)`);
   if (state.saved > 0) {
     console.log(`  lossless palette compression saved ${(state.saved / 1024).toFixed(0)} KB` +
       ` (verified pixel-identical; a lossy re-encode is refused)`);

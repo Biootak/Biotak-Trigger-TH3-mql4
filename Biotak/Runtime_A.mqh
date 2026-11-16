@@ -433,7 +433,7 @@ void RuntimeSettingsInit()
    // Lite: TH3 inputs don't exist; factory = the same static defaults the
    // runtime copies keep (no input seeding happens in Lite for TH3).
     g_factoryDefaults[FF_ENABLE_TH3]          = true;
-    g_factoryDefaults[FF_TH3_DRAW_MODE]       = TH3_MODE_ABCD;
+    g_factoryDefaults[FF_TH3_DRAW_MODE]       = TH3_MODE_LEG;
     g_factoryDefaults[FF_TH3_BASE_STEP]       = 28.125;
     g_factoryDefaults[FF_TH3_PIVOT_BASE]      = 0.0;   // P-TH3-PB-MAN (Lite: same OFF default, no input seeding)
    g_factoryDefaults[FF_TH3_WIDTH]           = 1;
@@ -1362,7 +1362,7 @@ void RuntimeSettingsLoadOverrides()
    // swept instead of read — an orphan `TPC` must not outlive the setting.
    if(GlobalVariableCheck(p + "TPC")) GlobalVariableDel(p + "TPC");
    if(GlobalVariableCheck(p + "E3"))  g_enableTH3Tool = (GlobalVariableGet(p + "E3") > 0.5);
-   if(GlobalVariableCheck(p + "D3"))  g_th3DrawingMode = (ENUM_TH3_DRAWING_MODE)ClampSettingInt((int)GlobalVariableGet(p + "D3"), 0, 1);
+   if(GlobalVariableCheck(p + "D3"))  g_th3DrawingMode = (ENUM_TH3_DRAWING_MODE)ClampSettingInt((int)GlobalVariableGet(p + "D3"), 0, 2);
    if(GlobalVariableCheck(p + "B3"))  g_th3BaseStepPercent = MathMax(0.5, GlobalVariableGet(p + "B3"));
    if(GlobalVariableCheck(p + "W3"))  g_th3Width = ClampSettingInt((int)GlobalVariableGet(p + "W3"), 1, 5);
    if(GlobalVariableCheck(p + "Y3"))  g_th3Style = (ENUM_LINE_STYLE)ClampSettingInt((int)GlobalVariableGet(p + "Y3"), 0, 4);

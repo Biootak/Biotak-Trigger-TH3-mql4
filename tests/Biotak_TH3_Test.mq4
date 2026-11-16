@@ -496,9 +496,43 @@ int OnStart()
         // dataset that omits an input cannot tune the formula that uses it
         Check("db: the row carries the TF rung the formula falls back to",
               hdr[33] == "Rung_Pips");
+        // P-TH3-REC-07 (2026-11-15) — A FIT CAN ONLY USE WHAT THE ROW CARRIES.
+        // The 34-column row had the answer and the reaction but none of the
+        // inputs, so every offline fit had to re-derive them (or guess), and the
+        // label it did carry was read off the ladder (two samples of one D wrote
+        // 3889.54 and 3893.45). These are the columns that fixed that: the base,
+        // the rulers, the leg's path, and a turn measured from price alone.
+        // P-TH3-REC-11: the model is one leg A->B; the collision columns say so.
+        Check("db: the collision is A->B, not an ABCD D",
+              hdr[9] == "B_Time" && hdr[10] == "B_Price" && hdr[14] == "Leg_AB");
+        Check("db: the row carries the base and the rulers a fit needs",
+              hdr[34] == "Base_Zone_Pips" && hdr[35] == "Base_PrevLeg_Pips" &&
+              hdr[36] == "ATR14_Pips" && hdr[37] == "ATR_H1_Pips" &&
+              hdr[38] == "ATR_H4_Pips" && hdr[39] == "ATR_D1_Pips");
+        Check("db: the row carries the leg's own path",
+              hdr[40] == "Bars_CD" && hdr[41] == "ER");
+        Check("db: the label does not depend on the ladder",
+              hdr[42] == "R_Turn_Pips" && hdr[43] == "Bars_To_Turn" &&
+              ArraySize(hdr) == TH3_DATASET_COLS);
+        // P-TH3-REC-14 (2026-11-15): Ret is the label's second half — the
+        // exporter's S = min(R/3, Ret). Without it a recorded sample is scored
+        // on R/3 only, i.e. on a different label than the offline fit uses.
+        Check("db: the label carries Ret, the pullback after the reversal",
+              hdr[44] == "Ret_Pips" && ArraySize(hdr) == TH3_DATASET_COLS);
         // one stray comma would shift every later column of the row
         Check("db: a comma cannot enter a CSV field",
               TH3CsvField("ABCD, invented") == "ABCD  invented");
+        // P-TH3-CSVLINE: the row must be ONE line, not one field per line.
+        // MEASURED 2026-11-14: FileWriteArray wrote 68 lines for 34 columns
+        // and the sync rejected every sample as "1 columns, expected 34".
+        Check("db: a row is one comma line",
+              TH3CsvLine(hdr) == hdr[0] + "," + hdr[1] + "," + hdr[2]);
+        string line34 = TH3CsvLine(hdr);
+        int commas = 0;
+        for(int ci = 0; ci < StringLen(line34); ci++)
+           if(StringGetCharacter(line34, ci) == ',') commas++;
+        Check("db: a 34-column row carries 33 commas",
+              ArraySize(hdr) == TH3_DATASET_COLS && commas == TH3_DATASET_COLS - 1);
         // the global index, and the fallback that must NOT lose a sample
         Check("rec: the global DB is Dataset.csv under the tree",
               TH3RecorderPath(TH3_DATASET_DIR, TH3_DATASET_DB_NAME, true) == "TH3_Dataset/Dataset.csv");
@@ -1150,6 +1184,60 @@ int OnStart()
         Check("wave: huge energy owns MN", TH3WaveOwnerTF(1e9, 1e9) == 43200);
         Check("wave: dust energy owns M1", TH3WaveOwnerTF(0.0, 1e-9) == 1);
         Check("wave: no legs -> no owner", TH3WaveOwnerTF(0.0, 0.0) == 0);
+    }
+
+    // ---- 11d. Invariant wave-energy kinetic step (P-TH3-STEP-21) ----
+    // The closed form: kin = E / (3*sqrt(1+(BC/CD)^2)), then the multi-wave
+    // dissipation SF = max(1, sqrt(N/7)), then the hand base by geometric
+    // anchor. No rung, no gear table.
+    {
+        // The continuous harmonic order: sigmoid 1.0 -> 3.5, K(1) = 2.25.
+        CheckDouble("waveK: centre is 2.25", TH3WaveHarmonicK(1.0), 2.25);
+        Check("waveK: bounded in (1, 3.5)",
+              TH3WaveHarmonicK(-10.0) > 1.0 && TH3WaveHarmonicK(-10.0) < 1.01 &&
+              TH3WaveHarmonicK(10.0) > 3.49 && TH3WaveHarmonicK(10.0) < 3.5);
+        Check("waveK: monotone rising", TH3WaveHarmonicK(0.5) < TH3WaveHarmonicK(1.0)
+              && TH3WaveHarmonicK(1.0) < TH3WaveHarmonicK(2.0));
+
+        // The kinetic step, hand-checked:
+        //   AB=0,BC=0,CD=10 -> E=10, denom=3 -> 10/3
+        //   AB=6,BC=0,CD=8  -> E=10, denom=3 -> 10/3
+        //   AB=0,BC=3,CD=4  -> E=4, denom=3*sqrt(1+0.75^2)=3.75 -> 16/15
+        CheckDouble("kin: CD alone -> E/3", TH3WaveKineticStep(0.0, 0.0, 10.0),
+                    10.0 / 3.0);
+        CheckDouble("kin: 6-8-10 energy", TH3WaveKineticStep(6.0, 0.0, 8.0),
+                    10.0 / 3.0);
+        CheckDouble("kin: BC raises the denominator",
+                    TH3WaveKineticStep(0.0, 3.0, 4.0), 16.0 / 15.0);
+        Check("kin: no legs -> 0", TH3WaveKineticStep(0.0, 0.0, 0.0) == 0.0);
+
+        // The master step: SF = max(1, sqrt(N/7)) — 7 bars is unity,
+        // 28 bars halves the step. base = 0 keeps the pattern pure.
+        double wE = 0.0, wS = 1.0;
+        CheckDouble("master: 7 bars, no dissipation",
+                    TH3WaveMasterStep(0.0, 0.0, 70.0, 7, 0.0, wE, wS),
+                    70.0 / 3.0);
+        CheckDouble("master: 28 bars halves the step",
+                    TH3WaveMasterStep(0.0, 0.0, 70.0, 28, 0.0, wE, wS),
+                    70.0 / 6.0);
+        CheckDouble("master: witnesses ride out",
+                    TH3WaveMasterStep(30.0, 0.0, 40.0, 7, 0.0, wE, wS),
+                    MathSqrt(2500.0) / 3.0);
+        CheckDouble("master: energy witness is the vector sum",
+                    wE, MathSqrt(30.0 * 30.0 + 40.0 * 40.0));
+        Check("master: scale witness is 2 at 28 bars",
+              TH3WaveMasterStep(0.0, 0.0, 70.0, 28, 0.0, wE, wS) > 0.0 &&
+              MathAbs(wS - 2.0) < 1e-9);
+        // A hand base still enters through the continuous normaliser:
+        // a base ~2.2x the pattern sits on the /2 plateau before the anchor.
+        double wbE = 0.0, wbS = 1.0;
+        double wbStep = TH3WaveMasterStep(0.0, 0.0, 60.0, 7, 44.0, wbE, wbS);
+        // kin = 20; base 44 -> r = 44/20 = 2.2 -> plateau /2 -> 22;
+        // anchor = sqrt(22*20) = sqrt(440).
+        CheckDouble("master: nested base anchors geometrically", wbStep,
+                    MathSqrt(22.0 * 20.0));
+        Check("master: no legs -> 0", TH3WaveMasterStep(0.0, 0.0, 0.0, 7, 5.0,
+                                                     wE, wS) == 0.0);
     }
 
     // ---- 12. The rebase memo (P-TH3-PERF-08): a repeated rebase is a HIT ----

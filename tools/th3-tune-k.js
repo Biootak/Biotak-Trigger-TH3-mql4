@@ -112,7 +112,7 @@ function masterStep(legCdPips, ratio, basePips, rungPips, k) {
 function prepare(row, reviews) {
   const why = [];
   const pip = num(row.Pip_Size);
-  const dPrice = num(row.D_Price);
+  const dPrice = num(row.B_Price || row.D_Price);   // P-TH3-REC-11: B is the collision
   const turn = num(row.Actual_Turn);
   const legCdPips = num(row.Leg_CD);
   const motherPips = num(row.Mother_Pips) || 0;   // 0 = auto (the pattern anchors)

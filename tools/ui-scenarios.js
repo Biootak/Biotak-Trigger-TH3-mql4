@@ -318,6 +318,7 @@ const SURFACES = [
 const SHARED = {
   mt4: {
     'GlobalVariables.mqh': "the handset handle raster (`HandsetHandleAtXY`) — the leg meter's plate, painted by the shared helper its surface calls",
+    'LegArt.mqh': "the leg's ring handles (`LegHandleAt`/`LegHandleAtXY`) — one painter the leg meter AND the TH3 leg family both call, positioned by their own anchors, so it has no surface lifecycle of its own (P-TH3-LEG-01)",
   },
   mt5: {
     'GlobalVariables.mqh': "the handset handle raster (`HandsetHandleAtXY`) — the leg meter's plate, painted by the shared helper its surface calls",

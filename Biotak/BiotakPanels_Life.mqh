@@ -626,5 +626,14 @@ void RefreshKitOnBar()
    // change with the window in place); the probe is 2 s-gated, and the rebuild
    // happens only when the value really moved.
    if(PnlDpiPoll()) UIRebuildForMetrics();
+   // P-ANCHOR-LAST-MOVE: the strip's LAST OBJECT cell is the ONE seat whose state
+   // is not an object property, so its tap can only ASK (`DrawStripRefreshAsk`) —
+   // and nothing took the ask, so a leg's strip kept reading `read` at its tip and
+   // never moved to the anchor the user had just armed («توی نوار استریپش last
+   // object هم باش ... برای اینجا هم باشه»). The take lands on this clock (the
+   // strip is include 105, this one 130) and asks the ONE dispatcher; the two
+   // readers of `CalcAnchorAt()` — the TH3 captions and the ATR labels — rebuild
+   // in that pass. One bool read while nothing is asked.
+   if(DrawStripRefreshTake()) ApplyRefreshFlags(REFRESH_TH3 | REFRESH_LABELS);
 }
 #endif // BIOTAK_PANELS_LIFE_MQH

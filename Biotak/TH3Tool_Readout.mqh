@@ -10,6 +10,10 @@
 void LegMeasurePlateHide(const int idx)
 {
     if(idx < 0 || idx >= g_legCount) return;
+    // P-TH3-LEG-01c: a FOREIGN leg's "plate" is its own TH3 caption — and the
+    // TH3 caption's first rows wear the SAME `_Info`/`_Info2`/`_Info3` names
+    // LegInfoBoxDelete sweeps. Hiding must never reach them.
+    if(g_legForeign[idx]) return;
     g_legPlateUp[idx] = false;
     g_legPaused[idx]  = false;   // P-LM-26b: the pause dies with the plate it belonged to
     g_legRemainMs[idx] = 0;

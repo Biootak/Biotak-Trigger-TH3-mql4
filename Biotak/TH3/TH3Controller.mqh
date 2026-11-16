@@ -21,6 +21,19 @@
 // The single drawing-session instance (replaces the 12 old globals)
 TH3DrawingSession g_th3Session;
 
+//+------------------------------------------------------------------+
+//| P-TH3-STEP-22 — HOW MANY CLICKS THIS SESSION NEEDS.               |
+//| LEG mode is a single impulse: two clicks (start -> end) and the   |
+//| leg itself is the CD impulse — A=B=C collapse onto the start in   |
+//| TH3CompletePattern, so the SAME wave-energy formula answers.      |
+//| Reads the LIVE mode: a mid-draw card switch simply changes the    |
+//| count the session still owes.                                     |
+//+------------------------------------------------------------------+
+int TH3SessionPointsNeeded()
+{
+    return (inpTH3DrawingMode == TH3_MODE_LEG) ? 2 : TH3_SESSION_POINTS;
+}
+
 // P-TH3-PERF-03 (2026-09-19) — THE HOVER CHANGE-GUARD. It lives at FILE scope
 // (not inside TH3PreviewUpdateHover) so a session transition can RESET it: a
 // new session, a cancel or an undo must be able to re-project the very
@@ -90,8 +103,15 @@ void TH3SessionStart(const bool swallowGesture = false)
     // completed AB=CD draw and the ring stopped dragging, hover tips stopped
     // following the cursor and a held panel knob stopped tracking. One owner,
     // zero session writes.
+    // P-TH3-VLOCK (2026-11-14): the whole PLACING session owns the view — the
+    // same acquire the armed Path/HRay/BaseKnot gestures take, so scroll, zoom
+    // and the context menu cannot move the chart between the user's clicks.
+    // Released by TH3SessionCancel and by TH3CompletePattern's own exit.
+    ChartViewLockAcquire();
     TH3HoverGuardReset();   // P-TH3-PERF-03
-    Print("TH3: AB=CD Mode - click 4 points (A, B, C, D). Right-click cancels, Backspace undoes.");
+    Print((TH3SessionPointsNeeded() == 2
+           ? "TH3: LEG Mode - click 2 points (start, end). Right-click cancels, Backspace undoes."
+           : "TH3: AB=CD Mode - click 4 points (A, B, C, D). Right-click cancels, Backspace undoes."));
 }
 
 //+------------------------------------------------------------------+
@@ -99,7 +119,9 @@ void TH3SessionStart(const bool swallowGesture = false)
 //+------------------------------------------------------------------+
 void TH3SessionCancel()
 {
+    bool wasLive = (g_th3Session.state != TH3_SESSION_IDLE);
     g_th3Session.state = TH3_SESSION_IDLE;
+    if(wasLive) ChartViewLockRelease();   // P-TH3-VLOCK: only a live session lets go
     g_th3Session.pointCount = 0;
     // P-TH3-PB-OFF (2026-09-21): no base stage to skip — TH3SessionResetBase retired.
     TH3HoverGuardReset();    // P-TH3-PERF-03
@@ -182,7 +204,7 @@ bool TH3SessionAddPoint(const datetime t, const double p)
     // Render the just-placed point + connecting line (preview)
     TH3PreviewDrawPoint(g_th3Session.pointCount, t, p);
 
-    if(g_th3Session.pointCount >= TH3_SESSION_POINTS) {
+    if(g_th3Session.pointCount >= TH3SessionPointsNeeded()) {
         g_th3Session.state = TH3_SESSION_COMPLETE;
         // P-TH3-PERF-07: not ours to clear here either — see TH3SessionStart.
         return true;
@@ -346,7 +368,7 @@ void TH3PreviewClear()
 void TH3PreviewUpdateHover(const datetime t, const double p)
 {
     if(g_th3Session.state != TH3_SESSION_PLACING) return;
-    if(g_th3Session.pointCount <= 0 || g_th3Session.pointCount >= 4) return;
+    if(g_th3Session.pointCount <= 0 || g_th3Session.pointCount >= TH3SessionPointsNeeded()) return;
 
     int nextCount = g_th3Session.pointCount + 1; // 2..4 -> placing B, C, D
 

@@ -5574,7 +5574,7 @@ function main() {
       ['TH3Tool_B.mqh', 'void LegMeasureInk('],
       ['TH3Tool_B.mqh', 'bool LegMeasureHitTest('],
       ['TH3Tool_C.mqh', 'void LegMeasureToggle('],
-      ['TH3Tool_C.mqh', 'void TH3BaseMarkToggle('],
+      ['TH3Tool_Band.mqh', 'void TH3BaseMarkToggle('],   // P-SIZE-1500: the base mark moved out of TH3Tool_C
       ['TH3Tool_A.mqh', 'void RepositionABCDInfoLabels('],
       ['HRayTool.mqh', 'void HRayArm('],
       ['HRayTool.mqh', 'void HRayHandleFollow('],
@@ -5693,10 +5693,12 @@ function main() {
       const ringCode = codeOf(menuRing);
       if (!/#define\s+CIRC_STAR_DEFAULT\s+\(0xFF80\s*\|\s*CIRC_STAR_STAMP\)/.test(ringCode))
         broken.push('CIRC_STAR_DEFAULT is gone or moved — a missing key no longer restores the shipped 9-feature ring with its handoff stamp (bits 7..15 | stamp, P-SESS)');
-      if (!/#define\s+CAT_SESSIONS\s+15\b/.test(ringCode) || !/#define\s+CAT_COUNT\s+16\b/.test(ringCode))
-        broken.push('the sessions catalog cell (CAT_SESSIONS 15, CAT_COUNT 16) left BiotakMenu_Ring.mqh — the ring can never seat it while the Tools menu still shows it');
+      if (!/#define\s+CAT_SESSIONS\s+15\b/.test(ringCode) || !/#define\s+CAT_COUNT\s+17\b/.test(ringCode))
+        broken.push('the catalog count (CAT_COUNT 17 = 7 tools + 10 features, P-TH3-STEP-23) left BiotakMenu_Ring.mqh — the ring can never seat it while the Tools menu still shows it');
       if (!/if\(toolIdx == CAT_SESSIONS\)\s+return CIR_SESSIONS;/.test(ringCode))
         broken.push('ToolFeature stopped mapping CAT_SESSIONS -> CIR_SESSIONS — the Tools cell opens nothing');
+      if (!/#define\s+CAT_TH3MODE\s+16\b/.test(ringCode) || !/if\(toolIdx == CAT_TH3MODE\)\s+return CIR_TH3MODE;/.test(ringCode))
+        broken.push('the TH3 draw-mode catalog cell (CAT_TH3MODE 16 -> CIR_TH3MODE) left BiotakMenu_Ring.mqh — the Tools cell opens nothing');
       const setBody = bodyOf(menuRing, 'bool CircStarSet(');
       if (!setBody || !setBody.text.includes('g_CircStarMask |=') || !setBody.text.includes('g_CircStarMask &='))
         broken.push('CircStarSet lost a half — the mask\'s only writer cannot flip both ways');

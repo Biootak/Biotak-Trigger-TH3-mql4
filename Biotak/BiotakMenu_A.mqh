@@ -2,7 +2,6 @@
 #ifndef BIOTAK_MENU_A_MQH
 #define BIOTAK_MENU_A_MQH
 
-
 #property strict
 
 #include "HTFCandles.mqh"
@@ -180,6 +179,7 @@
 #define CIR_HIDE            18  // P-UI-160 — Hide / Show All (Tools cell: click runs the F
                                 // mute's own owner; no card, the mute IS the state)
 #define CIR_SESSIONS        19  // P-SESS — Sessions Zones (ring cell + card 15): the master
+#define CIR_TH3MODE         20  // P-TH3-STEP-23 — TH3 draw mode AB=CD <-> LEG (Tools cell)
                                 // switch lives in g_sessMaster; the card holds zones, days
                                 // and the countdown
 
@@ -321,10 +321,9 @@ int FeaturePanel(const int feat)
    if(feat == CIR_SESSIONS)      return 15;   // Sessions Zones card (P-SESS)
    // P-UI-169: the four tools that own NO card - the identity fallback sent a
    // hold on them to somebody else's card, and the release was eaten.
-   if(feat == CIR_HRAY || feat == CIR_PATH || feat == CIR_SCALE || feat == CIR_HIDE) return -1;
+   if(feat == CIR_HRAY || feat == CIR_PATH || feat == CIR_SCALE || feat == CIR_HIDE || feat == CIR_TH3MODE) return -1;
    return feat;                               // every other feature's card IS its code
 }
-
 int RingPanel(const int ringIdx)  { return FeaturePanel(RingFeature(ringIdx)); }
 int ToolPanel(const int toolIdx)  { return FeaturePanel(ToolFeature(toolIdx)); }
 
@@ -735,7 +734,6 @@ string CircBadgeTxt(const int i) { return g_UI.btnPrefix + "CircBadgeTxt" + Inte
                               // apply a new UI default: a version mismatch clears the saved
                               // BIOMENU_* block once and re-seeds from CircDefaultMenuPos.
 
-
 void ResetUIToDefaults()
 {
    // P-UI-131e: FLAGS ONLY. The placements have their own owner now (`LoadUIPlaces`) and a
@@ -746,7 +744,6 @@ void ResetUIToDefaults()
    g_UI.tipPin = false;   // P-UI-126: the chip's default MODE is hover; its place is not this
    g_ToolsOpen = false;   // P-UI-142b: the tools chrome starts shut, at a reset AND at every attach
 }
-
 //--- P-UI-131e — WHERE THE THREE PLACEABLE SURFACES STAND, one owner for both init paths.
 //--- Called BEFORE the version branch: a version reset is about the saved FORMAT, and it
 //--- must not silently re-home a surface (it used to, and it also saved the wipe back).
@@ -801,7 +798,6 @@ void LoadUIPlaces()
    if(!GVHomeLoadFrac("CHIP", "TIP", tx, ty)) GVHomeFracSeed("CHIP", tx, ty);
    CircTipHomeSet(tx, ty);
 }
-
 void LoadUIState()
 {
    string gvMen   = GetGVName("MEN");
@@ -825,7 +821,6 @@ void LoadUIState()
    // attach below so a chart that carried the old key cannot resurrect the look.
    GlobalVariableDel(GetGVName("PLATE"));
 }
-
 void DeleteLegacyMenuObjects()
 {
    string legacy = "BiotakMenu_" + IntegerToString(ChartID()) + "_";
@@ -1174,6 +1169,7 @@ bool CircFeatureOn(const int i)
    // P-UI-160: the light IS the mute's own reader (P-UI-93's ONE reader) — the
    // same question the F key's target-state inversion asks.
    if(i == CIR_HIDE)            return IsIndicatorHidden();
+   if(i == CIR_TH3MODE)         return (g_th3DrawingMode == TH3_MODE_LEG);   // P-TH3-STEP-23: lit = LEG
    // STEPOVERRIDE-OFF: single Step Mode — the Tools step button is a plain
    // cycle button (no on/off state); the mode itself is shown by the chart label.
    //if(i == CIR_STEP_OVERRIDE)   return (g_stepModeOverride != -1);
@@ -1242,6 +1238,7 @@ string CircIconRes(const int i, const bool on)
       else if(i == CIR_SCALE)      base = "scale";   // P-UI-159 — Chart Scale cell
       else if(i == CIR_HIDE)       base = "eye";     // P-UI-160 — Hide / Show All cell
       else if(i == CIR_SESSIONS)   base = "sessions"; // P-SESS — Sessions Zones cell (clock)
+      else if(i == CIR_TH3MODE)    base = "leg";     // P-TH3-STEP-23 — lit = LEG draw mode
     else if(i == CIR_LEG)        base = "leg";     // Leg Measure — trendline + bracket
     else if(i == CIR_TOOLS)      base = "tools";
     // P-UI-131: the gear — a settings DOOR, so it wears the same art the strip's
@@ -1335,6 +1332,7 @@ string CircBadgeText(const int i)
       int n = BaseKnotCount();
       return (n > 0 ? IntegerToString(n) : "");
    }
+   if(i == CIR_TH3MODE)         return (g_th3DrawingMode == TH3_MODE_LEG ? "LEG" : "AB");   // P-TH3-STEP-23
    return "";
 }
 
@@ -1445,6 +1443,7 @@ string CircTooltipStatus(const int i)
       return IsIndicatorHidden() ? "Hidden" : "Visible";
    }
    if(i == CIR_SESSIONS)          return g_sessMaster ? "ON" : "OFF";   // P-SESS
+   if(i == CIR_TH3MODE)           return (g_th3DrawingMode == TH3_MODE_LEG ? "LEG" : "AB=CD");   // P-TH3-STEP-23
 #ifndef BUILD_LITE
    if(i == CIR_LEG)
    {
@@ -1488,6 +1487,7 @@ string CircItemTooltip(const int i)
       case CIR_SCALE:           return "Chart Scale · " + CircTooltipStatus(i);   // P-UI-159
       case CIR_HIDE:            return "Hide / Show All (F) · " + CircTooltipStatus(i);   // P-UI-160
       case CIR_SESSIONS:        return "Sessions · " + CircTooltipStatus(i);   // P-SESS
+      case CIR_TH3MODE:         return "TH3 Draw Mode · " + CircTooltipStatus(i);   // P-TH3-STEP-23
       case CIR_LEG:             return "Leg Measure · " + CircTooltipStatus(i);
       case CIR_TOOLS:           return "Biotak Tools · " + CircTooltipStatus(i);
       // P-UI-131: a DOOR has no state to report, so the tip names the card instead

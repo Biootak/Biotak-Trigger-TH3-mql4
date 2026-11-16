@@ -505,12 +505,63 @@ string TH3FamilyBaseOf(const string objName)
 //+------------------------------------------------------------------+
 bool TH3FamilyAnchorsAlive(const string base)
 {
+    // P-TH3-STEP-23: a LEG family never births _Point_B/_Point_C (the collapse
+    // draws two ends); P-TH3-LEG-01 replaced those ends' arrows with the measure
+    // tool's ring handles, so the leg's anchors are the two rings + its line.
+    TH3Pattern legPat;
+    if(TH3PatternStoreGet(base, legPat) &&
+       TH3CoordsAreLeg(legPat.A.time, legPat.A.price,
+                       legPat.B.time, legPat.B.price,
+                       legPat.C.time, legPat.C.price))
+        return (ObjectFind(0, base + "_H1")   >= 0 &&
+                ObjectFind(0, base + "_H2")   >= 0 &&
+                ObjectFind(0, base + "_Line") >= 0);
     if(ObjectFind(0, base + "_Point_A") < 0) return false;
     if(ObjectFind(0, base + "_Point_B") < 0) return false;
     if(ObjectFind(0, base + "_Point_C") < 0) return false;
     if(ObjectFind(0, base + "_Line_AB") < 0) return false;
     if(ObjectFind(0, base + "_Line_BC") < 0) return false;
     return true;
+}
+
+//+------------------------------------------------------------------+
+//| P-TH3-DEL6 (2026-11-15) — THE HAND'S DELETE IS AN ANCHOR, AND    |
+//| NOTHING ELSE.                                                     |
+//|                                                                  |
+//| The old cascade could not tell the user's delete from its own    |
+//| housekeeping by the NAME, so it guessed by the CLOCK: any member   |
+//| dropped within 5 s of a draw was «ours» and the family was healed  |
+//| back. The user's report is exactly that guess failing — «حذفش     |
+//| میکنم همه وابستگی ها ... میمون روی چارت»: a point taken by hand   |
+//| inside those 5 s came back, and (outside them) the sweep never     |
+//| named the `TH3_BASE_<base>_*` overlay, so its zone/badge lines     |
+//| stayed on the chart after the pattern was gone.                   |
+//|                                                                  |
+//| The discriminator costs no clock: only an ANCHOR is selectable —  |
+//| the points and the legs are the family's draggable ink, and every  |
+//| other member (base overlay, badge, targets, zones, proof, caption) |
+//| is display a redraw owns. So a deleted anchor is the hand saying    |
+//| «this pattern is done», and a deleted overlay is our own pass.     |
+//| A LEG never draws B/C (P-TH3-STEP-23), so those two names are      |
+//| stale ink there and never an anchor.                              |
+//+------------------------------------------------------------------+
+bool TH3IsFamilyAnchorName(const string base, const string objName)
+{
+    if(base == "") return false;
+    int at = StringFind(objName, base);
+    if(at < 0) return false;
+    string suf = StringSubstr(objName, at + StringLen(base));   // "" / "_Hi" / "_Point_A" ...
+    // P-TH3-LEG-01: a LEG is the measure's shape — its ONLY selectable ink is
+    // `_Line`; the point names it never draws are stale paint, not anchors.
+    TH3Pattern lp;
+    if(TH3PatternStoreGet(base, lp) &&
+       TH3CoordsAreLeg(lp.A.time, lp.A.price, lp.B.time, lp.B.price,
+                       lp.C.time, lp.C.price))
+        return (suf == "_Line");
+    if(suf == "_Line_AB" || suf == "_Line_BC" || suf == "_Line_CD") return true;
+    if(suf == "_Point_A" || suf == "_Point_D") return true;
+    if(suf == "_Point_B" || suf == "_Point_C") return true;
+    return false;
 }
 
 // Split a caption into its own rows: a "\n" is a HARD BREAK (P-TH3-INFO-04) —
@@ -595,11 +646,54 @@ int TH3InfoWrap(const string text, const int maxLen, string &lines[])
 
 // Delete every caption line of one pattern (the surplus lines included) AND the
 // plate that carried them: half a readout left behind is a dark empty bar.
+// ── P-TH3-INFO-13c (2026-11-15) — OUR OWN CAPTION DROP IS NEVER THE HAND'S ──
+// The delete handler tells a hand from housekeeping by ONE state question
+// (`TH3InfoRowsLit`, below), and that question has a measured hole. MEASURED
+// 2026-11-15 05:08:14 on the live journal: one leg, and EIGHT `TH3CAP dismissed`
+// lines ~4 s after it — the visit duration. The expiry masks the rows and drops
+// the plate, a redraw is already re-lighting them (P-TH3-INFO-13's "a redraw
+// re-arms"), and each queued OBJECT_DELETE then arrives with the rows LIT, so
+// every caption our own clock put away read as a hand delete and latched off for
+// that base's whole life: «لیبل اطلاعات فقط یکبار همون اول نشون میده».
+// So every caption member THIS module drops is recorded by NAME first, and the
+// handler asks the ring before it believes the terminal. A plate the user really
+// took is not in the ring. Bounded: the rows are ≤ TH3_INFO_MAX_LINES per family
+// plus one plate, and the ring only ever holds names, never objects.
+#define TH3_INFO_OWN_DEL 64
+string s_th3InfoOwnDel[TH3_INFO_OWN_DEL];
+int    s_th3InfoOwnDelN = 0;
+int    s_th3InfoOwnDelHead = 0;
+
+bool TH3InfoOwnDropSeen(const string nm)
+{
+    if(nm == "") return false;
+    for(int i = 0; i < s_th3InfoOwnDelN; i++)
+        if(s_th3InfoOwnDel[i] == nm) return true;
+    return false;
+}
+
+void TH3InfoOwnDelete(const string nm)
+{
+    if(nm == "") return;
+    if(!TH3InfoOwnDropSeen(nm))
+    {
+        int slot;
+        if(s_th3InfoOwnDelN < TH3_INFO_OWN_DEL) slot = s_th3InfoOwnDelN++;
+        else
+        {
+            slot = s_th3InfoOwnDelHead;
+            s_th3InfoOwnDelHead = (s_th3InfoOwnDelHead + 1) % TH3_INFO_OWN_DEL;
+        }
+        s_th3InfoOwnDel[slot] = nm;
+    }
+    if(ObjectFind(0, nm) >= 0) ObjectDelete(0, nm);
+}
+
 void TH3InfoFamilyDelete(const string base)
 {
     for(int line = 0; line < TH3_INFO_MAX_LINES; line++)
-        ObjectDelete(0, TH3InfoLineName(base, line));
-    ObjectDelete(0, TH3InfoPlateName(base));
+        TH3InfoOwnDelete(TH3InfoLineName(base, line));
+    TH3InfoOwnDelete(TH3InfoPlateName(base));
 }
 
 //+------------------------------------------------------------------+
@@ -660,6 +754,32 @@ void TH3InfoOffAdd(const string base)
     g_th3InfoOff[TH3_INFO_OFF_MAX - 1] = base;
 }
 
+//+------------------------------------------------------------------+
+//| P-TH3-INFO-15 — THE LAPSED VISIT IS DARK UNTIL THE NEXT ARM.    |
+//|                                                                  |
+//| The report: «لیبل اطلاعات بعد چند ثانیه پاک نمیشه». The expiry   |
+//| (P-TH3-INFO-13) drops the family into EXACTLY the shape the heal |
+//| net reads as damage — rows masked, plate gone — and zeroes the   |
+//| clock. The very next 250 ms tick then ran TH3InfoFamilyVerify on |
+//| it, which unmasked the rows and grew the plate back, while       |
+//| TH3InfoVisitPending() stayed false forever: the caption came back |
+//| once and never left again. RepositionABCDInfoLabels asks the same |
+//| verify for every store pattern, so the mark is checked INSIDE     |
+//| verify — one owner, every caller covered.                        |
+//|                                                                  |
+//| The mark lifts ONLY through TH3InfoVisitArm — the one verb every |
+//| genuine light path already ends in (a redraw of the active        |
+//| family, SetVisible's light branch, the click re-show). A verify   |
+//| grow deliberately does NOT arm, so the heal can never launder a   |
+//| lapsed visit back into a live one.                                |
+//+------------------------------------------------------------------+
+string g_th3InfoVisitLapsedBase = "";
+
+bool TH3InfoVisitLapsed(const string base)
+{
+    return (base != "" && g_th3InfoVisitLapsedBase == base);
+}
+
 // Do the family's rows still stand LIT? This is the discriminator the delete
 // handler needs, and it is a STATE question, not a clock: every path of OURS
 // masks the rows BEFORE it drops the plate (SetVisible, Verify, Draw's inactive
@@ -707,7 +827,7 @@ bool TH3InfoRowsLit(const string base)
 void TH3InfoFamilyPlateDrop(const string base)
 {
     string plate = TH3InfoPlateName(base);
-    if(ObjectFind(0, plate) >= 0) ObjectDelete(0, plate);
+    TH3InfoOwnDelete(plate);   // P-TH3-INFO-13c: our drop, never the hand's
 }
 
 // Rebuild the plate from the family's contiguous rows. False = nothing to
@@ -766,7 +886,7 @@ bool TH3InfoFamilyPlateGrow(const string base)
     for(int line = 0; line < n; line++)
     {
         string nm = TH3InfoLineName(base, line);
-        ObjectDelete(0, nm);
+        TH3InfoOwnDelete(nm);   // P-TH3-INFO-13c: the rebuild's own delete
         TH3RORowAt(nm, rows[line], corner, nearX,
                    TH3RORowY(topY, line, fontPt, corner), fontPt,
                    line, n, true);
@@ -840,7 +960,7 @@ void TH3InfoFamilyReposition(const string base, const int topY)
     // as a dark empty bar (the user's top-left box). Rows are counted by
     // EXISTENCE above (a hidden row still counts), so this only ever removes a
     // true orphan instead of moving it.
-    if(rows <= 0) { ObjectDelete(0, plate); return; }
+    if(rows <= 0) { TH3InfoOwnDelete(plate); return; }
     TH3ROSetY(plate, TH3ROPlateY(topY, rows, fontPt, inpABCDInfoCorner));
 }
 
@@ -866,7 +986,7 @@ void TH3InfoOrphanPlateSweep()
         {
             if(ObjectFind(0, TH3InfoLineName(base, line)) >= 0) { anyRow = true; break; }
         }
-        if(!anyRow) ObjectDelete(0, nm);
+        if(!anyRow) TH3InfoOwnDelete(nm);
     }
 }
 
@@ -883,6 +1003,10 @@ void TH3InfoFamilyVerify(const string base, const bool isActive)
     // P-TH3-DEL4: the dismissed readout has nothing to verify — and the heal
     // net asks here, so this is where a resurrection would have started.
     if(TH3InfoOff(base)) { TH3InfoFamilyDelete(base); return; }
+    // P-TH3-INFO-15: a LAPSED visit is dark by design — mask + no plate IS its
+    // shape, not damage. Enforce the dark half and leave; only an arm (a real
+    // light path) may lift the mark.
+    if(TH3InfoVisitLapsed(base)) { TH3InfoFamilySetVisible(base, false); return; }
     int rows = 0;
     for(int line = 0; line < TH3_INFO_MAX_LINES; line++)
         if(ObjectFind(0, TH3InfoLineName(base, line)) >= 0) rows++;
@@ -936,6 +1060,19 @@ void TH3InfoFamilyVerify(const string base, const bool isActive)
 // 0 = permanent (the input's own contract).
 uint g_th3InfoVisitUntilMs = 0;
 
+// ── P-TH3-INFO-16 — THE CAPTION KEEPS THE LEG BOX'S CLOCK (P-LM-26b) ──
+// The user: «موقع موس روش میره متوقف بشه مثل قبل» — the same pause the leg
+// measure's plate already has, on the SAME input's duration. A pause is a
+// STATE, never a renewal: on the enter edge the REMAINING ms is remembered,
+// the sweep skips a paused visit, and the leave edge resumes from that
+// remainder — the cursor resting on the plate cannot run the clock out from
+// under the reader, and leaving gives back the rest of the visit instead of
+// restarting it. The plate is the family's one measurable rect (its rows are
+// inside it by construction, TH3ROPlateH/W), so the hit test reads the same
+// object the paint wrote — no second grid.
+bool g_th3InfoVisitPaused   = false;
+uint g_th3InfoVisitRemainMs = 0;
+
 // The active family's visit still has time on it.
 bool TH3InfoVisitPending() { return (g_th3InfoVisitUntilMs != 0); }
 
@@ -944,6 +1081,15 @@ bool TH3InfoVisitPending() { return (g_th3InfoVisitUntilMs != 0); }
 // is a drop.
 void TH3InfoVisitArm()
 {
+    // P-TH3-INFO-15: an arm IS a light path touching the active family — the
+    // lapsed mark lifts only for the family being armed, so another pattern's
+    // redraw cannot resurrect a caption that already expired.
+    if(g_th3InfoVisitLapsedBase == g_activeABCDPattern)
+        g_th3InfoVisitLapsedBase = "";
+    // P-TH3-INFO-16: a fresh arm is a fresh visit — an old pause cannot carry
+    // its remainder into a clock that was just restarted.
+    g_th3InfoVisitPaused   = false;
+    g_th3InfoVisitRemainMs = 0;
     // P-TH3-DEL4: a dismissed readout buys no visit — an armed clock would
     // expire into a drop of whatever caption IS up, i.e. the user's delete
     // would take a DIFFERENT pattern's readout with it one duration later.
@@ -961,6 +1107,13 @@ void TH3InfoFamilyDropActive()
 {
     string base = g_activeABCDPattern;
     if(base == "") return;
+    // P-TH3-INFO-15: mark the lapse BEFORE the drop — the mask+no-plate shape
+    // it leaves is exactly what verify reads as damage, and without the mark
+    // the heal net grew the family back 250 ms later (clock already 0, so it
+    // never expired again: «لیبل اطلاعات پاک نمیشه»).
+    g_th3InfoVisitLapsedBase = base;
+    g_th3InfoVisitPaused     = false;
+    g_th3InfoVisitRemainMs   = 0;
     TH3InfoFamilySetVisible(base, false);
 }
 
@@ -974,6 +1127,8 @@ void TH3InfoFamilyDismiss(const string base)
     TH3InfoOffAdd(base);
     TH3InfoFamilyDelete(base);
     g_th3InfoVisitUntilMs = 0;
+    g_th3InfoVisitPaused  = false;
+    g_th3InfoVisitRemainMs = 0;
     // P-TH3-DEL4 witness: one line per dismissal, the same shape the heal net's
     // own TH3CAP line uses, so a "it came back" report has a number to read.
     Print("TH3CAP dismissed ", base, " st=", IntegerToString((long)TimeCurrent()));
@@ -988,7 +1143,14 @@ void TH3InfoFamilyDismiss(const string base)
 void TH3InfoOnMemberDelete(const string objName, const string base)
 {
     if(ObjectFind(0, objName) >= 0) return;    // our rebuild put it back
+    // P-TH3-INFO-13c: a name THIS module dropped on purpose (a visit expiry, a
+    // rebuild, an orphan sweep) is housekeeping however LIT the surviving rows
+    // are by the time the queued event lands.
+    if(TH3InfoOwnDropSeen(objName)) return;
     if(!TH3InfoRowsLit(base)) return;          // our own drop: the rows went dark first
+    // The witness names the MEMBER, not just the base: a dismissal is a latch for
+    // the base's whole life, so the next report carries the object that did it.
+    Print("TH3CAP taken ", objName, " base=", base, " st=", IntegerToString((long)TimeCurrent()));
     TH3InfoFamilyDismiss(base);
 }
 
@@ -1014,11 +1176,19 @@ void TH3InfoCaptionHeal()
     // survives the mute; on show the sweep resumes and enforces it (an
     // expiry is a drop, a redraw re-arms).
     if(IsIndicatorHidden()) return;
+    // P-TH3-LEG-01e: the caption heal has no business mid-drag. The hold swept
+    // the family (rows masked, plate dropped) and the verify below would read
+    // exactly that as "damaged" and re-grow the plate over the moving line.
+    if(TH3LegDragActive()) return;
     string base = g_activeABCDPattern;
     // P-TH3-DEL4: the user's own delete outranks the heal — a readout that is
     // gone because a hand took it is not "damaged", and healing it here is
     // exactly the 250 ms resurrection the report would see.
     if(TH3InfoOff(base)) return;
+    // P-TH3-INFO-15: a lapsed visit is dark BY DESIGN — without this the heal
+    // read mask+no-plate as damage, verified the family back lit, and printed
+    // "TH3CAP healed" every 250 ms forever (the clock was already 0).
+    if(TH3InfoVisitLapsed(base)) return;
     // P-TH3-INFO-13 (2026-09-22): the caption is a TIMED VISITOR first. The
     // user's order: «لیبل مود ها و لیبل abcd باید بعد چند ثانیه حذف بشن
     // هرچی که اطلاعاتی هستش» — every info readout leaves after a few
@@ -1027,7 +1197,8 @@ void TH3InfoCaptionHeal()
     // heal can never resurrect an expired visit. Duration is the SAME input
     // the mode rows answer (inpModeLabelDuration, 0 = permanent). A redraw
     // (a re-step, a drag, a settings press) re-arms the clock below.
-    if(TH3InfoVisitPending() && !TickDeadlinePending(g_th3InfoVisitUntilMs))
+    if(TH3InfoVisitPending() && !g_th3InfoVisitPaused &&
+       !TickDeadlinePending(g_th3InfoVisitUntilMs))
     {
         TH3InfoFamilyDropActive();
         g_th3InfoVisitUntilMs = 0;
@@ -1055,6 +1226,44 @@ void TH3InfoCaptionHeal()
           " rows=", rows,
           " masked=", (masked ? 1 : 0), " plate=", (hasPlate ? 1 : 0));
     ThrottledChartRedraw();
+}
+
+// P-TH3-INFO-16: the hover edge, fed by the router's MOUSE_MOVE (the same seat
+// LegInfoHoverAt answers). Enter captures the REMAINING ms once; every later
+// move inside changes nothing (a renewal would be the P-LM-26b bug — the clock
+// dies the instant the hand rests); the leave edge resumes from the remainder.
+// A family with no live visit has nothing to pause, and a plate that is gone
+// (expired, muted, lapsed) reads as "outside" so a stuck pause always resolves.
+void TH3InfoCaptionHoverAt(const int mx, const int my)
+{
+    string base  = g_activeABCDPattern;
+    string plate = (base == "" ? "" : TH3InfoPlateName(base));
+    bool inside = false;
+    if(plate != "" && TH3InfoVisitPending() && ObjectFind(0, plate) >= 0)
+    {
+        int x = (int)ObjectGetInteger(0, plate, OBJPROP_XDISTANCE);
+        int y = (int)ObjectGetInteger(0, plate, OBJPROP_YDISTANCE);
+        int w = (int)ObjectGetInteger(0, plate, OBJPROP_XSIZE);
+        int h = (int)ObjectGetInteger(0, plate, OBJPROP_YSIZE);
+        inside = (w > 0 && h > 0 && mx >= x && my >= y && mx <= x + w && my <= y + h);
+    }
+    if(inside)
+    {
+        if(!g_th3InfoVisitPaused)
+        {
+            int rem = (int)(g_th3InfoVisitUntilMs - (uint)GetTickCount());
+            if(rem < 0) rem = 0;                 // already spent: enter cannot revive it
+            g_th3InfoVisitRemainMs = (uint)rem;
+            g_th3InfoVisitPaused   = true;
+        }
+        return;
+    }
+    if(g_th3InfoVisitPaused)
+    {
+        g_th3InfoVisitUntilMs = (uint)GetTickCount() + g_th3InfoVisitRemainMs;
+        g_th3InfoVisitPaused   = false;
+        g_th3InfoVisitRemainMs = 0;
+    }
 }
 
 // ── P-TH3-INFO-04 — THE CAPTION WRITER: text in, a boxed readout out ──
@@ -1095,7 +1304,7 @@ int TH3InfoFamilyDraw(const string base, const string text,
     {
         if(ObjectFind(0, plate) < 0)
             for(int line = 0; line < TH3_INFO_MAX_LINES; line++)
-                ObjectDelete(0, TH3InfoLineName(base, line));
+                TH3InfoOwnDelete(TH3InfoLineName(base, line));
 
         TH3ROPlateAt(plate, inpABCDInfoCorner,
                      TH3ROPlateX(inpABCDInfoXDistance, inpABCDInfoCorner),
@@ -1109,7 +1318,7 @@ int TH3InfoFamilyDraw(const string base, const string text,
         string nm = TH3InfoLineName(base, line);
         if(line >= n)
         {
-            if(ObjectFind(0, nm) >= 0) ObjectDelete(0, nm);
+            if(ObjectFind(0, nm) >= 0) TH3InfoOwnDelete(nm);
             continue;
         }
         TH3RORowAt(nm, lines[line], inpABCDInfoCorner, inpABCDInfoXDistance,

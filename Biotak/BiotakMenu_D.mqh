@@ -339,6 +339,21 @@ int ToolFeatureClick(const int tfeat, bool &stopped)
            RequestUISync();               // P-UI-93: the panel's family rows display this mute
            RepaintForDiscreteAction();    // P-PERF-24: the press paints NOW
         }
+        else if(tfeat == CIR_TH3MODE)   // P-TH3-STEP-23 — the N key's cell: AB=CD <-> LEG
+        {
+           // ONE owner for the write, same as the 'N' hotkey: the persisted
+           // mode (GV "D3" rides RuntimeSettingsSaveOverridesThrottled), the
+           // card's MODE row (RequestUISync), and the cell's own light
+           // (CircFeatureOn reads the same g_th3DrawingMode). The witness is
+           // the FLUSHED channel (P-DRAW-126), never Print.
+           bool wasLeg = (g_th3DrawingMode == TH3_MODE_LEG);
+           g_th3DrawingMode = (wasLeg ? TH3_MODE_ABCD : TH3_MODE_LEG);
+           RuntimeSettingsSaveOverridesThrottled();
+           RequestUISync();
+           DrawStripDiagEmit("[P-TH3-STEP-23] mode was=" + (wasLeg ? "LEG" : "ABCD") +
+                             " now=" + (g_th3DrawingMode == TH3_MODE_LEG ? "LEG" : "ABCD"));
+           RepaintForDiscreteAction();
+        }
        else if(tfeat == CIR_BASEKNOT)
        {
           // UIBK-OFF (P-UI-95): the MEASURING tool has its own RING slot now
@@ -562,6 +577,13 @@ int RingFeatureClick(const int feat)
    // P-UI-192: the seven TOOLS are catalog cells too — starr-able with the same
    // star, and their ring seat must run the SAME body their Tools cell runs.
    if(feat == CIR_PIN || feat == CIR_STEP_OVERRIDE || feat == CIR_GENERAL || feat == CIR_HRAY || feat == CIR_PATH || feat == CIR_SCALE || feat == CIR_HIDE)
+   {
+      bool toolStopped = false;
+      return ToolFeatureClick(feat, toolStopped);
+   }
+   // P-TH3-STEP-23: the draw-mode cell delegates to the SAME tool body — kept as
+   // its own line so the seven-code list above (P-UI-192's pinned shape) stays put.
+   if(feat == CIR_TH3MODE)
    {
       bool toolStopped = false;
       return ToolFeatureClick(feat, toolStopped);

@@ -145,6 +145,16 @@ bool DrawStripDragLive()
 //--- applied at the moment the fact is measured instead of at the end of the press.
 void DrawStripDragWitness(const string nm)
 {
+   // P-UI-130b (2026-11-15) — A MOVE WE MAKE IS NOT THE HAND'S. MT4 reports the
+   // indicator's own re-seat of an object as CHARTEVENT_OBJECT_DRAG (the same channel
+   // fact P-TH3-DEL4 measured for deletes), and the TH3 ladder redraws ~1/s — so this
+   // 400 ms heartbeat was renewed round the clock and every strip click answered
+   // `refuse:draglive live=1` (MEASURED 2026-11-15 05:49 on the leg's own clicks).
+   // OUR OWN names never stamp, press or not: a redraw can land inside the ~100 ms of
+   // a real press, and a heartbeat is exactly the kind of state a writer must not own.
+   // A hand dragging one of our drawings is still refused by the travel veto
+   // (`relWasDrag`) the toggle already applies to the served drawing.
+   if(DrawIsIndicatorObject(nm)) return;
    s_dsDragMs  = GetTickCount();
    s_dsDragObj = nm;
    if(s_dsOpen) return;                       // an open strip owns no press naming
@@ -178,6 +188,11 @@ void DrawStripHoldLatch(const int mx, const int my)
        return;
     }
     string named = DrawObjectAtCached(mx, my);   // the one hit test this latch pays for
+    // P-TH3-LEG-01l: a TH3 leg's dot is a bitmap — the walk skips DK_NONE, so the
+    // press on the handle the hand is actually on named NOTHING and no cycle, no
+    // toggle and no dismissal could ever resolve to the leg. The measure's own
+    // pixel test answers it (line body + the three rings, within its slop).
+    if(named == "") named = TH3LegUnderPixel(mx, my);
     // P-UI-208: a press that names NOTHING is invisible in this log ("hit=\"\"" says the case
     // exists but never which object it was). While the strip is shut — the state a hold opens
     // from — a miss also names the nearest thing the press could have taken, with its kind and
@@ -276,15 +291,44 @@ void DrawStripHoldSelectPoll()
 // no order of native-vs-handler writes can misread it). A drag-release never
 // toggles (travel veto + the drag heartbeat); a modal card owns its clicks.
 // Returns true when the click was spent here.
+//--- P-TH3-LEG-01k (2026-11-15) — THE TH3 CLICK'S OWN WITNESS, ON THE JOURNAL.
+//--- «استریپ فقط دفعه اول باز میشه» is a STATE claim, and the state was invisible:
+//--- the flushed channel is compiled out of release builds (P-PERF-181), so every
+//--- refusal in the toggle below is silent. This prints ONE line per click that
+//--- names a TH3 family — the served name, the strip's own open flag, whether its
+//--- plate STILL EXISTS (a stuck `open=1 plate=0` is the shape that can never
+//--- re-open), and every gate input. Print, not DrawStripDiagEmit, because the
+//--- flushed channel is the thing that is off; the line only exists while a TH3
+//--- name is clicked, so no other path pays for it.
+void DSTTh3Watch(const string step, const string pnm, const string nm, const bool wasDrag)
+{
+   if(StringFind(pnm, TH3_PATTERN_PREFIX) != 0) return;
+   Print("[DST] ", step, " obj=", pnm, " served=", nm,
+         " open=", (s_dsOpen ? 1 : 0),
+         " plate=", (ObjectFind(0, DrawStripBgName()) >= 0 ? 1 : 0),
+         " same=", ((s_dsOpen && nm == s_dsObj) ? 1 : 0),
+         " wasDrag=", (wasDrag ? 1 : 0),
+         " live=", (DrawStripDragLive() ? 1 : 0),
+         " modal=", (g_PnlOpen >= 0 ? 1 : 0),
+         " th3sess=", (TH3SessionActive() ? 1 : 0),
+         " leg=", (LegMeasureSessionActive() ? 1 : 0),
+         " native=", (GestureNativeToolOwns() ? 1 : 0));
+}
 // Leaned on: DrawStripOpenAt validates + switches (s_dsObj==name re-states),
 // DrawStripClose is idempotent, DrawStripDragLive is the terminal's own drag
 // voice, DrawStripOpenerArm spends this release's twin.
-bool DrawStripClickToggle(const string nm, const bool wasDrag)
+bool DrawStripClickToggle(const string pnm, const bool wasDrag)
 {
-    if(nm == "" || ObjectFind(0, nm) < 0) return false;
-    if(DrawIsHTFObject(nm)) return false;   // HTF candles never toggle or open the strip
-    if(wasDrag) return false;               // P-UI-113d: a drag-release never toggles
-    if(DrawStripDragLive()) return false;   // P-UI-130: the terminal is still moving it
+    // P-TH3-LEG-01i: a TH3 leg is ONE drawing wearing five objects — the line, its
+    // three press-catcher rings and the caption. The strip serves the DRAWING, so a
+    // click that names a ring reduces to the line before any kind test (a bitmap is
+    // DK_NONE, and that is the click the strip used to refuse outright).
+    string nm = TH3LegLineOf(pnm);
+    DSTTh3Watch("enter", pnm, nm, wasDrag);
+    if(nm == "" || ObjectFind(0, nm) < 0) { DSTTh3Watch("refuse:name", pnm, nm, wasDrag); return false; }
+    if(DrawIsHTFObject(nm)) { DSTTh3Watch("refuse:htf", pnm, nm, wasDrag); return false; }   // HTF candles never toggle or open the strip
+    if(wasDrag) { DSTTh3Watch("refuse:wasDrag", pnm, nm, wasDrag); return false; }               // P-UI-113d: a drag-release never toggles
+    if(DrawStripDragLive()) { DSTTh3Watch("refuse:draglive", pnm, nm, wasDrag); return false; }   // P-UI-130: the terminal is still moving it
     //--- P-TOOL-DRAW-01 (2026-11-13): THE TERMINAL'S OWN TOOL OWNS THIS CLICK.
     //--- Scoped to a click that NAMES A FOREIGN DRAWING: a strip cell is DK_NONE and a
     //--- drawing of ours is `DrawIsIndicatorObject`, so neither can ever be refused here —
@@ -295,11 +339,13 @@ bool DrawStripClickToggle(const string nm, const bool wasDrag)
              "\" nat=" + IntegerToString((int)GestureNativeDrawAge()) +
              " nativ=\"" + GestureNativeDrawName() + "\" drag=" +
              IntegerToString(GestureGrabBlocked() ? 1 : 0));
+       DSTTh3Watch("refuse:native", pnm, nm, wasDrag);
        return false;
     }
-    if(g_PnlOpen >= 0) return false;        // modal card/mini owns clicks
+    if(g_PnlOpen >= 0) { DSTTh3Watch("refuse:modal", pnm, nm, wasDrag); return false; }        // modal card/mini owns clicks
     if(BaseKnotSessionActive() || TH3SessionActive() || TH3BaseMarkArmed() ||
-       LegMeasureSessionActive() || PathGestureLive() || g_waitingForCustomPriceClick) return false;
+       LegMeasureSessionActive() || PathGestureLive() || g_waitingForCustomPriceClick)
+    { DSTTh3Watch("refuse:session", pnm, nm, wasDrag); return false; }
     if(s_dsOpen)
     {
         if(nm == s_dsObj)
@@ -309,7 +355,7 @@ bool DrawStripClickToggle(const string nm, const bool wasDrag)
             // closed. Time-bounded (twin channels arrive milliseconds apart),
             // never token-counted: a stale token budget ate genuine clicks for
             // ten seconds. A genuine second click after the deadline closes.
-            if(DrawStripTwinSpent()) return DrawStripClickFamily();
+            if(DrawStripTwinSpent()) { DSTTh3Watch("close:twin", pnm, nm, wasDrag); return DrawStripClickFamily(); }
             // P-BK-148 (2026-11-02, user: «این بیس نات هم سلکت بودنش سریع خودکارمیره»):
             // THE CLOSE DROPS ONLY A SELECTION THE STRIP ITSELF OWNS. MEASURED on the
             // live frame (`biotak_diag_EURUSD_134362571361933142.txt`, one gesture, the
@@ -329,6 +375,7 @@ bool DrawStripClickToggle(const string nm, const bool wasDrag)
                   ((bool)ObjectGetInteger(0, nm, OBJPROP_SELECTED) ? "1" : "0"));
             DrawStripClose();
             DrawStripOpenerArm();   // this release's twin is spent, not a re-open
+            DSTTh3Watch("closed", pnm, nm, wasDrag);
             return DrawStripClickFamily();
         }
         // Switch candidate: validate BEFORE touching anything — panel buttons,
@@ -337,7 +384,7 @@ bool DrawStripClickToggle(const string nm, const bool wasDrag)
         DrawStripGearClose();   // switch: the gear panel serves one drawing; reopen it there if wanted
         DrawStripClose();
     }
-    if(!DrawStripOpen(nm)) return false;
+    if(!DrawStripOpen(nm)) { DSTTh3Watch("refuse:open", pnm, nm, wasDrag); return false; }
     // P-HR-06: the dot IS the ray's selection — no native flag to assert and no
     // repair poll to arm (that poll would redraw + log on every ray open).
     if(!DrawIsHRay(nm) && !DrawIsPathSeg(nm))
@@ -351,6 +398,7 @@ bool DrawStripClickToggle(const string nm, const bool wasDrag)
         if(DrawIsIndicatorObject(nm)) BaseKnotReselectByName(nm);
     }
     DrawStripOpenerArm();   // P-UI-113c: the click that opened it owns its twin
+    DSTTh3Watch("opened", pnm, nm, wasDrag);
     DrawStripDiagEmit("[drawstrip] click opened on \"" + nm + "\" selected=" +
           ((bool)ObjectGetInteger(0, nm, OBJPROP_SELECTED) ? "true" : "false"));
     return DrawStripClickFamily();
@@ -745,6 +793,11 @@ bool DrawStripOnEvent(const int id, const long &lparam, const double &dparam, co
          if(UIPeekClickClaim()) return true;
          // P-UI-113c: the opening press cycle owns its own events — all of them.
          bool openerSpent = DrawStripOpenerClickSpent();
+         // P-TH3-LEG-01k: a TH3 click that never reaches the toggle is a silent
+         // refusal too — the opener token above can eat it and leave no trace.
+         if(id == CHARTEVENT_OBJECT_CLICK && StringFind(sparam, TH3_PATTERN_PREFIX) == 0)
+            Print("[DST] objclick obj=", sparam, " spent=", (openerSpent ? 1 : 0),
+                  " open=", (s_dsOpen ? 1 : 0));
        // P-UI-113d: and this is where the BUTTON-UP's own fact is measured — a
        // release whose hand left its press point is the END OF A DRAG (of the
        // drawing, of the plate, or of the chart), never the "clicked away"
@@ -819,6 +872,10 @@ bool DrawStripOnEvent(const int id, const long &lparam, const double &dparam, co
        DrawHitCacheClear();   // the release pixel deserves a live answer, not the press memo
        int rx = (int)lparam, ry = (int)dparam;
        string relHit = DrawObjectAtCached(rx, ry);
+       // P-TH3-LEG-01l: the ring's pixel names the leg through the measure's own
+       // test — the walk refuses a bitmap, and this channel is the ONLY one a
+       // click on a dot reaches on this terminal.
+       if(relHit == "") relHit = TH3LegUnderPixel(rx, ry);
        string cyc = (DrawStripPressCycleLive() ? s_dsPressCycleObj : "");
        string nm = (relHit != "" ? relHit : cyc);
        bool edgeFresh = (s_dsPressEdgeMs != 0 && (int)(GetTickCount() - s_dsPressEdgeMs) < DSTRIP_PRESS_CYCLE_MS);

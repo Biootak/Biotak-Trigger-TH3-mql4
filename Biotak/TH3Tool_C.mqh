@@ -1,11 +1,9 @@
 // TH3Tool_C.mqh - TH3Tool.mqh split 2026-09-29: exact lines 2799-4226, byte-identical, zero renames.
 #ifndef TH3_TOOL_C_MQH
 #define TH3_TOOL_C_MQH
-
 // (The virtual selection and its Delete-key route retired with P-LM-17: the
 // line is MT4-selectable again, so the terminal's own Delete answers it and
 // the OBJECT_DELETE cascade sweeps the family.)
-
 // P-LM-13 — the MOTIONLESS click's release. A press/release without movement
 // emits NO MOUSE_MOVE at all (an MT4 fact the gesture layer already works
 // around with its poll shadow — the same fact bit the draw session's edge
@@ -54,7 +52,13 @@ bool LegMeasureEditMouse(const int mx, const int my, const string buttons)
     // P-LM-16b: the dots ride the chart in the pan's own event — BEFORE any
     // gate, because a drag-pan fires MOUSE_MOVE while no gesture of ours is
     // live (guarded writes: a still chart costs reads only)
+    uint rideT0 = GetTickCount();
     LegMeasureRideChart();
+    uint rideMs = GetTickCount() - rideT0;
+    // P-TH3-LEG-01f: the ride's own cost per mouse event — O(legs) projections;
+    // witnessed only when it hurts.
+    if(rideMs >= 10)
+        DrawStripDiagEmit(StringFormat("[LM] ride ms=%u legs=%d", rideMs, g_legCount));
 
     bool leftDown  = (StringFind(buttons, "1") >= 0);
     bool rightDown = (StringFind(buttons, "2") >= 0);
@@ -72,6 +76,10 @@ bool LegMeasureEditMouse(const int mx, const int my, const string buttons)
         if(rightDown) { LegMeasureDragAbort(); return true; }
         if(!leftDown) { LegMeasureDragEnd();   return true; }   // release = final
         ChartViewLockAssert();         // P-BK-14: re-assert every step (P-UI-90)
+        // P-TH3-LEG-01g: and the foreign leg's OWN hold rides the same event —
+        // MOUSE_SCROLL/AUTOSCROLL re-forced on drift, so a third writer that
+        // dropped the shared counter cannot leave the chart pannable mid-drag.
+        if(LegMeasureForeign(s_legDragBase)) TH3LegViewHold();
         // P-LM-21: from the FIRST held move on, MT4's native drag has no claim on
         // this line. The terminal armed it at the press (the line is SELECTABLE,
         // P-LM-17) and moves the trendline on its own paint schedule, while the
@@ -88,7 +96,16 @@ bool LegMeasureEditMouse(const int mx, const int my, const string buttons)
         {
             if(!s_legDragMoved &&
                (MathAbs(mx - s_legPressX) > 2 || MathAbs(my - s_legPressY) > 2))
+            {
                 s_legDragMoved = true;   // pixels, not ticks: a still hand is a click
+                // P-TH3-LEG-01f: the hold owns nothing but the ink — the
+                // pattern's dependents leave HERE, on the first real move, in
+                // ONE sweep; the release's one full pass brings them back at
+                // the committed anchors. A press that never moved past the
+                // threshold swept nothing and finishes nothing.
+                if(LegMeasureForeign(s_legDragBase) && !TH3LegSweepOwns(s_legDragBase))
+                    TH3LegDragBegin(s_legDragBase);
+            }
             if(s_legDragMoved) LegMeasureDragApply(curT, curP);
         }
         return true;
@@ -98,6 +115,10 @@ bool LegMeasureEditMouse(const int mx, const int my, const string buttons)
     // while any other modal gesture holds the chart (P-UI-90)
     if(g_legSess.active)    return false;
     if(ChartViewLockHeld()) return false;
+    // P-TH3-LEG-01c: the TH3 tool's own gestures own the press too — a TH3 leg
+    // sits in this registry now, and without this gate a click meant to place
+    // pivot A/B/C/D would be spent taking the leg instead (one hand, one owner).
+    if(TH3SessionActive() || TH3BaseMarkArmed()) return false;
 
 if(pressed)
      {
@@ -111,10 +132,20 @@ if(pressed)
          //--- let a stroke of the terminal's own tool walk away with it. The first press
          //--- TAKES the leg (its plate and handles light up, no anchor moves); the second
          //--- carries it. DECIDED, not detected — three measurements closed that road.
-         if(!GestureTakeAllowed(base))
+         // P-TH3-LEG-01f (2026-11-15): a FOREIGN leg carries on the FIRST
+         // press. P-UI-144's take exists so a measurement's plate can light
+         // before the hand moves; a TH3 leg has no plate — its dependents are
+         // swept by the drag itself — and the take press left the chart
+         // UNLOCKED with the selectable line natively draggable under the
+         // hand: the exact «چارت پشتش قفل نمیشه» report, plus a moved line
+         // whose store/caption/ladder never followed. LM_ keeps two-press.
+         if(!LegMeasureForeign(base) && !GestureTakeAllowed(base))
          {
             GestureTakeNote(base);
             LegMeasurePlateShow(base);
+            // P-TH3-LEG-01c: a foreign leg has no plate to light — its own TH3
+            // caption visit is the same «it heard the press» answer.
+            if(LegMeasureForeign(base)) TH3InfoVisitArm();
             return true;
          }
          // the press is ours: snapshot what the press found, take the view, and
@@ -136,13 +167,22 @@ if(pressed)
         }
         s_legPressX = mx; s_legPressY = my;
         ChartViewLockAcquire();          // P-UI-90: the drag owns scroll + ctx
+        // P-TH3-LEG-01g: the foreign leg holds the VIEW for the whole gesture,
+        // not just the shared counter — auto-scroll is recorded and forced down
+        // and both props are re-asserted on every held move (the box measure's
+        // own recipe), so neither a tick nor another owner's release can slide
+        // the chart under the hand.
+        if(LegMeasureForeign(base)) TH3LegViewLock();
+        // P-TH3-LEG-01f: the dependents' sweep moved OFF this press — it now
+        // runs on the FIRST REAL MOVE (the drag branch below), so a still
+        // click on a TH3 leg selects it for free instead of paying a
+        // delete+rebuild of the whole pattern.
+        DrawStripDiagEmit("[TH3-LEG] carry base=" + base + " lock=1");
         LegMeasurePlateShow(base);       // the readout rides the drag (and re-arms)
         return true;
     }
-
     return false;
 }
-
 // The preview's own teardown, in ONE place: the dashes leave here on every exit
 // from the draw gesture (release, cancel, ESC). `_prev_Arrow` is a retired name
 // (P-LM-12 swept the head) kept in the sweep so a preview mid-gesture from an
@@ -456,14 +496,18 @@ int TH3LegOwnerTF(const double legSize, const datetime anchor, bool &trusted)
 // loaded yet) refuses to write one.
 void LegMeasureReadout(const datetime t1, const double p1,
                        const datetime t2, const double p2,
-                       string &txt[], color &accent, int &ownerTF, bool &trusted)
+                       string &txt[], color &accent, int &ownerTF, bool &trusted,
+                       const datetime atTime = 0)
 {
     double pip = GetCachedPipSize();
     if(pip <= 0) pip = Point;
     double legSize = MathAbs(p2 - p1);
     trusted = true;
     // P-LM-25: the bar the leg's story ended on — every ATR below is read THERE.
-    datetime anchor = LegReadAnchor(t1, t2);
+    // P-TH3-LEG-01f: a caller may name that bar instead (the chart's LAST OBJECT
+    // anchor), which is how the TH3 caption reads its numbers at the time the
+    // ATR card is anchored to.
+    datetime anchor = (atTime > 0) ? atTime : LegReadAnchor(t1, t2);
 
     // the three reference TFs (H1=60, H4=240, D1=1440) whatever the CHART's TF
     // is: these three columns ARE the box's layout
@@ -491,9 +535,7 @@ void LegMeasureReadout(const datetime t1, const double p1,
     // the later bar above the earlier bar's is an up leg (green), below is a
     // down leg (red). ONE owner (P-LM-03): the line, the icons and the readout
     // all wear this answer, and the migration asks the same function.
-    double pEarly = (t1 < t2) ? p1 : p2;
-    double pLate  = (t1 < t2) ? p2 : p1;
-    accent = (pLate >= pEarly) ? LEG_BULL_INK : LEG_BEAR_INK;
+    accent = LegInkFor(t1, p1, t2, p2);   // P-TH3-LEG-02: the shared time-ordered rule
 
     ArrayResize(txt, LEG_INFO_LINES);
     txt[0] = StringFormat("H1: %d%% | H4: %d%% | D1: %d%%",
@@ -550,7 +592,6 @@ string LegMeasureDraw(datetime t1, double p1, datetime t2, double p2)
     bool   trusted = true;      // a live chart has the history: the box is printed as read
     LegMeasureReadout(t1, p1, t2, p2, legTxt, lnCol, ownerTF, trusted);
     LegReadWitness("draw", t1, t2, legTxt, ownerTF, trusted);   // P-LM-25: the anchor, flushed
-
     // ── the leg's ink: line + start dot + the head that points ALONG it (P-LM-05) ──
     LegMeasureInk(base, t1, p1, t2, p2, lnCol, true);
 
@@ -558,14 +599,12 @@ string LegMeasureDraw(datetime t1, double p1, datetime t2, double p2)
     //    its ONE owner in LegMeasureReadout above.
     LegMeasureTrack(base, legTxt, lnCol);   // the follower's cache holds the TEXT...
     LegMeasurePlateShow(base);              // ...and the plate owner places it (P-LM-09)
-
     // P-TH3-PB-OFF (2026-09-21): the finished leg is a measurement only — the
     // old coupling that stored it on the active pattern as pivotBaseTop/Bottom
     // and re-drew the ladder is retired with the drawn base.
     CalcAnchorRemember(LegReadAnchor(t1, t2), base);   // P-ANCHOR-LAST: newest committed leg owns the read
     return base;
 }
-
 // Handle MOUSE_MOVE during LegMeasure session.
 // sparam carries button flags: "1"=left held, "2"=right held (same encoding TH3Session uses).
 // Returns true when a completed draw happened (release after drag).
@@ -605,7 +644,7 @@ bool LegMeasureMouseMove(int mx, int my, const string buttons)
         // DIRECTION the drag is heading right now — the preview answers «سبز یا
         // قرمز؟» before the release, from the same two prices the committed leg
         // will hold, so what the hand is drawing is what the eye is reading.
-        color preCol = ((curP >= g_legSess.p1) ? LEG_BULL_INK : LEG_BEAR_INK);
+        color preCol = LegInkFor(g_legSess.t1, g_legSess.p1, curT, curP);   // P-TH3-LEG-02: preview wears the commit's own rule
         if(ObjectFind(0, "LM_prev_Line") < 0) {
             if(ObjectCreate(0, "LM_prev_Line", OBJ_TREND, 0,
                             g_legSess.t1, g_legSess.p1, curT, curP)) {
@@ -661,10 +700,19 @@ void TH3CompletePattern()
 {
     datetime tA, tB, tC, tD;
     double pA, pB, pC, pD;
-    if(!TH3SessionGetPoint(0, tA, pA)) return;
-    if(!TH3SessionGetPoint(1, tB, pB)) return;
-    if(!TH3SessionGetPoint(2, tC, pC)) return;
-    if(!TH3SessionGetPoint(3, tD, pD)) return;
+    // P-TH3-STEP-22: LEG = one impulse, two clicks — A=B=C collapse on start, D=end.
+    if(inpTH3DrawingMode == TH3_MODE_LEG) {
+        if(!TH3SessionGetPoint(0, tA, pA) || !TH3SessionGetPoint(1, tD, pD)) { ChartViewLockRelease(); return; }   // P-TH3-VLOCK
+        // P-TH3-LEG-TIP: the ladder starts at the tip (the later-in-time click),
+        // never at whichever end was clicked second. A=B=C is the move's start.
+        {
+            datetime te, tt; double pe, pt;
+            TH3LegOrderedAnchors(tA, pA, tD, pD, te, pe, tt, pt);
+            tA = te; pA = pe; tD = tt; pD = pt;
+        }
+        tB = tA; pB = pA; tC = tA; pC = pA;
+    } else if(!TH3SessionGetPoint(0, tA, pA) || !TH3SessionGetPoint(1, tB, pB) ||
+              !TH3SessionGetPoint(2, tC, pC) || !TH3SessionGetPoint(3, tD, pD)) { ChartViewLockRelease(); return; }   // P-TH3-VLOCK
 
     // P-TH3-FREQ-OFF (2026-11-14): the 3-wave auto-search is DORMANT. The
     // Quantum Gear engine (TH3Pivots_B) owns the step now; a searched
@@ -685,7 +733,8 @@ void TH3CompletePattern()
     //     GlobalVariableSet("Biotak_TH3FreqIdx_" + chartIdStr, g_th3FreqIndex);
     // }
 
-    string patternName = "ABCD_Pattern_" + IntegerToString((long)GetTickCount());
+    // P-TH3-STEP-22: legs keep ABCD_Pattern_ — the sweeps match that prefix.
+    string patternName = TH3_PATTERN_PREFIX + IntegerToString((long)GetTickCount());
     // P-TH3-D4: active FIRST, draw second. DrawABCDPattern gates the base
     // overlay on mpActive, so drawing before SetActive minted every new
     // pattern with BASE:idle on its first (and often only) paint.
@@ -697,6 +746,19 @@ void TH3CompletePattern()
     if(TH3PatternBuild(patternName, tA, pA, tB, pB, tC, pC, tD, pD, model)) {
         model.frequency = g_th3FreqOverride;
         TH3PatternStoreAdd(model);
+        // P-TH3-LEG-01c: this path builds the model by hand (the skeleton log
+        // needs it), so the foreign registry seat TH3RegisterPattern would
+        // take is taken here — a fresh LEG is draggable from its first frame.
+        if(TH3CoordsAreLeg(tA, pA, tB, pB, tC, pC))
+        {
+            LegMeasureRegisterForeign(patternName);
+            // P-TH3-LEG-01f (2026-11-15): the same LAST OBJECT contract the leg
+            // ruler has — a committed leg is the newest drawing, so the ATR
+            // read and the readout's anchor move to ITS bar (CalcAnchorRemember
+            // only takes the chart's anchor while the switch is armed; the Last
+            // pair is recorded either way, so arming later adopts this leg).
+            CalcAnchorRemember(LegReadAnchor(tA, tD), patternName);
+        }
         // Log the arrangement, not just the geometry. Without this the drawn
         // pattern's coordinate is computed and then never seen, which is how the
         // axes stayed unmeasurable in the first place.
@@ -711,7 +773,7 @@ void TH3CompletePattern()
     // P-TH3-PB-OFF (2026-09-21): the session ENDS here — the 5th stage (drag
     // the pivot base) is retired; the base is hand-typed in the TH3 TOOL card
     // (`inpTH3BaseRangePips` -> TH3ManualBaseStep -> TH3LockedStep Path 1).
-    g_th3Session.state = TH3_SESSION_IDLE;
+    g_th3Session.state = TH3_SESSION_IDLE; ChartViewLockRelease();   // P-TH3-VLOCK: the session's own acquire ends with the pattern
     TH3HoverGuardReset();   // P-TH3-PERF-03
     ThrottledChartRedraw();
 }
@@ -723,400 +785,76 @@ void TH3CompletePattern()
 // is hand-typed now (`inpTH3BaseRangePips`), so there is no gesture, no draft
 // and no skip. History in git log.
 
+
 //+------------------------------------------------------------------+
-//| P-TH3-PB-UI (2026-09-21) — MARK THE BASE IN TWO CLICKS (key B).  |
-//| Typing the number is exact but slow, and the retired press-drag   |
-//| fought the terminal's own pan (P-TH3-PB-DRAG). Two clicks hold NO |
-//| button, so scroll/pan stays free between them: B arms, click 1    |
-//| pins one edge, scroll back as far as needed, click 2 pins the     |
-//| other edge — the height lands in BASE PIPS (saved) and the ladder |
-//| re-steps. Right-click or B cancels. A commit draws ONE persistent |
-//| editor band (below): dragging its anchors IS the resize — native  |
-//| MT4, nothing to chase. The panel row stays as the exact-typing    |
-//| fallback; both write the same ONE number. One gesture at a time:  |
-//| arming refuses while a draw or a leg session owns the clicks.     |
+//| CHARTEVENT_OBJECT_CLICK — WHICH PATTERN A CLICK NAMES (TH3 owner).|
+//| Moved here from EventHandlers_Router (P-SIZE-1500): the router is |
+//| a dispatcher, this is the TH3 tool's own rule.                   |
 //+------------------------------------------------------------------+
-#define TH3_BASE_EDITOR   "TH3_BaseEditor"
-#define TH3_BASE_MARK_1   "TH3_BaseMark_1"
-
-bool     s_th3BaseMarkArmed = false;
-bool     s_th3BaseMarkHas1  = false;
-datetime s_th3BaseMarkT1    = 0;
-double   s_th3BaseMarkP1    = 0.0;
-// P-TH3-PB-DRAG (2026-09-22): press-drag-release, MT4-native. The click-click
-// fallback stays on the CLICK channel (a motionless press emits no move).
-bool     s_bmDragDown  = false;   // press held inside an armed mark
-bool     s_bmDragMoved = false;   // a held move was seen (else it is a click)
-bool     s_bmEditorWas = false;   // a committed band stood before arming
-datetime s_bmPrevT     = 0;       // preview dust gate: move only on change
-double   s_bmPrevP     = 0.0;
-bool     s_bmViewLockHeld = false;   // P-TH3-PB-LOCK: the press-drag owns scroll+ctx
-// P-TH3-PB-DRAG-LOCK (2026-09-22): the BAND's own anchor drag owns the view
-// too. MT4 fires CHARTEVENT_OBJECT_DRAG continuously while the user resizes
-// the committed band, and the chart was panning under the hand because no
-// owner held the lock — the press-drag path's `s_bmViewLockHeld` only covers
-// the initial two-click / press-drag DRAW, not the resize. The lock is
-// acquired on the FIRST drag event for the band and released on the next
-// mouse-move that carries no button-down (a motionless release never emits
-// MOUSE_MOVE, the P-BK-03 / P-LM-13 fact, so the release ride lives on the
-// CHARTEVENT_CLICK that always arrives — see TH3BandDragViewRelease path).
-bool     s_bandDragLive    = false;   // a band-anchor drag owns the view lock
-string   s_bandDragName    = "";      // the band's own name (TH3_BaseEditor)
-uint     s_bandDragMs      = 0;       // last OBJECT_DRAG seen (heartbeat)
-bool     s_bandDragLockHeld = false;  // raw lock held by THIS gesture
-// P-TH3-BAND-PRESS (2026-09-22): the press EDGE on the move stream, so the
-// band's gesture owns the view from the press, not from the first
-// OBJECT_DRAG — between the two the terminal had already begun the pan
-// («چرا پشت قفل نیست اسکرولش»: aiming at the band's anchors at working zoom,
-// a press that misses by a hair starts the chart scrolling under the hand).
-bool     s_bandPressDown   = false;   // left button seen down on the move stream
-
-bool TH3BaseMarkArmed() { return s_th3BaseMarkArmed; }
-
-// P-TH3-PB-LOCK (2026-09-22) — the press-drag's view ownership, named for
-// ChartLockIntended (the P-LM-11/P-BK-62 rule): without this term the 250 ms
-// reconcile reads our lock as a LEAK and hands scroll back under the hand
-// mid-drag — exactly the pan the lock exists to stop («اسکرول پشتش قفل
-// باشه که راحت بتونم بکشم مثل بقیه»). ARMED-but-idle stays FREE on purpose:
-// the two-click mode scrolls between its clicks (P-TH3-PB-UI).
-bool TH3BaseMarkViewOwned() { return s_bmViewLockHeld; }
-
-// ONE release per acquire: every end of the gesture funnels here — the move
-// stream's release edge, a cancel (right-click/B/leg-meter/draw steal), and
-// the CLICK that carries a release no move ever reported (P-LM-13).
-void TH3BaseMarkViewRelease()
+void TH3OnChartClick(const string sparam)
 {
-    if(!s_bmViewLockHeld) return;
-    s_bmViewLockHeld = false;
-    ChartViewLockRelease();
-}
-
-void TH3BaseMarkToggle()
-{
-    if(s_th3BaseMarkArmed) { TH3BaseMarkCancel("toggle"); return; }
-    if(IsIndicatorHidden()) return;   // P-UI-160b: the F mute owns the chart — no base mark under it
-    if(TH3SessionActive() || LegMeasureSessionActive()) return;   // clicks are owned; B waits its turn
-    s_th3BaseMarkArmed = true;
-    s_th3BaseMarkHas1  = false;
-    s_bmDragDown = false; s_bmDragMoved = false;
-    s_bmEditorWas = (ObjectFind(0, TH3_BASE_EDITOR) >= 0);
-    s_bmPrevT = 0; s_bmPrevP = 0.0;
-    Print("TH3: base mark armed - press-drag-release (or two clicks: edge 1, scroll, edge 2). Right-click cancels.");
-}
-
-void TH3BaseMarkCancel(const string why)
-{
-    s_th3BaseMarkArmed = false;
-    s_th3BaseMarkHas1  = false;
-    s_bmDragDown = false; s_bmDragMoved = false;
-    TH3BaseMarkViewRelease();    // P-TH3-PB-LOCK: a cancel ends the drag's lock too
-    ObjectDelete(0, TH3_BASE_MARK_1);
-    // P-TH3-PB-DRAG: a cancelled drag leaves no ghost band -- a committed one
-    // is re-projected around the panel value, a preview one is dropped.
-    TH3BaseEditorSync();
-    Print("TH3: base mark cancelled (", why, ")");
-    ThrottledChartRedraw();
-}
-
-// The commit: two edges -> BASE PIPS (saved) -> editor band -> re-step.
-void TH3BaseMarkCommit(const datetime t1, const double p1,
-                       const datetime t2, const double p2)
-{
-    double pip = GetCachedPipSize();
-    if(pip <= 0) pip = Point;
-    double bpips = TH3BasePipsFromPrices(p1, p2, pip);
-    if(bpips < 1.0) {
-        Print("TH3: base mark ignored - edges less than 1 pip apart, click again.");
-        return;   // stay armed on the SAME first edge
-    }
-    g_th3BaseRangePips = bpips;
-    s_th3BaseMarkArmed = false;
-    s_th3BaseMarkHas1  = false;
-    s_bmDragDown = false; s_bmDragMoved = false;
-    s_bmPrevT = 0; s_bmPrevP = 0.0;
-    ObjectDelete(0, TH3_BASE_MARK_1);
-    RuntimeSettingsSaveOverridesThrottled();   // OV_PBP now
-    TH3BaseEditorShow(t1, p1, t2, p2);
-    UpdateAllTH3Objects();   // re-steps every pattern (ends in a repaint)
-    Print("TH3: base marked - ", DoubleToString(bpips, 1), " pips (BASE PIPS saved).");
-}
-
-// Edge 1, shared by the click fallback and the drag press: snap like a
-// placed pivot (P-TH3-P6), pin, show the "1" tag.
-void TH3BaseMarkPinEdge1(datetime ct, double cp)
-{
-    if(inpTH3AutoPivots) TH3PivotSnap(ct, cp);
-    s_th3BaseMarkT1 = ct; s_th3BaseMarkP1 = cp;
-    s_th3BaseMarkHas1 = true;
-    if(!ObjectMove(0, TH3_BASE_MARK_1, 0, ct, cp)) {
-        if(ObjectCreate(0, TH3_BASE_MARK_1, OBJ_TEXT, 0, ct, cp)) {
-            ObjectSetString(0, TH3_BASE_MARK_1, OBJPROP_TEXT, "1");
-            ObjectSetInteger(0, TH3_BASE_MARK_1, OBJPROP_COLOR, TH3SessionPointInk());
-            ObjectSetInteger(0, TH3_BASE_MARK_1, OBJPROP_FONTSIZE, 10);
-            ObjectSetInteger(0, TH3_BASE_MARK_1, OBJPROP_SELECTABLE, false);
+    if(StringFind(sparam, "ABCD_Pattern_") == 0)
+    {
+        string patternName = "";
+        int suffixPos = -1;
+        if(StringFind(sparam, "_Point_") > 0) suffixPos = StringFind(sparam, "_Point_");
+        else if(StringFind(sparam, "_Label_") > 0) suffixPos = StringFind(sparam, "_Label_");
+        else if(StringFind(sparam, "_Line_") > 0) suffixPos = StringFind(sparam, "_Line_");
+        else if(StringFind(sparam, "_Target_") > 0) suffixPos = StringFind(sparam, "_Target_");
+        else if(StringFind(sparam, "_Zone") > 0) suffixPos = StringFind(sparam, "_Zone");
+        else
+        {
+            // P-TH3-LEG-CLICK (2026-11-15): a LEG's only selectable ink is
+            // `<base>_Line` (LegMeasureInk, P-TH3-LEG-01) and `_Line_` above does
+            // NOT match it — no trailing underscore. The click fell through with
+            // the FULL object name as the "pattern", so SetActiveABCDPattern armed
+            // a base that does not exist: every real family's ladder was masked
+            // and its caption plate dropped («روی لگ کلیک میکنم ... بد فرم میشه»).
+            int nl = StringLen(sparam);
+            if(nl > 5 && StringSubstr(sparam, nl - 5) == "_Line") suffixPos = nl - 5;
+            // P-TH3-LEG-01h: the leg's three rings are SELECTABLE now (they are
+            // the press catcher that stops MT4's drag-pan), so a click can name
+            // `_H1`/`_H2`/`_Mid` — they reduce to the family like any other
+            // member. Without this the full object name armed a base that does
+            // not exist (the same defect P-TH3-LEG-CLICK closed for `_Line`).
+            else if(nl > 3 && (StringSubstr(sparam, nl - 3) == "_H1" ||
+                               StringSubstr(sparam, nl - 3) == "_H2")) suffixPos = nl - 3;
+            else if(nl > 4 && StringSubstr(sparam, nl - 4) == "_Mid") suffixPos = nl - 4;
         }
-    }
-    ThrottledChartRedraw();
-}
-
-//+------------------------------------------------------------------+
-//| P-TH3-PB-DRAG (2026-09-22) -- PRESS-DRAG-RELEASE, MT4-NATIVE.    |
-//| B arms; press pins edge 1, held moves stretch a live preview     |
-//| band (the committed editor itself), release commits edge 2.      |
-//| A motionless press/release emits no move (P-LM-13), so pure      |
-//| clicks never reach this path and stay on TH3BaseMarkClick.       |
-//+------------------------------------------------------------------+
-void TH3BaseMarkDragPress(const int mx, const int my)
-{
-    int subWin; datetime ct; double cp;
-    if(!ChartXYToTimePrice(0, mx, my, subWin, ct, cp)) return;
-    if(subWin != 0) return;   // the panel is not a base edge
-    TH3BaseMarkPinEdge1(ct, cp);
-    s_bmDragDown = true; s_bmDragMoved = false;
-    s_bmPrevT = ct; s_bmPrevP = cp;
-    s_bmViewLockHeld = true; ChartViewLockAcquire();   // P-TH3-PB-LOCK: the drag owns scroll+ctx
-}
-
-void TH3BaseMarkDragMove(const int mx, const int my)
-{
-    int subWin; datetime ct; double cp;
-    if(!ChartXYToTimePrice(0, mx, my, subWin, ct, cp)) return;
-    if(subWin != 0) return;
-    ChartViewLockAssert();   // P-BK-14: a third writer can flip the props mid-gesture
-    s_bmDragMoved = true;
-    if(ct == s_bmPrevT && cp == s_bmPrevP) return;   // dust gate: move only on change
-    s_bmPrevT = ct; s_bmPrevP = cp;
-    TH3BaseEditorShow(s_th3BaseMarkT1, s_th3BaseMarkP1, ct, cp);
-    ThrottledChartRedraw();
-}
-
-void TH3BaseMarkDragRelease(const int mx, const int my)
-{
-    s_bmDragDown = false;
-    TH3BaseMarkViewRelease();    // P-TH3-PB-LOCK: button up, lock back — held or not
-    if(!s_bmDragMoved) return;   // a click, not a drag: the CLICK channel owns it
-    s_bmDragMoved = false;
-    int subWin; datetime ct; double cp;
-    if(!ChartXYToTimePrice(0, mx, my, subWin, ct, cp) || subWin != 0) return;
-    if(inpTH3AutoPivots) TH3PivotSnap(ct, cp);
-    TH3BaseMarkCommit(s_th3BaseMarkT1, s_th3BaseMarkP1, ct, cp);
-}
-
-void TH3BaseMarkClick(const int mx, const int my)
-{
-    int subWin; datetime ct; double cp;
-    if(!ChartXYToTimePrice(0, mx, my, subWin, ct, cp)) return;
-    // P-TH3-P6: an edge snaps exactly like a placed pivot, so the marked base
-    // measures the same candles the detector read.
-    if(!s_th3BaseMarkHas1) {
-        TH3BaseMarkPinEdge1(ct, cp);
+        if(suffixPos > 0) patternName = StringSubstr(sparam, 0, suffixPos);
+        else              patternName = sparam;
+        if(suffixPos > 0 && StringSubstr(sparam, StringLen(sparam) - 5) == "_Line")
+        {
+            DrawStripDiagEmit("[TH3-LEG] click obj=" + sparam + " base=" + patternName);
+            LegMeasureRideChart();   // P-TH3-LEG-01c: the selection face lands in THIS event (the registry owns the leg now)
+        }
+        // P-TH3-INFO-13b (2026-11-15): A CLICK ON THE ACTIVE LEG IS THE ASK FOR ITS
+        // READOUT. The caption is a timed visitor (inpModeLabelDuration, P-TH3-INFO-13)
+        // and `SetActiveABCDPattern` returns early for the name that is ALREADY active,
+        // so the second click could never bring it back — the report was exactly that:
+        // «لیبل اطلاعات فقط یکبار همون اول نشون میده». The family's one owner re-lights
+        // rows + plate and re-arms the visit; the P-TH3-DEL4 dismiss latch still outranks
+        // it inside (a readout a hand deleted never comes back).
+        if(patternName != "" && patternName == g_activeABCDPattern)
+        {
+            TH3InfoFamilySetVisible(patternName, true);
+            ThrottledChartRedraw();
+            return;
+        }
+        if(patternName != "") SetActiveABCDPattern(patternName);
         return;
     }
-    if(inpTH3AutoPivots) TH3PivotSnap(ct, cp);
-    TH3BaseMarkCommit(s_th3BaseMarkT1, s_th3BaseMarkP1, ct, cp);
+    // P-TH3-BANDSEL (2026-09-22): the TH3 tool's OWN objects are not a
+    // deselection. Clicking the base editor band — and the click echo that
+    // follows EVERY band drag's button-up — fell in here, blanked the active
+    // pattern, masked its ladder and dropped its caption plate, and the next
+    // band re-step redraw kept them dark: the whole ABCD read as deleted
+    // («بیس مبنا که میکشم ... باعث حذف abcd میشه»). The band, its "1" tag, the
+    // P6 pivot triangles and the TH3_BASE_ base overlay are the pattern's own
+    // tooling — a click on any of them is a no-op here.
+    if(StringFind(sparam, "TH3_") != 0) SetActiveABCDPattern("");
 }
 
-//+------------------------------------------------------------------+
-//| P-TH3-PB-UI — THE EDITOR BAND: ONE OBJECT, NATIVE RESIZE.        |
-//| The band visualises the ONE number (BASE PIPS) on the chart. Its |
-//| anchors are native MT4: selecting it shows the terminal's own     |
-//| squares, dragging one resizes, and OBJECT_DRAG recomputes the     |
-//| number from the live anchors (writing everything EXCEPT the band  |
-//| itself — writing a natively-dragged object cancels its drag, the  |
-//| measured MT4 fact). Deleting the band = back to OFF (0). The      |
-//| panel row re-projects the band around its own centre, so typing   |
-//| never moves it somewhere else. Times are display only: only the   |
-//| two PRICES feed the number.                                       |
-//+------------------------------------------------------------------+
-void TH3BaseEditorShow(const datetime t1, const double p1,
-                       const datetime t2, const double p2)
-{
-    double top = MathMax(p1, p2), bot = MathMin(p1, p2);
-    if(top - bot <= 0) return;
-    // P-TH3-PERF-06: move-first — the write IS the existence test.
-    if(!ObjectMove(0, TH3_BASE_EDITOR, 0, t1, top)) {
-        if(!ObjectCreate(0, TH3_BASE_EDITOR, OBJ_RECTANGLE, 0, t1, top, t2, bot)) return;
-        ObjectSetInteger(0, TH3_BASE_EDITOR, OBJPROP_COLOR, TH3InkForChart(inpTH3Color));
-        ObjectSetInteger(0, TH3_BASE_EDITOR, OBJPROP_STYLE, STYLE_DOT);
-        ObjectSetInteger(0, TH3_BASE_EDITOR, OBJPROP_WIDTH, 1);
-        ObjectSetInteger(0, TH3_BASE_EDITOR, OBJPROP_FILL, false);
-        ObjectSetInteger(0, TH3_BASE_EDITOR, OBJPROP_BACK, false);
-        ObjectSetInteger(0, TH3_BASE_EDITOR, OBJPROP_SELECTABLE, true);
-        ObjectSetString(0, TH3_BASE_EDITOR, OBJPROP_TOOLTIP, "TH3 base - drag an anchor to resize (BASE PIPS follows)");
-        ObjectMove(0, TH3_BASE_EDITOR, 1, t2, bot);
-    } else {
-        ObjectMove(0, TH3_BASE_EDITOR, 1, t2, bot);
-    }
-}
-
-// A typed (or restored) number -> band. Keeps the band's own times and
-// centre, applies the new height around them; builds the band when missing.
-void TH3BaseEditorSync()
-{
-    if(g_th3BaseRangePips <= 0) { ObjectDelete(0, TH3_BASE_EDITOR); return; }
-    double pip = GetCachedPipSize();
-    if(pip <= 0) pip = Point;
-    double h = g_th3BaseRangePips * pip;
-    if(h <= 0) return;
-    datetime t1 = 0, t2 = 0;
-    double center = 0;
-    if(ObjectFind(0, TH3_BASE_EDITOR) >= 0) {
-        t1 = (datetime)ObjectGetInteger(0, TH3_BASE_EDITOR, OBJPROP_TIME, 0);
-        double a = ObjectGetDouble(0, TH3_BASE_EDITOR, OBJPROP_PRICE, 0);
-        t2 = (datetime)ObjectGetInteger(0, TH3_BASE_EDITOR, OBJPROP_TIME, 1);
-        double b = ObjectGetDouble(0, TH3_BASE_EDITOR, OBJPROP_PRICE, 1);
-        if(t1 <= 0 || t2 <= 0 || a <= 0 || b <= 0) return;
-        center = 0.5 * (a + b);
-    } else {
-        // No band yet: park it on the active pattern's D, else the last bars.
-        TH3Pattern pat;
-        if(g_activeABCDPattern != "" && TH3PatternStoreGet(g_activeABCDPattern, pat)
-           && pat.C.time > 0 && pat.D.time > 0 && pat.D.price > 0) {
-            t1 = pat.C.time; t2 = pat.D.time; center = pat.D.price;
-        } else {
-            int lastBar = MathMax(0, Bars(NULL, 0) - 1);
-            t2 = iTime(NULL, 0, 0);
-            t1 = iTime(NULL, 0, MathMin(10, lastBar));
-            center = iClose(NULL, 0, 0);
-            if(center <= 0) center = Bid;
-        }
-        if(t1 <= 0 || t2 <= 0 || center <= 0) return;
-    }
-    TH3BaseEditorShow(t1, center + 0.5 * h, t2, center - 0.5 * h);
-}
-
-// Native resize: read the LIVE anchors (never write the band here) and let
-// the number follow once it moved half a pip — a drag then re-steps without
-// stuttering on dust.
-// P-TH3-PB-DRAG-LOCK (2026-09-22): the BAND's own anchor drag owns the
-// view-lock too. MT4 fires CHARTEVENT_OBJECT_DRAG continuously while the
-// user resizes the committed band, and the chart was panning under the
-// hand because no owner held the lock — the press-drag path's
-// `s_bmViewLockHeld` only covers the initial two-click / press-drag DRAW,
-// not the resize. The lock is acquired on the FIRST drag event for the band
-// and released on the next mouse-move with no button-down (a motionless
-// release never emits MOUSE_MOVE — the P-BK-03 / P-LM-13 fact — so the
-// release ride lives on CHARTEVENT_CLICK and the timer net too).
-void TH3BaseEditorOnDrag()
-{
-    if(ObjectFind(0, TH3_BASE_EDITOR) < 0) return;
-    if(!s_bandDragLockHeld)
-    {
-        s_bandDragLive = true;
-        s_bandDragName = TH3_BASE_EDITOR;
-        s_bandDragMs = GetTickCount();
-        s_bandDragLockHeld = true;
-        ChartViewLockAcquire();
-    }
-    else
-    {
-        ChartViewLockAssert();   // P-BK-14: a third writer can flip the props mid-drag
-        s_bandDragMs = GetTickCount();
-    }
-    double a = ObjectGetDouble(0, TH3_BASE_EDITOR, OBJPROP_PRICE, 0);
-    double b = ObjectGetDouble(0, TH3_BASE_EDITOR, OBJPROP_PRICE, 1);
-    double pip = GetCachedPipSize();
-    if(pip <= 0) pip = Point;
-    double bpips = TH3BasePipsFromPrices(a, b, pip);
-    if(bpips <= 0) return;
-    if(MathAbs(bpips - g_th3BaseRangePips) < 0.5) return;   // dust
-    g_th3BaseRangePips = bpips;
-    RuntimeSettingsSaveOverridesThrottled();   // OV_PBP now
-    UpdateAllTH3Objects();
-}
-
-// THE release path for the band-anchor drag's own view-lock. One funnel for
-// every end of the gesture: the OBJECT_DRAG idle heartbeat (the 250 ms
-// watchdog tick path), a CHARTEVENT_CLICK on the band (button-up with no
-// trailing MOUSE_MOVE — P-BK-03), the band's own delete
-// (TH3BaseEditorOnDelete clears the drag latch too), and the button-up
-// channel inside CHARTEVENT_MOUSE_MOVE.
-void TH3BaseBandDragViewRelease()
-{
-    if(!s_bandDragLockHeld) return;
-    s_bandDragLockHeld = false;
-    s_bandDragLive = false;
-    s_bandDragName = "";
-    ChartViewLockRelease();
-}
-
-// Lock-ownership accessor for ChartLockIntended (BiotakPanels.mqh). Named
-// so the 250 ms reconcile sees the band's gesture the same way the
-// press-drag's own view lock, the custom-price drag, the leg meter, and
-// BaseKnot each name their own (P-TH3-PB-DRAG-LOCK, the P-LM-11 / P-BK-62
-// rule).
-bool TH3BaseBandDragViewOwned() { return s_bandDragLockHeld; }
-
-// P-TH3-BAND-PRESS (2026-09-22) — DID THIS PRESS LAND ON THE BAND?
-// Screen-pixel hit test off the band's LIVE anchors, in the same shape
-// BaseKnotTool's box hit test uses (one read-only ChartTimePriceToXY pair per
-// corner). The band is OBJ_RECTANGLE with FILL=false, so MT4 itself only grabs
-// its OUTLINE — the corridor below mirrors that: a press inside the hollow
-// middle belongs to the chart (it must keep panning), a press on the outline
-// or within TH3_BAND_HIT px of it belongs to the band, and the view lock is
-// taken at that edge — before MT4 has decided what the gesture is.
-#define TH3_BAND_HIT 6   // px of corridor around the band's outline
-
-bool TH3BaseBandPressHit(const int mx, const int my)
-{
-    if(ObjectFind(0, TH3_BASE_EDITOR) < 0) return false;
-    datetime t1 = (datetime)ObjectGetInteger(0, TH3_BASE_EDITOR, OBJPROP_TIME, 0);
-    datetime t2 = (datetime)ObjectGetInteger(0, TH3_BASE_EDITOR, OBJPROP_TIME, 1);
-    double p1 = ObjectGetDouble(0, TH3_BASE_EDITOR, OBJPROP_PRICE, 0);
-    double p2 = ObjectGetDouble(0, TH3_BASE_EDITOR, OBJPROP_PRICE, 1);
-    if(t1 <= 0 || t2 <= 0 || p1 <= 0 || p2 <= 0) return false;
-    int x1, y1, x2, y2;
-    if(!ChartTimePriceToXY(0, 0, t1, p1, x1, y1)) return false;
-    if(!ChartTimePriceToXY(0, 0, t2, p2, x2, y2)) return false;
-    int left = MathMin(x1, x2), right = MathMax(x1, x2);
-    int top  = MathMin(y1, y2), bot   = MathMax(y1, y2);
-    bool inOuter = (mx >= left - TH3_BAND_HIT && mx <= right + TH3_BAND_HIT
-                    && my >= top - TH3_BAND_HIT && my <= bot + TH3_BAND_HIT);
-    if(!inOuter) return false;
-    bool inInner = (mx >= left + TH3_BAND_HIT && mx <= right - TH3_BAND_HIT
-                    && my >= top + TH3_BAND_HIT && my <= bot - TH3_BAND_HIT);
-    return !inInner;   // the outline corridor only — the hollow middle is the chart's
-}
-
-// Deleting the band = back to OFF. Only when it is REALLY gone: the sync
-// above is move-first (never delete-then-create), so a missing band here is
-// the user's own Delete, not ours.
-void TH3BaseEditorOnDelete()
-{
-    // P-TH3-PB-DRAG-LOCK: the band is gone, so any in-flight drag is too —
-    // hand the view back the moment we see its absence, or the lock leaks
-    // until the 250 ms reconcile runs.
-    if(s_bandDragLockHeld) {
-        s_bandDragLockHeld = false;
-        s_bandDragLive = false;
-        s_bandDragName = "";
-        ChartViewLockRelease();
-    }
-    if(ObjectFind(0, TH3_BASE_EDITOR) >= 0) return;
-    if(g_th3BaseRangePips <= 0) return;
-    g_th3BaseRangePips = 0.0;
-    RuntimeSettingsSaveOverridesThrottled();
-    UpdateAllTH3Objects();
-    Print("TH3: base editor deleted - BASE PIPS back to OFF (pattern TF ATR).");
-}
-
-// Heartbeat net: a band-anchor drag that never emits a button-up MOUSE_MOVE
-// (a stuck terminal, an off-chart release) keeps its lock until the next
-// OBJECT_DRAG arrives — and if NONE arrives, the 250 ms tick path is the
-// only thing that can heal it. Called from OnTimer (Full entry only).
-void TH3BaseBandDragHeartbeat()
-{
-    if(!s_bandDragLockHeld) return;
-    uint nowMs = GetTickCount();
-    // 1.5 s of idle = dead drag. The custom-price and step-1 heals use the
-    // same window (P-UI-98e / P-UI-98k precedent).
-    if(nowMs - s_bandDragMs > 1500) {
-        s_bandDragLockHeld = false;
-        s_bandDragLive = false;
-        s_bandDragName = "";
-        ChartViewLockRelease();
-    }
-}
 
 //+------------------------------------------------------------------+
 //| Unified mouse/key event dispatcher for the TH3 drawing tool.     |
@@ -1139,13 +877,39 @@ void OnABCDMouseEvent(int id, long lparam, double dparam, string sparam) {
     // ObjectFind per move so the press edge can claim the view before the
     // terminal starts the pan. Idle charts with no band skip all of it.
     if(id == CHARTEVENT_MOUSE_MOVE && !TH3SessionActive() && !TH3BaseMarkArmed()
-       && !s_bandDragLockHeld && ObjectFind(0, TH3_BASE_EDITOR) < 0) return;
+       && !s_bandDragLockHeld && ObjectFind(0, TH3_BASE_EDITOR) < 0
+       && g_th3DragPoint == "") return;   // live gestures own the release edge
+
+    // P-TH3-VLOCK (2026-11-15): the armed PLACING session re-asserts the view on
+    // every held step — P-BK-14's rule (a third writer can flip the prop back
+    // mid-gesture) applied to the one gesture that takes this lock at ARM and
+    // then lives across many events. Read-guarded: two reads, a write only on
+    // drift, and a no-op while the session holds nothing.
+    if(id == CHARTEVENT_MOUSE_MOVE && TH3SessionActive()) ChartViewLockAssert();
 
     // ---- Mouse move: right-click cancel, left-click placement ----
     if(id == CHARTEVENT_MOUSE_MOVE) {
         int mouseState = (int)StringToInteger(sparam);
         bool rightButtonDown = (mouseState & 2) == 2;
         bool leftButtonDown = (mouseState & 1) == 1;
+
+        // P-TH3-DRAG-01: a held move keeps the drag alive — the heartbeat only
+        // answers a terminal that stopped talking altogether.
+        if(g_th3DragPoint != "" && leftButtonDown) g_th3DragMs = GetTickCount();
+
+        // P-TH3-DRAG-01 — THE RELEASE PASS. The marker was left to the terminal
+        // for the whole drag; now the committed anchors seat it again (the arrow
+        // sits just outside its candle, the pivot's price is the anchor).
+        if(g_th3DragPoint != "" && !leftButtonDown)
+        {
+            string dragBase = TH3FamilyBaseOf(g_th3DragPoint);
+            g_th3DragPoint = "";
+            g_th3DragMs = 0;
+            TH3Pattern rp;
+            if(dragBase != "" && TH3PatternStoreGet(dragBase, rp))
+                DrawABCDPattern(dragBase, rp.A.time, rp.A.price, rp.B.time, rp.B.price,
+                                rp.C.time, rp.C.price, rp.D.time, rp.D.price);
+        }
 
         // P-TH3-PB-OFF: no base stage — a right-click during PLACING cancels.
         // P-TH3-PB-UI: a right-click cancels an armed base mark too (scrolling
@@ -1220,6 +984,13 @@ void OnABCDMouseEvent(int id, long lparam, double dparam, string sparam) {
             // same candles the detector read (fractal consistency by construction).
             if(inpTH3AutoPivots) TH3PivotSnap(clickTime, clickPrice);
 
+            // P-TH3-VLOCK: the number the report turns on. A press taken with the
+            // prop at 0 and a chart that STILL pans means MOUSE_SCROLL is not the
+            // whole mechanism and the hunt moves to the terminal's draw rule.
+            DrawStripDiagEmit(StringFormat("[TH3-VLOCK] press n=%d scroll=%d held=%d",
+                                           g_th3Session.pointCount,
+                                           (int)ChartGetInteger(0, CHART_MOUSE_SCROLL),
+                                           (ChartViewLockHeld() ? 1 : 0)));
             TH3SessionAddPoint(clickTime, clickPrice);
             if(g_th3Session.state == TH3_SESSION_COMPLETE) {
                 TH3CompletePattern();
@@ -1281,7 +1052,7 @@ void OnABCDMouseEvent(int id, long lparam, double dparam, string sparam) {
         return;
     }
 
-    // ---- Drag points A/B/C with smart OHLC snapping ----
+    // ---- Drag the family's anchors: the two ends, and a LEG's body ----
     if(id == CHARTEVENT_OBJECT_DRAG) {
         // P-UI-100 (2026-09-22): WHILE THIS TOOL DRAGS ITS OWN OBJECT, NO HAND-SET
         // LINE MAY STAY SELECTED. This drag is a chart drag like any other — MT4
@@ -1296,78 +1067,118 @@ void OnABCDMouseEvent(int id, long lparam, double dparam, string sparam) {
         // the number follows (never write the band mid-drag: writing a
         // natively-dragged object cancels its drag, the measured MT4 fact).
         if(sparam == TH3_BASE_EDITOR) { TH3BaseEditorOnDrag(); return; }
-        if(StringFind(sparam, "ABCD_Pattern_") == 0 && StringFind(sparam, "_Point_") > 0) {
+
+        // P-TH3-DRAG-01 (2026-11-15) — THE DRAG MOVES AN ANCHOR, NOT A PIXEL.
+        //
+        // MEASURED (the user's report): «جابه جا و درگش که میکنم کلا مشکل داره».
+        // Two defects, both in the old body:
+        //   * it read the dragged MARKER's price as the new pivot, and that marker
+        //     is painted OUTSIDE its candle (TH3PointSeatPrice, >= 10 pips). So every
+        //     event re-added the paint offset to the anchor and the leg walked away
+        //     from the hand instead of following it;
+        //   * it wrote the marker (snap write) and the whole family (Draw) in the
+        //     same event, and a write to a natively dragged object CANCELS that
+        //     drag — the gesture died after one move.
+        // Now: the old seat is recomputed with the SAME owner the paint uses, the
+        // travel (cursor - old seat) moves the ANCHOR, and the marker itself is
+        // left to the terminal until the release re-seats it (g_th3DragPoint).
+        // P-TH3-LEG-01: a LEG's body and ends are the ring gesture's (TH3Tool_
+        // LegDrag — screen hit test, no native drag), so this native channel
+        // answers the ABCD arrows alone: one owner per gesture.
+        string dragBase = "";
+        string dragKind = "";     // "A"/"B"/"C"/"D"
+        if(StringFind(sparam, "ABCD_Pattern_") == 0)
+        {
             int pointPos = StringFind(sparam, "_Point_");
-            string baseName = StringSubstr(sparam, 0, pointPos);
-            string pointName = StringSubstr(sparam, pointPos + 7);
+            if(pointPos > 0)
+            {
+                dragBase = StringSubstr(sparam, 0, pointPos);
+                dragKind = StringSubstr(sparam, pointPos + 7);
+                if(dragKind != "A" && dragKind != "B"
+                   && dragKind != "C" && dragKind != "D") return;
+            }
+        }
+        if(dragBase == "") return;   // another tool's ink
 
-            if(pointName != "A" && pointName != "B" && pointName != "C" && pointName != "D") return;
-            SetActiveABCDPattern(baseName);
+        TH3Pattern dragPat;
+        if(!TH3PatternStoreGet(dragBase, dragPat)) return;
+        SetActiveABCDPattern(dragBase);
+        if(g_th3DragPoint != sparam)          // a NEW grab: the seat is taken below, once
+        {
+            g_th3DragPoint = sparam;          // the ONE object the draw leaves alone
+            g_th3DragSeatP = 0.0;
+            g_th3DragAnchorP = 0.0;
+        }
+        g_th3DragMs = GetTickCount();
+        datetime tA = dragPat.A.time, tB = dragPat.B.time;
+        datetime tC = dragPat.C.time, tD = dragPat.D.time;
+        double   pA = dragPat.A.price, pB = dragPat.B.price;
+        double   pC = dragPat.C.price, pD = dragPat.D.price;
+        const bool dragLeg = TH3CoordsAreLeg(tA, pA, tB, pB, tC, pC);
 
-            // SMART MAGNET: snap to nearest OHLC within 5 pips
-            string draggedPoint = baseName + "_Point_" + pointName;
-            datetime newTime = (datetime)ObjectGetInteger(0, draggedPoint, OBJPROP_TIME, 0);
-            double newPrice = ObjectGetDouble(0, draggedPoint, OBJPROP_PRICE, 0);
+        {
+            double pipSize = GetCachedPipSize();
+            datetime seatT = tA;
+            double seatP = pA;
+            if(dragKind == "B") { seatT = tB; seatP = pB; }
+            else if(dragKind == "C") { seatT = tC; seatP = pC; }
+            else if(dragKind == "D") { seatT = tD; seatP = pD; }
+            // P-TH3-DRAG-01: the grab's own seat, frozen once. The marker is
+            // never moved by us while held, so (marker - seatAtGrab) is the
+            // hand's travel for the whole gesture — even if the anchor crosses
+            // its candle's mid and the paint rule would seat it on the far side.
+            if(g_th3DragSeatP == 0.0)
+            {
+                g_th3DragAnchorP = seatP;
+                g_th3DragSeatP   = TH3PointSeatPrice(seatT, seatP, pipSize, dragLeg);
+            }
+            datetime newT = (datetime)ObjectGetInteger(0, sparam, OBJPROP_TIME, 0);   // the marker's time IS the anchor's
+            double   newP = ObjectGetDouble(0, sparam, OBJPROP_PRICE, 0);
+            double aim = g_th3DragAnchorP + (newP - g_th3DragSeatP);
 
-            int barIndex = iBarShift(NULL, 0, newTime);
+            // SMART MAGNET: snap the ANCHOR (never the marker) to the nearest OHLC
+            // within 5 pips — the pivot is a price the market printed, and the
+            // marker is re-seated from it on the release pass.
+            int barIndex = iBarShift(NULL, 0, newT);
             if(barIndex >= 0) {
                 double high = iHigh(NULL, 0, barIndex);
                 double low = iLow(NULL, 0, barIndex);
                 double open = iOpen(NULL, 0, barIndex);
                 double close = iClose(NULL, 0, barIndex);
-
-                double pipSize = GetCachedPipSize();
-                double distToHigh = MathAbs(newPrice - high) / pipSize;
-                double distToLow = MathAbs(newPrice - low) / pipSize;
-                double distToOpen = MathAbs(newPrice - open) / pipSize;
-                double distToClose = MathAbs(newPrice - close) / pipSize;
-
-                double snapThreshold = 5.0;
+                double distToHigh = MathAbs(aim - high) / pipSize;
+                double distToLow = MathAbs(aim - low) / pipSize;
+                double distToOpen = MathAbs(aim - open) / pipSize;
+                double distToClose = MathAbs(aim - close) / pipSize;
                 double minDist = MathMin(MathMin(distToHigh, distToLow), MathMin(distToOpen, distToClose));
-
-                if(minDist <= snapThreshold) {
-                    if(minDist == distToHigh)       newPrice = high;
-                    else if(minDist == distToLow)   newPrice = low;
-                    else if(minDist == distToClose) newPrice = close;
-                    else if(minDist == distToOpen)  newPrice = open;
-                    ObjectSetDouble(0, draggedPoint, OBJPROP_PRICE, newPrice);
+                if(minDist <= 5.0) {
+                    if(minDist == distToHigh)       aim = high;
+                    else if(minDist == distToLow)   aim = low;
+                    else if(minDist == distToClose) aim = close;
+                    else if(minDist == distToOpen)  aim = open;
                 }
             }
 
-            string lineAB = baseName + "_Line_AB";
-            string lineBC = baseName + "_Line_BC";
-            string lineCD = baseName + "_Line_CD";
-            if(ObjectFind(0, lineAB) < 0 || ObjectFind(0, lineBC) < 0) return;
-
-            datetime tA = (datetime)ObjectGetInteger(0, lineAB, OBJPROP_TIME, 0);
-            double pA = ObjectGetDouble(0, lineAB, OBJPROP_PRICE, 0);
-            datetime tB = (datetime)ObjectGetInteger(0, lineAB, OBJPROP_TIME, 1);
-            double pB = ObjectGetDouble(0, lineAB, OBJPROP_PRICE, 1);
-            datetime tC = (datetime)ObjectGetInteger(0, lineBC, OBJPROP_TIME, 1);
-            double pC = ObjectGetDouble(0, lineBC, OBJPROP_PRICE, 1);
-            datetime tD = 0; double pD = 0;
-            if(ObjectFind(0, lineCD) >= 0) {
-                tD = (datetime)ObjectGetInteger(0, lineCD, OBJPROP_TIME, 1);
-                pD = ObjectGetDouble(0, lineCD, OBJPROP_PRICE, 1);
-            } else {
-                string pointD = baseName + "_Point_D";
-                if(ObjectFind(0, pointD) >= 0) {
-                    tD = (datetime)ObjectGetInteger(0, pointD, OBJPROP_TIME, 0);
-                    pD = ObjectGetDouble(0, pointD, OBJPROP_PRICE, 0);
-                }
-            }
-
-            if(pointName == "A")       { tA = newTime; pA = newPrice; }
-            else if(pointName == "B")  { tB = newTime; pB = newPrice; }
-            else if(pointName == "C")  { tC = newTime; pC = newPrice; }
-            else if(pointName == "D")  { tD = newTime; pD = newPrice; }
-
-            // P-TH3-PB-OFF: a point drag re-anchors A/B/C/D and the step
-            // re-derives from the legs + the hand-typed base — there is no
-            // drawn base to carry along any more.
-            DrawABCDPattern(baseName, tA, pA, tB, pB, tC, pC, tD, pD);
-            TH3RegisterPattern(baseName, tA, pA, tB, pB, tC, pC, tD, pD);
+            if(dragKind == "A") { tA = newT; pA = aim;
+                // P-TH3-STEP-23: a leg's head IS B and C — the collapse travels.
+                if(dragLeg) { tB = newT; pB = aim; tC = newT; pC = aim; } }
+            else if(dragKind == "B") { tB = newT; pB = aim; }
+            else if(dragKind == "C") { tC = newT; pC = aim; }
+            else                     { tD = newT; pD = aim; }
         }
+
+        // P-TH3-LEG-TIP: a native drag of either leg end can cross the other in
+        // TIME. Re-seat A=B=C at the start and D at the tip on every pass, so
+        // the ladder never jumps to the end that happened to be clicked second.
+        if(dragLeg)
+        {
+            datetime te, tt; double pe, pt;
+            TH3LegOrderedAnchors(tA, pA, tD, pD, te, pe, tt, pt);
+            tA = te; pA = pe; tB = te; pB = pe; tC = te; pC = pe; tD = tt; pD = pt;
+        }
+        // P-TH3-PB-OFF: a drag re-anchors A/B/C/D and the step re-derives from
+        // the legs + the hand-typed base — there is no drawn base to carry.
+        DrawABCDPattern(dragBase, tA, pA, tB, pB, tC, pC, tD, pD);
+        TH3RegisterPattern(dragBase, tA, pA, tB, pB, tC, pC, tD, pD);
         // P-TH3-PB-OFF: no draggable _PBTop/_PBBottom pair ever existed (the
         // base was set through stage 5 / the leg meter, both retired), so a
         // drag of one has nothing to handle. The DELETE sweep below still
@@ -1394,19 +1205,16 @@ void OnABCDMouseEvent(int id, long lparam, double dparam, string sparam) {
         // and the overlay — whatever the deleted member was. Rare event, so one
         // sweep is the whole extra load; stray echoes (our own deletes queuing
         // behind us) exit on the guard: unregistered base with no anchors left.
-        // P-TH3-DEL2 (2026-09-22) -- OUR OWN DROPS MUST NOT WIPE US.
-        // The DEL1 sweep made EVERY member's delete cascade -- including the
-        // drops our own draws queue behind them: a base commit re-steps every
-        // pattern (UpdateAllTH3Objects), a redraw with no base match drops
-        // the TH3_MP_* overlay, and the queued OBJECT_DELETE used to wipe the
-        // whole ABCD («وقتی بیس رو انتخاب میکنم abcd حذف میشه»). Now the
-        // ANCHORS decide: points and leg lines intact + this second still
-        // fresh from a draw = own maintenance, healed back off the store's
-        // own anchors; anything else = a broken family, wiped whole.
+        // P-TH3-DEL2 (2026-09-22) — the cascade is decided by the NAME, never by
+        // freshness: DEL6 (2026-11-15) reads the deleted member as the hand's
+        // answer when it is an ANCHOR (the family's only selectable ink) and as
+        // our own housekeeping otherwise. The old wall-clock window is retired —
+        // it healed the user's own delete back within 5 s of a draw.
         string baseName = TH3FamilyBaseOf(sparam);
         if(baseName == "") return;
         // Residue of a never-registered base is the restore path's own job.
         if(TH3PatternStoreFind(baseName) < 0) return;
+        DrawStripDiagEmit("[P-TH3-DEL] member=" + sparam + " base=" + baseName);   // P-TH3-DEL5: every registered-family delete is witnessed on the flushed channel
         // P-TH3-DEL3 (2026-09-22) — THE CAPTION IS DISPLAY, NEVER A DELETE
         // TRIGGER. P-TH3-INFO-10 made the plate's VISIBILITY its existence, so
         // SetActiveABCDPattern/Verify/Draw drop plates as ROUTINE maintenance;
@@ -1425,44 +1233,48 @@ void OnABCDMouseEvent(int id, long lparam, double dparam, string sparam) {
         // P-TH3-DEL4 (2026-10-24) — AND THE HAND'S OWN DELETE IS AN ANSWER: the
         // rule, the three cases and the latch live in TH3Renderer_A's DEL4 header.
         if(TH3IsInfoLabelName(sparam) && TH3FamilyAnchorsAlive(baseName)) { TH3InfoOnMemberDelete(sparam, baseName); return; }
-        // P-TH3-DEL3: WALL clock. TimeCurrent only moves on ticks, so a drop
-        // queued behind a multi-second redraw read the tick-time window as
-        // closed on a live chart and wiped the family behind its own draw.
-        // P-TH3-PB-DRAG-LOCK (2026-09-22): the window is 5 s, not 1 s. A
-        // band-anchor resize can drag for several seconds (and the user's
-        // hand keeps the OBJECT_DRAG stream busy while it does), and a single
-        // MP_* drop queued mid-drag reads the 1 s window as already closed
-        // on a slow chart and wipes a healthy ABCD — the report that survived
-        // the DEL3 fix. 5 s is still well below a user-driven manual delete.
-        if(TH3FamilyAnchorsAlive(baseName)
-           && GetTickCount() - g_th3OwnDeleteMs <= 5000)
+        // P-TH3-DEL6 (2026-11-15) — NO CLOCK, ONE QUESTION: is the deleted name
+        // an ANCHOR? Only the hand can take one of those (they are the family's
+        // selectable ink); every other member is display OUR OWN passes drop and
+        // remake, and a redraw already puts it back. The 5 s window that used to
+        // answer this healed the user's own delete back onto the chart.
+        if(!TH3IsFamilyAnchorName(baseName, sparam)) return;
+        // One sweep, every dependent: the family's own names, the current
+        // `TH3_BASE_` overlay AND the legacy `TH3_MP_` one (an old chart's
+        // names). This is the whole reason the user saw leftovers: the overlay
+        // prefix was never in the sweep.
         {
-            TH3Pattern patH;
-            if(TH3PatternStoreGet(baseName, patH))
-                DrawABCDPattern(baseName,
-                                patH.A.time, patH.A.price,
-                                patH.B.time, patH.B.price,
-                                patH.C.time, patH.C.price,
-                                patH.D.time, patH.D.price);
-            return;
-        }
-        // A hand-broken family (or a deliberately deleted member): one
-        // prefix sweep kills every object wearing the base, whatever the
-        // deleted member was.
-        {
-            string delMP = "TH3_MP_" + baseName + "_";
+            uint delT0 = GetTickCount();
+            string delBase = "TH3_BASE_" + baseName + "_";
+            string delMP   = "TH3_MP_" + baseName + "_";
+            int delN = 0;
             for(int k = ObjectsTotal(0, -1, -1) - 1; k >= 0; k--) {
                 string onm = ObjectName(0, k, -1, -1);
                 if(onm == baseName || StringFind(onm, baseName + "_") == 0
+                   || StringFind(onm, delBase) == 0
                    || StringFind(onm, delMP) == 0)
-                    ObjectDelete(0, onm);
+                { ObjectDelete(0, onm); delN++; }
             }
+            DrawStripDiagEmit("[P-TH3-DEL] sweep base=" + baseName + " n=" + IntegerToString(delN) +
+                              " ms=" + IntegerToString(GetTickCount() - delT0));   // P-TH3-DEL5 + P-TH3-LEG-01f: the delete's own cost
             // P-TH3-INFO-01: the caption leaves through its family owner — the
             // sweep above already took the rows, this keeps the owner contract
             // (and the 8p mutant) honest on the delete path.
             TH3InfoFamilyDelete(baseName);
+            // A marker drag that was live belongs to the family that just left.
+            if(g_th3DragPoint != "" && TH3FamilyBaseOf(g_th3DragPoint) == baseName)
+            { g_th3DragPoint = ""; g_th3DragMs = 0; }
             if(g_activeABCDPattern == baseName) SetActiveABCDPattern("");
             TH3PatternStoreRemove(baseName);
+            // P-TH3-LEG-01c: a LEG's registry slot leaves with its family —
+            // otherwise the measure's hit-test keeps answering a dead base
+            // until the follower's next chart-change sweep.
+            int lmi = LegMeasureIndex(baseName);
+            if(lmi >= 0) { LegMeasureForget(lmi); LegMeasureSelShadowForget(baseName); }
+            // P-TH3-LEG-01f: the LAST OBJECT seat leaves with the drawing that
+            // held it (CalcAnchorForget drops the anchor and the Last pair only
+            // for this owner — another object's seat is untouched).
+            CalcAnchorForget(baseName);
             ThrottledChartRedraw();
         }
         return;
@@ -1482,7 +1294,7 @@ void OnABCDMouseEvent(int id, long lparam, double dparam, string sparam) {
 void ToggleTH3Tool(const bool fromRingItem = false) {
     if(!inpEnableTH3Tool) return;
 
-    if(inpTH3DrawingMode == TH3_MODE_ABCD) {
+    if(inpTH3DrawingMode == TH3_MODE_ABCD || inpTH3DrawingMode == TH3_MODE_LEG) {
         if(!TH3SessionActive()) {
             // P-TH3-PB-UI: one gesture at a time — a draw takes the clicks.
             if(s_th3BaseMarkArmed) TH3BaseMarkCancel("draw started");

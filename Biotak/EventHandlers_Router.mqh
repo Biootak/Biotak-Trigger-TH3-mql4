@@ -89,7 +89,7 @@ void OnChartEventHandler(const int id, const long &lparam, const double &dparam,
     // click that lands on the leg itself can re-open the visit in the handlers below.
     // GUARDED: `TH3Tool` is Full-only (the Lite entry compiles it out), and this router is
     // shared — a shared module may not call a name Lite does not have (AGENTS.md).
-    if(id == CHARTEVENT_MOUSE_MOVE) LegInfoHoverAt((int)lparam, (int)dparam);
+    if(id == CHARTEVENT_MOUSE_MOVE) { LegInfoHoverAt((int)lparam, (int)dparam); TH3InfoCaptionHoverAt((int)lparam, (int)dparam); }
     else if(id == CHARTEVENT_CLICK && StringFind(sparam, "r") < 0) LegInfoClickAway((int)lparam, (int)dparam);
 #endif
     if(id == CHARTEVENT_MOUSE_MOVE) BaseKnotCornerToastHover((int)lparam, (int)dparam);
@@ -114,8 +114,10 @@ void OnChartEventHandler(const int id, const long &lparam, const double &dparam,
    //--- signal MT4 has; law, heartbeat, lock and census live at their owner (GlobalVariables.mqh).
    //--- Lite ships no draw strip, so no flushed channel: the arbiter still WORKS there.
    {
-      int gl=StringLen(inpObjectPrefix);
-      bool gOurs=(gl>0 && StringLen(sparam)>=gl && StringSubstr(sparam,0,gl)==inpObjectPrefix);
+      // P-TH3-LEG-01m: the ONE owner of "is this ours" — the inline prefix copy this
+      // line used to carry answered false for the TH3 tool's families, so their own
+      // redraw's drag events stamped the terminal as dragging a FOREIGN drawing.
+      bool gOurs = DrawIsIndicatorObject(sparam);
       if(id == CHARTEVENT_OBJECT_DRAG && !gOurs && sparam != "") GestureForeignMotion(sparam);
 #ifndef BUILD_LITE
       if(GestureCensusWanted(id, sparam)) { DrawStripDiagEmit("[gest] id="+IntegerToString(id)+" t="+IntegerToString(GetTickCount())+" xy="+IntegerToString((int)lparam)+","+IntegerToString((int)dparam)+" nm=\""+sparam+"\" ours="+IntegerToString(gOurs?1:0)); }
@@ -670,6 +672,18 @@ void OnChartEventHandler(const int id, const long &lparam, const double &dparam,
         {
             BaseKnotCaptureSample();
             ThrottledChartRedraw();
+            return;
+        }
+#endif
+
+        //
+        // N key   TH3 draw mode: AB=CD <-> LEG (P-TH3-STEP-22; retired STEPS skipped).
+        //
+#ifndef BUILD_LITE
+        if((int)lparam == 78) {   // 'N' — toggle TH3 drawing mode
+            g_th3DrawingMode = (g_th3DrawingMode == TH3_MODE_LEG ? TH3_MODE_ABCD : TH3_MODE_LEG);
+            RuntimeSettingsSaveOverridesThrottled(); RequestUISync(); ThrottledChartRedraw();
+            Print("TH3: drawing mode -> ", g_th3DrawingMode == TH3_MODE_LEG ? "LEG (2 clicks)" : "AB=CD (4 clicks)");
             return;
         }
 #endif
@@ -1449,40 +1463,12 @@ void OnChartEventHandler(const int id, const long &lparam, const double &dparam,
 
     //
     // CHARTEVENT_OBJECT_CLICK   ABCD Pattern Selection — TH3TOOL-ON (2026-09-19): restored.
+    // P-SIZE-1500: the parse, the LEG's `_Line` suffix (P-TH3-LEG-CLICK), the
+    // own-tooling no-op (P-TH3-BANDSEL) and the deselect all live in the TH3
+    // tool's own event owner (TH3OnChartClick, TH3Tool_C.mqh).
 #ifndef BUILD_LITE
     if(id == CHARTEVENT_OBJECT_CLICK)
-    {
-        if(StringFind(sparam, "ABCD_Pattern_") == 0)
-        {
-            string patternName = "";
-            int suffixPos = -1;
-            if(StringFind(sparam, "_Point_") > 0) suffixPos = StringFind(sparam, "_Point_");
-            else if(StringFind(sparam, "_Label_") > 0) suffixPos = StringFind(sparam, "_Label_");
-            else if(StringFind(sparam, "_Line_") > 0) suffixPos = StringFind(sparam, "_Line_");
-            else if(StringFind(sparam, "_Target_") > 0) suffixPos = StringFind(sparam, "_Target_");
-            else if(StringFind(sparam, "_Zone") > 0) suffixPos = StringFind(sparam, "_Zone");
-            if(suffixPos > 0) {
-                patternName = StringSubstr(sparam, 0, suffixPos);
-            } else {
-                patternName = sparam;
-            }
-            if(patternName != "") {
-                SetActiveABCDPattern(patternName);
-            }
-        }
-        // P-TH3-BANDSEL (2026-09-22): the TH3 tool's OWN objects are not a
-        // deselection. Clicking the base editor band — and the click echo that
-        // follows EVERY band drag's button-up — fell in here, blanked the
-        // active pattern, masked its ladder and dropped its caption plate, and
-        // the next band re-step redraw kept them dark: the whole ABCD read as
-        // deleted («بیس مبنا که میکشم ... باعث حذف abcd میشه»). The band, its
-        // "1" tag, the P6 pivot triangles and the TH3_BASE_ base overlay are
-        // the pattern's own tooling — a click on any of them is a no-op here.
-        else if(StringFind(sparam, "TH3_") != 0)
-        {
-            SetActiveABCDPattern("");
-        }
-    }
+        TH3OnChartClick(sparam);
 #endif
 }
 #endif // EVENT_HANDLERS_ROUTER_MQH

@@ -1,0 +1,25 @@
+{
+ "stamp": "2026-11-16T00:45:54",
+ "sources": [
+  "C:\\Users\\Bioootak\\AppData\\Roaming\\MetaQuotes\\Terminal\\A1660DA4CB596E740BE3B3233E577E1B\\MQL4\\Files\\TH3_Dataset\\Dataset.csv"
+ ],
+ "rows": 3,
+ "labelled": 1,
+ "stats": {
+  "rows": 3,
+  "no_leg": 0,
+  "no_label": 2,
+  "base": 1,
+  "prior": 1,
+  "ret": 1
+ },
+ "design": {
+  "symbols": [
+   "EURUSD"
+  ],
+  "tfs": [
+   15
+  ]
+ },
+ "models": []
+}

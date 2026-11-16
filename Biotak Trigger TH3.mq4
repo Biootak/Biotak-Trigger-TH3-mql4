@@ -587,6 +587,8 @@ void OnTimer()
     // one question every 250 ms (reads-only while healthy; one TH3CAP line
     // per action). Full entry only: Lite owns no caption UI (P-BUILD-01).
     TH3InfoCaptionHeal();
+    // P-TH3-LEG-01c: no TH3LegRide — the leg's rings ride LegMeasureRideChart
+    // above through the registry (foreign entries included).
 
     // P-UI-98r: the net under the card-cull's event hooks (open/close/drag/
     // draw) - zoom, resize and forming-candle drift converge here within one
@@ -599,6 +601,7 @@ void OnTimer()
     // button-up MOUSE_MOVE never arrives; the 1.5 s idle here is the only
     // heal that does not need the terminal to cooperate.
     TH3BaseBandDragHeartbeat();
+    TH3PointDragHeartbeat();   // P-TH3-DRAG-01: a marker drag whose release never arrived
 
     // NOTE (2026-09-23, P-DRAW-18): `WindowPriceMax()/Min()` answer 0/0 during
     // OnInit - the chart window is not mapped yet (`run hi=0.00000 lo=0.00000` in

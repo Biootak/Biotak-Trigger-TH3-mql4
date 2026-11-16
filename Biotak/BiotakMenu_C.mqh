@@ -1470,7 +1470,9 @@ int CircArmTH3Draw()
       RequestUISync();   // the TH3 TOOL card's ENABLED row displays this flag
       Print("TH3: engine was DISABLED - enabled by the ring press that armed the draw");
    }
-   if(g_th3DrawingMode != TH3_MODE_ABCD)
+   // P-TH3-STEP-22: only the RETIRED mode is repaired — LEG has its own
+   // two-click path now, so it must survive the ring press.
+   if(g_th3DrawingMode == TH3_MODE_STEPS)
    {
       g_th3DrawingMode = TH3_MODE_ABCD;
       // The mode is a PERSISTED setting, so a repair that lived only in RAM

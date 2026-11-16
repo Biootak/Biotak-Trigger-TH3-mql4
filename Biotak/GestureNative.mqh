@@ -73,6 +73,18 @@ bool GestureNativeToolOwns()
 void GestureNativeCreateSeen(const string name)
 {
    if(name == "" || DrawIsIndicatorObject(name)) return;
+   // P-TH3-LEG-01j (2026-11-15): THE INDICATOR'S OWN TH3 DRAWINGS ARE NOT THE
+   // TERMINAL'S TOOL. `DrawIsIndicatorObject` answers by the configured prefix
+   // (THLevels) and the overlay namespace, and the TH3 tool's families are
+   // neither: a leg's body is `ABCD_Pattern_*_Line` (OBJ_TREND), its rulers are
+   // `LM_*`, its previews `TH3_*`. So drawing a TH3 leg stamped ITSELF as the
+   // user's native drawing, `GestureNativeToolOwns` answered true for 1.2 s, and
+   // `DrawStripClickToggle` refused every click on that leg for the whole window
+   // — the reported «این نوار استریپ گاه اوقات هر چی کلیک میکنم هم باز نمیشه»:
+   // draw a leg, click it to open the strip, nothing. One prefix test per create.
+   if(StringFind(name, TH3_PATTERN_PREFIX) == 0 ||
+      StringFind(name, TH3_LEG_PREFIX) == 0 ||
+      StringFind(name, "TH3_") == 0) return;
    if(DrawKindOf(name) == DK_NONE) return;
    GestureNativeDrawSeen(name);
 }

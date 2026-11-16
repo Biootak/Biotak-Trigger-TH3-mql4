@@ -1013,7 +1013,7 @@ bool TH3HitMemoArm(const datetime tC, const double pC, const bool dirDown,
 
 bool TH3HitPivotMeasure(const datetime tC, const double pC, const bool dirDown,
                         const double rung, TH3HitProof &out,
-                        const double refStep = 0.0)
+                        const double refStep = 0.0, const bool lite = false)
 {
     out.valid = false;
     out.deepestRungs = 0;
@@ -1030,6 +1030,17 @@ bool TH3HitPivotMeasure(const datetime tC, const double pC, const bool dirDown,
         return out.valid;
     }
     s_th3RebaseMiss++;
+
+    // P-TH3-LEG-01d (2026-11-15): a LITE caller (the leg drag's paced write-back)
+    // gets the memo's free answer or an honest "no proof" — never the bar walk.
+    // It does NOT arm the memo: an intermediate anchor under the hand is not a
+    // verdict, and a stored "invalid" could shadow the release pass's real one.
+    if(lite)
+    {
+        out.valid = false;
+        out.deepestRungs = 0;
+        return false;
+    }
 
     if(tC <= 0 || pC <= 0 || rung <= 0) return false;
 

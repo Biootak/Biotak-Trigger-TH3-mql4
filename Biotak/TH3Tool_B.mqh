@@ -244,8 +244,13 @@ int TH3RestorePatternsFromChart()
         // visits the STORE, which this base never reaches, so the family dies
         // HERE, through its one owner. Display-only objects: the next redraw
         // of a real pattern recreates everything it needs.
-        if(ObjectFind(0, base + "_Line_AB") < 0) { TH3InfoFamilyDelete(base); continue; }
-        if(ObjectFind(0, base + "_Line_BC") < 0) { TH3InfoFamilyDelete(base); continue; }
+        // P-TH3-LEG-01: a LEG is the measure's shape (`_Line` + its rings) and
+        // has no AB/BC ink — it is not an orphan just because ABCD's line pair
+        // is absent.
+        bool legShape = (ObjectFind(0, base + "_Line") >= 0 &&
+                         ObjectFind(0, base + "_H1")   >= 0);
+        if(!legShape && ObjectFind(0, base + "_Line_AB") < 0) { TH3InfoFamilyDelete(base); continue; }
+        if(!legShape && ObjectFind(0, base + "_Line_BC") < 0) { TH3InfoFamilyDelete(base); continue; }
         bases[nb++] = base;
     }
     if(nb <= 0) return 0;
@@ -256,19 +261,36 @@ int TH3RestorePatternsFromChart()
     for(int k = 0; k < nb; k++)
     {
         string base = bases[k];
-        datetime tA = (datetime)ObjectGetInteger(0, base + "_Line_AB", OBJPROP_TIME, 0);
-        double pA = ObjectGetDouble(0, base + "_Line_AB", OBJPROP_PRICE, 0);
-        datetime tB = (datetime)ObjectGetInteger(0, base + "_Line_AB", OBJPROP_TIME, 1);
-        double pB = ObjectGetDouble(0, base + "_Line_AB", OBJPROP_PRICE, 1);
-        datetime tC = (datetime)ObjectGetInteger(0, base + "_Line_BC", OBJPROP_TIME, 1);
-        double pC = ObjectGetDouble(0, base + "_Line_BC", OBJPROP_PRICE, 1);
-        datetime tD = 0; double pD = 0;
-        if(ObjectFind(0, base + "_Line_CD") >= 0) {
-            tD = (datetime)ObjectGetInteger(0, base + "_Line_CD", OBJPROP_TIME, 1);
-            pD = ObjectGetDouble(0, base + "_Line_CD", OBJPROP_PRICE, 1);
-        } else if(ObjectFind(0, base + "_Point_D") >= 0) {
-            tD = (datetime)ObjectGetInteger(0, base + "_Point_D", OBJPROP_TIME, 0);
-            pD = ObjectGetDouble(0, base + "_Point_D", OBJPROP_PRICE, 0);
+        bool legShape = (ObjectFind(0, base + "_Line") >= 0 &&
+                         ObjectFind(0, base + "_H1")   >= 0);
+        datetime tA = 0, tB = 0, tC = 0, tD = 0;
+        double   pA = 0, pB = 0, pC = 0, pD = 0;
+        if(legShape)
+        {
+            datetime tRawA = (datetime)ObjectGetInteger(0, base + "_Line", OBJPROP_TIME, 0);
+            double   pRawA = ObjectGetDouble(0, base + "_Line", OBJPROP_PRICE, 0);
+            datetime tRawD = (datetime)ObjectGetInteger(0, base + "_Line", OBJPROP_TIME, 1);
+            double   pRawD = ObjectGetDouble(0, base + "_Line", OBJPROP_PRICE, 1);
+            // P-TH3-LEG-TIP: a restored leg must land the same way a dragged one
+            // does — D is the tip (later end), A=B=C the move's start.
+            TH3LegOrderedAnchors(tRawA, pRawA, tRawD, pRawD, tA, pA, tD, pD);
+            tB = tA; pB = pA; tC = tA; pC = pA;   // the collapse (P-TH3-STEP-23)
+        }
+        else
+        {
+            tA = (datetime)ObjectGetInteger(0, base + "_Line_AB", OBJPROP_TIME, 0);
+            pA = ObjectGetDouble(0, base + "_Line_AB", OBJPROP_PRICE, 0);
+            tB = (datetime)ObjectGetInteger(0, base + "_Line_AB", OBJPROP_TIME, 1);
+            pB = ObjectGetDouble(0, base + "_Line_AB", OBJPROP_PRICE, 1);
+            tC = (datetime)ObjectGetInteger(0, base + "_Line_BC", OBJPROP_TIME, 1);
+            pC = ObjectGetDouble(0, base + "_Line_BC", OBJPROP_PRICE, 1);
+            if(ObjectFind(0, base + "_Line_CD") >= 0) {
+                tD = (datetime)ObjectGetInteger(0, base + "_Line_CD", OBJPROP_TIME, 1);
+                pD = ObjectGetDouble(0, base + "_Line_CD", OBJPROP_PRICE, 1);
+            } else if(ObjectFind(0, base + "_Point_D") >= 0) {
+                tD = (datetime)ObjectGetInteger(0, base + "_Point_D", OBJPROP_TIME, 0);
+                pD = ObjectGetDouble(0, base + "_Point_D", OBJPROP_PRICE, 0);
+            }
         }
         if(tA <= 0 || tB <= 0 || tC <= 0 || pA <= 0 || pB <= 0 || pC <= 0)
         {
@@ -303,6 +325,10 @@ void TH3RegisterPattern(const string name, datetime tA, double pA,
         // P-TH3-PB-OFF: nothing to preserve — the drawn base is retired and a
         // rebuild must never resurrect one (Path 1 is hand-typed).
         TH3PatternStoreAdd(model);
+        // P-TH3-LEG-01c: a LEG (A=B=C collapse, P-TH3-STEP-23) joins the
+        // measure's registry so its drag/ride/selection ride the tested path.
+        if(tA == tB && tB == tC && pA == pB && pB == pC)
+            LegMeasureRegisterForeign(name);
     }
 }
 
@@ -409,8 +435,6 @@ static bool s_legLastLeft = false;   // edge-detect left button
 // one pixel PAST the anchor, which is what «دقیقا وسط نیست» and a mid dot that
 // sat beside the line on a slope were. The grab radii above are hit-test
 // business; the placement offsets below are geometry.
-#define LEG_HANDLE_HALF      7   // the 15px canvas's centre offset
-#define LEG_HANDLE_MID_HALF  5   // the 11px canvas's centre offset
 // P-LM-20 (2026-09-21): the handles paint ABOVE the leg's own line. MT4 ties
 // equal ZORDER to creation order, and the line is created BEFORE its handles in
 // every path that draws the family — so a line widened to 3 for the selection
@@ -428,26 +452,17 @@ static bool s_legLastLeft = false;   // edge-detect left button
 // AND black charts; like LEG_INK before them they deliberately do NOT pass
 // TH3InkForChart (the icons are baked; a theme-flipped line under fixed icons
 // would lie).
-#define LEG_BULL_INK   C'31,95,255'    // an up leg: early price below late price
-#define LEG_BEAR_INK   C'224,64,64'    // a down leg
-#define LEG_HANDLE_UP_RES      "::Files\\Icons\\leg_handle_up.bmp"
-#define LEG_HANDLE_UP_MID_RES  "::Files\\Icons\\leg_handle_up_mid.bmp"
-#define LEG_HANDLE_DN_RES      "::Files\\Icons\\leg_handle_dn.bmp"
-#define LEG_HANDLE_DN_MID_RES  "::Files\\Icons\\leg_handle_dn_mid.bmp"
-// P-LM-18 (2026-09-21, user: «حالت سلکتش با سلکت نبودنش اصلا متوجه نمیشیم همش
-// یک شکله متر لگ»): the line is SELECTABLE (P-LM-17) but a selected leg looked
-// exactly like a resting one — MT4's own anchor squares hide UNDER our baked
-// icons. The selection now has a face of its own: the three handles swap to
-// the HOLLOW pair (transparent centre vs the solid dot) and the line widens
-// one notch. The ONE reader of the native selection is LegMeasureSelected();
-// every writer below asks it in the event it is already running in, so there
-// is no extra channel and nothing to lag.
-#define LEG_HANDLE_UP_SEL_RES      "::Files\\Icons\\leg_handle_up_sel.bmp"
-#define LEG_HANDLE_UP_MID_SEL_RES  "::Files\\Icons\\leg_handle_up_mid_sel.bmp"
-#define LEG_HANDLE_DN_SEL_RES      "::Files\\Icons\\leg_handle_dn_sel.bmp"
-#define LEG_HANDLE_DN_MID_SEL_RES  "::Files\\Icons\\leg_handle_dn_mid_sel.bmp"
-#define LEG_LINE_W      2   // the resting line's width
-#define LEG_LINE_W_SEL  3   // selected: one notch wider, same DIRECTION ink
+// LEG_BULL_INK / LEG_BEAR_INK moved to TH3/TH3Types.mqh (P-TH3-STEP-23) so the
+// TH3 renderer reads the same directional inks — one owner, both tools.
+// P-TH3-LEG-01 (2026-11-15): the four raster paths, the canvas halves, the park
+// constant and the two placement writers moved to Biotak/LegArt.mqh — the TH3
+// renderer paints the same rings, and it is included ABOVE this file.
+// P-LM-18b (2026-11-15) — THE HANDLE NEVER CHANGES SHAPE. The selected pair was
+// a thick ring around a hole, and on the chart it read as a deformed disc
+// («وقتی روش کلیک میکنم دایره هاش تغییر میکنه و بد فرم میشه»). Selection is
+// still visible on the SAME family — the line widens one notch (LEG_LINE_W_SEL,
+// now in LegArt.mqh) and MT4 draws its own selection — so the three discs keep
+// their resting raster and the drawing cannot break apart.
 // P-LM-06: ONE ink for every leg — the reference's own violet, which is also the
 // project's palette violet (#7C5CFF). The old two-colour scheme (aqua up /
 // magenta down) said the same thing twice the moment the head started pointing
@@ -537,6 +552,11 @@ uint   g_legShownUntil[LEG_INFO_MAX];
 // about what "the pointer is on it" means.
 bool   g_legPaused[LEG_INFO_MAX];
 uint   g_legRemainMs[LEG_INFO_MAX];
+// P-TH3-LEG-01c (2026-11-15): a TH3 leg rides this SAME registry so the
+// measure's tested gesture (hit-test, two-press take, drag, abort, ride,
+// selection face) owns it — but it is FOREIGN: no plate, no measure readout,
+// no CalcAnchor. Its caption/ladder/store stay TH3's own.
+bool   g_legForeign[LEG_INFO_MAX];
 int    g_legCount = 0;
 
 // The registry is keyed by the measurement's base name and walked far more often than
@@ -567,72 +587,12 @@ void LegAnchorWrite(const string nm, const int idx, const datetime t, const doub
 }
 
 // ── P-LM-11/13/14 — ONE HANDLE ───────────────────────────────────────
-// The handle is a BAKED ICON (OBJ_BITMAP_LABEL — P-LM-14, the user's call:
-// «از ایکون بساز براش»). Chart-space shapes cannot draw it: MT4 does not
-// interpolate a time coordinate inside its own bar, so the ±rpx ellipse drew
-// as a hairline (P-LM-13) and a one-bar-wide box still drew as a sliver. The
-// ring is now the 13px / 9px raster pair gen-th3-icons.js bakes (violet core,
-// white halo — legible on white AND black charts), positioned in SCREEN pixels
-// with its CENTRE exactly on the projected anchor. The same projection the
-// follower reads positions it, so the rings move with the line in one pass.
-#define LEG_HANDLE_PARK    (-100)   // anchor off-window: park the icon outside it
-
-// The SCREEN writer — one icon, its CENTRE on this exact pixel. Every handle
-// comes through here, so the family's dots cannot be anywhere but ON the line
-// (P-LM-16: «کاملا هارمونیک... جایی پرتی نره»): the same projection the drag
-// and the follower read positions them, in the same pass, from the same
-// anchors — there is no second geometry to keep in sync.
-void LegHandleAtXY(const string hn, const int x, const int y,
-                   const int half, const string bmp)
-{
-    if(ObjectFind(0, hn) < 0)
-    {
-        if(!ObjectCreate(0, hn, OBJ_BITMAP_LABEL, 0, 0, 0)) return;
-        ObjectSetInteger(0, hn, OBJPROP_CORNER,     CORNER_LEFT_UPPER);
-        ObjectSetInteger(0, hn, OBJPROP_SELECTABLE, false);
-        ObjectSetInteger(0, hn, OBJPROP_HIDDEN,     true);
-        ObjectSetInteger(0, hn, OBJPROP_BACK,       false);
-        ObjectSetInteger(0, hn, OBJPROP_ZORDER,     Z_CHART_LEG_HANDLE);  // P-LM-20
-    }
-    if(ObjectFind(0, hn) < 0) return;
-    // P-LM-20: the rung is re-asserted on EVERY pass, UNGUARDED: a leg the
-    // pre-ZORDER build drew keeps its default 0 until something lifts it, and a
-    // line widened for the selection face paints over its own discs at 0. The
-    // rung is not read back - the zorder audit bans OBJPROP_ZORDER reads in
-    // product code (a diagnostic, not a product question, P-UI-31's rule), and
-    // the write is the same constant on the same object every pass anyway.
-    ObjectSetInteger(0, hn, OBJPROP_ZORDER, Z_CHART_LEG_HANDLE);
-    // the BMPFILE re-push forces MT4 to re-decode the bitmap — change-guarded,
-    // so the re-decode happens only on the arm/disarm swap (P-LM-15)
-    if((string)ObjectGetString(0, hn, OBJPROP_BMPFILE, 0) != bmp)
-    {
-        ObjectSetString(0, hn, OBJPROP_BMPFILE, 0, bmp);
-        ObjectSetString(0, hn, OBJPROP_BMPFILE, 1, bmp);
-    }
-    if(x <= LEG_HANDLE_PARK)
-    {
-        // the anchor is off-window: park, never guess a screen position
-        if((int)ObjectGetInteger(0, hn, OBJPROP_XDISTANCE) != LEG_HANDLE_PARK)
-            ObjectSetInteger(0, hn, OBJPROP_XDISTANCE, LEG_HANDLE_PARK);
-        return;
-    }
-    int nx = x - half, ny = y - half;    // the icon's CENTRE sits on the anchor
-    if((int)ObjectGetInteger(0, hn, OBJPROP_XDISTANCE) != nx)
-        ObjectSetInteger(0, hn, OBJPROP_XDISTANCE, nx);
-    if((int)ObjectGetInteger(0, hn, OBJPROP_YDISTANCE) != ny)
-        ObjectSetInteger(0, hn, OBJPROP_YDISTANCE, ny);
-}
-
-// A chart-anchored handle: project, then screen-place.
-void LegHandleAt(const string hn, const datetime t, const double p,
-                 const int half, const string bmp)
-{
-    int x = 0, y = 0;
-    if(!ChartTimePriceToXY(0, 0, t, p, x, y))
-        LegHandleAtXY(hn, LEG_HANDLE_PARK, LEG_HANDLE_PARK, half, bmp);
-    else
-        LegHandleAtXY(hn, x, y, half, bmp);
-}
+// The handle is a BAKED ICON (OBJ_BITMAP_LABEL — P-LM-14): chart-space shapes
+// cannot draw a circle inside one bar (P-LM-13), so the ring is a raster whose
+// CENTRE is placed on the projected anchor. P-TH3-LEG-01 moved that art — the
+// rasters, the canvas halves, the park constant and LegHandleAt/LegHandleAtXY —
+// to Biotak/LegArt.mqh, because the TH3 renderer paints the same rings and is
+// included above this file. Nothing about the drawing changed.
 
 // P-LM-18: the ONE reader of MT4's native selection on a leg's line. Every
 // selected-state writer (the handle icons, the line width) asks this instead of
@@ -741,11 +701,10 @@ void LegMeasureHandles(const string base, const datetime t1, const double p1,
                        const datetime t2, const double p2, const color ink)
 {
     bool up  = (ink == LEG_BULL_INK);
-    bool sel = LegMeasureSelected(base);
-    string bmpH = up ? (sel ? LEG_HANDLE_UP_SEL_RES     : LEG_HANDLE_UP_RES)
-                     : (sel ? LEG_HANDLE_DN_SEL_RES     : LEG_HANDLE_DN_RES);
-    string bmpM = up ? (sel ? LEG_HANDLE_UP_MID_SEL_RES : LEG_HANDLE_UP_MID_RES)
-                     : (sel ? LEG_HANDLE_DN_MID_SEL_RES : LEG_HANDLE_DN_MID_RES);
+    // P-LM-18b: ONE raster per direction, selected or not — the discs never
+    // change shape under a click. The widened line is the selection face.
+    string bmpH = up ? LEG_HANDLE_UP_RES : LEG_HANDLE_DN_RES;
+    string bmpM = up ? LEG_HANDLE_UP_MID_RES : LEG_HANDLE_DN_MID_RES;
     // P-UI-160b (2026-10-16): the F mute parks the family's three icons. They
     // are screen-pixel BITMAP_LABELs — no TF mask reaches them (the P-UI-98d
     // fact the handset handles already answer) — so a hidden chart must PARK
@@ -777,6 +736,9 @@ void LegMeasureHandles(const string base, const datetime t1, const double p1,
                       LEG_HANDLE_MID_HALF, bmpM);
     else
         LegHandleAtXY(base + "_Mid", LEG_HANDLE_PARK, LEG_HANDLE_PARK, LEG_HANDLE_MID_HALF, bmpM);
+    // P-TH3-LEG-01h: a foreign leg's rings absorb MT4's press (the pan decision
+    // is made there) — the owner lives beside the other foreign rules.
+    if(LegMeasureForeign(base)) TH3LegRingsCatchPress(base);
 }
 
 // ── the leg's whole ink — ONE owner for a fresh measurement, a drag step and the
@@ -833,7 +795,7 @@ void LegMeasureInk(const string base, const datetime t1, const double p1,
         // cannot move the line out from under its discs, and re-owning it here
         // would re-arm that drag in the very pass that is replacing it. Every
         // other leg still re-owns; the drag is a single-base gesture.
-        bool dragOwnsThis = (s_legDragMode != 0 && s_legDragBase == base);
+        bool dragOwnsThis = (s_legDragMode != 0 && s_legDragBase == base);   // P-LM-21: the measure's own gesture owns it (P-TH3-LEG-01c: TH3 legs included)
         if(!dragOwnsThis && !ObjectGetInteger(0, ln, OBJPROP_SELECTABLE))
             ObjectSetInteger(0, ln, OBJPROP_SELECTABLE, true);
         if(dragOwnsThis)
@@ -1069,7 +1031,7 @@ bool LegMeasureBoxFromAnchors(const string base, const datetime t1, const double
                               const datetime t2, const double p2, const bool create)
 {
     int idx = LegMeasureIndex(base);
-    if(idx < 0) return false;             // untracked: there is no text to print
+    if(idx < 0 || g_legForeign[idx]) return false;   // P-TH3-LEG-01c: a foreign leg has no plate to place
     int sx = 0, sy = 0, tx = 0, ty = 0;
     if(!ChartTimePriceToXY(0, 0, t1, p1, sx, sy) ||
        !ChartTimePriceToXY(0, 0, t2, p2, tx, ty))
@@ -1106,7 +1068,7 @@ bool LegMeasureBoxFromLine(const string base, const bool create)
 void LegMeasurePlateShow(const string base)
 {
     int idx = LegMeasureIndex(base);
-    if(idx < 0) return;                   // never measured: nothing to show
+    if(idx < 0 || g_legForeign[idx]) return;   // P-TH3-LEG-01c: never measured / foreign: nothing to show
     g_legShownUntil[idx] = GetTickCount() + LEG_INFO_SHOW_MS;   // a DEADLINE, asked via the owner
     g_legPlateUp[idx] = true;
     if(LegMeasureBoxFromLine(base, true))
@@ -1121,6 +1083,7 @@ void LegMeasureTrack(const string base, string &txt[], const color accent)
     int i = LegMeasureIndex(base);
     if(i >= 0)
     {
+        if(g_legForeign[i]) return;   // P-TH3-LEG-01c: a foreign leg carries no measure text
         for(int k = 0; k < LEG_INFO_LINES; k++) g_legTxt[i][k] = txt[k];
         g_legAccent[i] = accent;
         return;
@@ -1134,6 +1097,7 @@ void LegMeasureTrack(const string base, string &txt[], const color accent)
             g_legShownUntil[j - 1] = g_legShownUntil[j];
             g_legPaused[j - 1] = g_legPaused[j];        // P-LM-26b: the pause travels too
             g_legRemainMs[j - 1] = g_legRemainMs[j];
+            g_legForeign[j - 1] = g_legForeign[j];      // P-TH3-LEG-01c: so does the foreign flag
         }
         g_legCount = LEG_INFO_MAX - 1;
     }
@@ -1146,6 +1110,7 @@ void LegMeasureTrack(const string base, string &txt[], const color accent)
     g_legShownUntil[g_legCount]  = GetTickCount() + LEG_INFO_SHOW_MS;
     g_legPaused[g_legCount]      = false;   // P-LM-26b: a fresh plate runs its clock
     g_legRemainMs[g_legCount]    = 0;
+    g_legForeign[g_legCount]     = false;   // P-TH3-LEG-01c: a tracked leg is the measure's own
     g_legCount++;
 }
 
@@ -1160,9 +1125,13 @@ void LegMeasureForget(const int idx)
         g_legShownUntil[i - 1] = g_legShownUntil[i];
         g_legPaused[i - 1] = g_legPaused[i];     // P-LM-26b
         g_legRemainMs[i - 1] = g_legRemainMs[i];
+        g_legForeign[i - 1] = g_legForeign[i];   // P-TH3-LEG-01c
     }
     g_legCount--;
 }
+
+// P-TH3-LEG-01c: LegMeasureRegisterForeign / LegMeasureForeign /
+// TH3LegSyncFromLine live in TH3Tool_LegForeign.mqh (P-SIZE-1500 split).
 
 // P-LM-02 — the follower. Called from the CHART_CHANGE branch, i.e. exactly where
 // the chart itself answers "I moved": the anchors are read back off the leg's own
@@ -1198,7 +1167,13 @@ void LegMeasureFollowAll()
         // zoom would skew a ring built for the previous scale. (P-LM-10's dot
         // write and P-LM-05's head reshaping retired with the dot and the head
         // themselves — P-LM-12.)
-        LegMeasureHandles(base, t1, p1, t2, p2, g_legAccent[i]);
+        // P-TH3-LEG-01c: a foreign leg's accent IS its line's ink — the drag
+        // can flip the direction mid-gesture, and g_legAccent would repaint
+        // the rings in the colour the leg no longer wears.
+        color hInk = g_legForeign[i]
+                   ? (color)ObjectGetInteger(0, ln, OBJPROP_COLOR)
+                   : g_legAccent[i];
+        LegMeasureHandles(base, t1, p1, t2, p2, hInk);
 
         // P-LM-09: a plate that has finished its visit stays down. The follower exists
         // to keep what is ON SCREEN on the leg, so `create` is false here — a leg whose
@@ -1392,9 +1367,19 @@ void LegMeasureDragApply(const datetime curT, const double curP)
     // re-decide their colour on the same anchors they are re-anchored from. A leg
     // dragged PAST horizontal — the tip crossing under its own start — swaps its
     // colour live, which is the honest reading of the geometry it now has.
-    color dragInk = ((nt2 >= nt1 ? np2 : np1) >= (nt2 >= nt1 ? np1 : np2))
-                    ? LEG_BULL_INK : LEG_BEAR_INK;
+    color dragInk = LegInkFor(nt1, np1, nt2, np2);   // P-TH3-LEG-02: the shared time-ordered rule
+    uint inkT0 = GetTickCount();
     LegMeasureInk(base, nt1, np1, nt2, np2, dragInk, false);
+    uint inkMs = GetTickCount() - inkT0;
+    // P-TH3-LEG-01f: the held move's own cost, witnessed only when it hurts —
+    // a smooth drag emits nothing, a stall names itself with its number.
+    if(inkMs >= 10)
+        DrawStripDiagEmit(StringFormat("[LM] ink base=%s mode=%d ms=%u",
+                                       base, s_legDragMode, inkMs));
+    // P-TH3-LEG-01e: THE HOLD OWNS NOTHING BUT THE INK — the dependents were
+    // swept on the first move and come back in ONE pass at release; deriving
+    // them per mouse event is the delete+update the report named.
+    if(LegMeasureForeign(base)) return;
 
     // the readout rides the drag LIVE — the numbers move with the hand. The ATRs
     // are read AS-OF the tip's bar (P-LM-25: the leg's own time, the labels' own
@@ -1429,6 +1414,7 @@ void LegMeasureDragAbort()
     s_legDragMode = 0;
     s_legDragBase = "";
     ChartViewLockRelease();           // P-UI-90: exactly one release per acquire
+    if(LegMeasureForeign(base)) TH3LegViewUnlock();   // P-TH3-LEG-01g: every exit gives the view back
     if(ObjectFind(0, base + "_Line") >= 0)
     {
         // P-LM-21: the hand is off — the native gestures P-LM-17 promised answer
@@ -1439,11 +1425,15 @@ void LegMeasureDragAbort()
         // P-LM-19: the restored leg keeps its OWN direction ink — the snapshot was
         // of a coloured leg, and putting it back violet would repaint a cancelled
         // drag in a colour that leg never had.
-        color abInk = ((s_legSnapT2 >= s_legSnapT1 ? s_legSnapP2 : s_legSnapP1) >=
-                       (s_legSnapT2 >= s_legSnapT1 ? s_legSnapP1 : s_legSnapP2))
-                      ? LEG_BULL_INK : LEG_BEAR_INK;
+        color abInk = LegInkFor(s_legSnapT1, s_legSnapP1, s_legSnapT2, s_legSnapP2);   // P-TH3-LEG-02
         LegMeasureInk(base, s_legSnapT1, s_legSnapP1, s_legSnapT2, s_legSnapP2,
                       abInk, false);
+        // P-TH3-LEG-01e: the TH3 store follows the RESTORED anchors, not the
+        // aborted ones — and the swept dependents come back in that one pass.
+        // P-TH3-LEG-01f: only when the gesture actually moved (or swept) — a
+        // right-click before the first move changed nothing and pays nothing.
+        if(!LegMeasureForeign(base) || s_legDragMoved || TH3LegSweepOwns(base))
+            TH3LegDragFinish(base);
         int idx = LegMeasureIndex(base);
         if(idx >= 0 && g_legPlateUp[idx])
             LegMeasureBoxFromAnchors(base, s_legSnapT1, s_legSnapP1,
@@ -1463,6 +1453,7 @@ void LegMeasureDragEnd()
     s_legDragMode = 0;
     s_legDragBase = "";
     ChartViewLockRelease();           // P-UI-90: exactly one release per acquire
+    if(LegMeasureForeign(base)) TH3LegViewUnlock();   // P-TH3-LEG-01g: the view is given back on EVERY exit
     string ln = base + "_Line";
     if(ObjectFind(0, ln) < 0) return;
     // P-LM-21: the drag owned the line's draggable flag for its duration; the
@@ -1472,11 +1463,27 @@ void LegMeasureDragEnd()
 
     if(!s_legDragMoved)
     {
+        // P-TH3-LEG-01f: a still carry press swept NOTHING (the sweep waits
+        // for the first real move) — there are no dependents to put back, so
+        // the click selects the leg for free. A foreign leg's "plate" is its
+        // own TH3 caption — LegMeasurePlateShow refuses it by flag.
+        if(LegMeasureForeign(base))
+        {
+            if(TH3LegSweepOwns(base)) TH3LegDragFinish(base);
+            return;
+        }
         // a still click re-arms the readout (and MT4 has SELECTED the line —
-        // its own gestures answer from here: P-LM-17)
+        // its own gestures answer from here: P-LM-17). A foreign leg's "plate"
+        // is its own TH3 caption — LegMeasurePlateShow refuses it by flag.
         LegMeasurePlateShow(base);
         return;
     }
+
+    // P-TH3-LEG-01e: a TH3 leg's readout is its own caption — the measure's
+    // readout/track/plate/CalcAnchor tail does not apply. The hold wrote nothing
+    // but the ink, so the COMMITTED anchors get their ONE full pass here: what
+    // the hand let go of is what gets rebuilt, proven and logged.
+    if(LegMeasureForeign(base)) { TH3LegDragFinish(base); return; }
 
     datetime t1 = (datetime)ObjectGetInteger(0, ln, OBJPROP_TIME, 0);
     double   p1 = ObjectGetDouble(0, ln, OBJPROP_PRICE, 0);

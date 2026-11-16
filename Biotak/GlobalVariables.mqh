@@ -4,18 +4,8 @@
 // Core State
 static double g_highestHigh = EMPTY_VALUE;
 static double g_lowestLow = EMPTY_VALUE;
-// P-TH3-DEL2 (2026-09-22) -- OUR OWN deletes announce themselves by TIME.
-// Redraws drop and remake family members (base overlay with no match,
-// proof with no vote, zone style switches); each drop queues an
-// OBJECT_DELETE behind the draw. The delete cascade (OnABCDMouseEvent)
-// heals those while this second is fresh and only wipes a family whose
-// anchors are actually gone. Plain transient: never persisted, never read
-// on the steady path.
-// P-TH3-DEL3: WALL clock, not the tick clock. TimeCurrent only moves when the
-// server sends a tick, so a drop queued behind our own multi-second redraw
-// read the tick-time window as already closed on a live chart â€” and a frozen
-// clock (no-tick chart) held it open forever. GetTickCount answers both.
-static uint g_th3OwnDeleteMs = 0;
+// P-TH3-DRAG-01: the live-gesture state moved to Biotak/TH3DragState.mqh
+// (P-SIZE-1500) — the renderer reads it and is included above TH3Tool_B.
 static double g_currentPrice = 0.0;
 static datetime g_lastCalculation = 0;
 static datetime g_lastHistoricalUpdate = 0;

@@ -219,6 +219,20 @@ bool DrawIsIndicatorObject(const string name)
    int o = StringLen(g_OverlayNameRoot);
    if(o > 0 && n >= o && StringSubstr(name, 0, o) == g_OverlayNameRoot) return true;
    if(DrawIsHTFObject(name)) return true;
+   //--- P-TH3-LEG-01m (2026-11-15) — THE TH3 TOOL'S OWN FAMILIES ARE OURS. This is
+   //--- the tree's ONE "is this the indicator's object" answer, and the TH3 tool's
+   //--- names are none of the three it knew: a leg / AB=CD pattern is
+   //--- `ABCD_Pattern_*`, a leg ruler `LM_*`, the tool's chrome and previews `TH3_*`.
+   //--- MEASURED 2026-11-15 05:49 by the strip's own witness
+   //--- (`[DST] refuse:draglive live=1 native=1` on EVERY click of a leg): the TH3
+   //--- ladder redraw re-seats those objects ~1/s, MT4 reports each write as
+   //--- CHARTEVENT_OBJECT_DRAG, and because the name answered "not ours" BOTH
+   //--- latches fired — the strip's own 400 ms drag heartbeat (so the toggle refused
+   //--- every click) and `GestureForeignMotion` (the strip read the terminal as busy).
+   //--- Two dead latches, one missing answer: the TH3 families are the indicator's.
+   if(StringFind(name, TH3_PATTERN_PREFIX) == 0) return true;
+   if(StringFind(name, TH3_LEG_PREFIX) == 0) return true;
+   if(StringFind(name, "TH3_") == 0) return true;
    return false;
 }
 // P-HR-04 (2026-09-28) — THE RAY IS A DRAWING TOO. A Horizontal Ray carries

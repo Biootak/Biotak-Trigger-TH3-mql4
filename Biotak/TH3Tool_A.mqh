@@ -28,11 +28,8 @@
 #resource "\\Files\\Icons\\leg_handle_up_mid.bmp"
 #resource "\\Files\\Icons\\leg_handle_dn.bmp"
 #resource "\\Files\\Icons\\leg_handle_dn_mid.bmp"
-// P-LM-18: the SELECTED pair — hollow rings against the resting solid dots
-#resource "\\Files\\Icons\\leg_handle_up_sel.bmp"
-#resource "\\Files\\Icons\\leg_handle_up_mid_sel.bmp"
-#resource "\\Files\\Icons\\leg_handle_dn_sel.bmp"
-#resource "\\Files\\Icons\\leg_handle_dn_mid_sel.bmp"
+// P-LM-18b (2026-11-15): the selected-pair rasters are retired — the discs keep
+// ONE shape; selection widens the line instead (see LEG_LINE_W_SEL).
 
 // Drawing constants (from MT5)
 // (TH3_ARROW_CODE 159 retired with the leg meter's glyph dot — P-LM-11/12)
@@ -47,6 +44,8 @@
 
 
 // TH3 modular architecture: model + pure math + store + controller
+#include "TH3DragState.mqh"       // P-TH3-DRAG-01: the live-gesture state (above the renderer)
+#include "LegArt.mqh"             // P-TH3-LEG-01: the handle rings, one owner above the renderer
 #include "TH3\TH3Types.mqh"
 #include "TH3\TH3Math.mqh"
 #include "TH3\TH3PatternStore.mqh"
@@ -291,7 +290,7 @@ void SetActiveABCDPattern(string patternName)
         // P-TH3-INFO-10: rows hide under their mask; the PLATE is DROPPED —
         // a mask does not hide an OBJ_RECTANGLE_LABEL, so every family this
         // sweep darkened used to leave its empty bar on the chart («فقط سیاه»).
-        if(TH3IsInfoPlateName(nm)) ObjectDelete(0, nm);
+        if(TH3IsInfoPlateName(nm)) TH3InfoOwnDelete(nm);   // P-TH3-INFO-13c: the sweep's drop is ours
         else ObjectSetInteger(0, nm, OBJPROP_TIMEFRAMES, OBJ_NO_PERIODS);
     }
 

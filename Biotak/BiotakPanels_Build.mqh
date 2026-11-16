@@ -1209,9 +1209,8 @@ bool ChartLockIntended()
    // live and restore the user's scroll props UNDER the gesture — the exact pan
    // the lock exists to prevent.
    if(CustomPriceDragLocked()) return true;
-   // P-UI-126: the hover chip's own re-place drag (BiotakMenu, included before this
-   // file) takes the lock with the menu's counted pair, so the reconcile reads its
-   // OWNER here — one bool read, and the day the gesture was born.
+   // P-UI-126: the hover chip's own re-place drag (BiotakMenu) takes the lock
+   // with the menu's counted pair, so the reconcile reads its OWNER here.
    if(CircTipDragLive()) return true;
    // P-BK-62: the Base/Knot tool's OWN latch — an IDLE body drag or a handle
    // RESIZE, which lock the view from its own module exactly as the draw session
@@ -1221,11 +1220,12 @@ bool ChartLockIntended()
    // the drag's own guard then kept it unlocked for the rest of the gesture. The
    // accessor answers all three gestures at once (two bool reads).
    if(BaseKnotViewOwned()) return true;
-   // P-LM-11: the leg meter is the same story — its armed draw session and its
-   // edit drag hold the lock from TH3Tool, a list that did not name them read
-   // that as a leak and hard-released it under the user's hand every 250 ms
-   // (the report: «موقع کشیدن صفحه اسکرول میشه نمیزاره درست کشیده بشه»).
-    if(LegMeasureViewOwned()) return true;
+   // P-LM-11: the leg meter's armed draw session and edit drag hold this lock
+   // too; unnamed here, the reconcile hard-released it under the hand.
+   if(LegMeasureViewOwned()) return true;
+    // P-TH3-VLOCK: `TH3SessionStart` takes this lock at ARM; unnamed here, the
+    // button-up reconcile read it as a leak and the next press panned the chart.
+    if(TH3SessionActive()) return true;
     // P-TH3-PB-LOCK (2026-09-22): the base mark's PRESS-DRAG holds the view
     // from TH3Tool's own raw lock, exactly like the leg meter above. Without
     // this term the 250 ms reconcile read that lock as a LEAK and handed the
