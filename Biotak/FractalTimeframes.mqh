@@ -149,10 +149,10 @@ double GetLowerTimeframeTH(const string currentTimeframe, int offset) {
     //
     // This used to return the table value at `matchIndex - offset`: the rung one
     // (or two) below the chart's own. That is exactly half/quarter only while the
-    // chain doubles, which it does from M1 up to H4 (minutes x4, pct x2). The step
-    // H4 -> the day is x5.625 in minutes (P-TH-19: the day is 1440, the rung under
-    // it is 256), so on a D1 chart pattern/trigger came out at 0.42 / 0.21 of
-    // structure, on W1 at 0.53 / 0.38 and on MN1 at 0.48 / 0.26. The DRAWN ladder
+    // chain doubles. On the 2026-10-29 table (P-TH-18/19, retired 2026-11-17) the
+    // step H4 -> the day was x5.625 in minutes, so on a D1 chart pattern/trigger
+    // came out at 0.42 / 0.21 of structure, on W1 at 0.53 / 0.38 and on MN1 at
+    // 0.48 / 0.26. The DRAWN ladder
     // never had this problem (EventHandlers builds it with CalculateFractalValues,
     // structure x 0.5 and x 0.25); only this resolver did, and that is what
     // FactorMode's PATTERN basis reads. Two owners of one rule is the defect, and

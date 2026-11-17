@@ -196,15 +196,15 @@ void OnStart()
     g_zoneBandUpOff = 0.0; g_zoneBandDownOff = 0.0;
     StepOverrideFactorSet(1.0);
     StepOverrideFactorBelowSet(1.0);
-    ZoneBandLinkSet(true);   // OFF->ON: factors = paintedHalf / base
-    ZbAssert("toggle ON seeds top factor 1.0", Near(StepOverrideFactor(), 1.0));
-    ZbAssert("toggle ON seeds bot factor 0.8", Near(StepOverrideFactorBelow(), 0.8));
+    ZoneBandLinkSet(true);   // OFF->ON: P-ZB-15 symmetric seed = mean half / base = 9/10
+    ZbAssert("toggle ON seeds top factor 0.9 (symmetric)", Near(StepOverrideFactor(), 0.9));
+    ZbAssert("toggle ON seeds bot factor 0.9 (symmetric)", Near(StepOverrideFactorBelow(), 0.9));
     ZbAssert("toggle ON clears offsets", Near(g_zoneBandUpOff, 0.0) && Near(g_zoneBandDownOff, 0.0));
-    ZbAssert("toggle ON keeps the painted top edge", Near(ZoneBandLinkedHalf(10.0, +1), 10.0));
-    ZbAssert("toggle ON keeps the painted bot edge", Near(ZoneBandLinkedHalf(10.0, -1), 8.0));
-    ZoneBandLinkSet(false);  // ON->OFF: offsets = paintedHalf
-    ZbAssert("toggle OFF seeds top offset 10", Near(g_zoneBandUpOff, 10.0));
-    ZbAssert("toggle OFF seeds bot offset 8", Near(g_zoneBandDownOff, 8.0));
+    ZbAssert("toggle ON top half = 9 (symmetric)", Near(ZoneBandLinkedHalf(10.0, +1), 9.0));
+    ZbAssert("toggle ON bot half = 9 (symmetric)", Near(ZoneBandLinkedHalf(10.0, -1), 9.0));
+    ZoneBandLinkSet(false);  // ON->OFF: offsets = mean painted half = 9 both
+    ZbAssert("toggle OFF seeds top offset 9 (symmetric)", Near(g_zoneBandUpOff, 9.0));
+    ZbAssert("toggle OFF seeds bot offset 9 (symmetric)", Near(g_zoneBandDownOff, 9.0));
 
     // --- restore the chart's own state ---
     ZoneBandSeatReset();

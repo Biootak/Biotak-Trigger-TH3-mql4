@@ -988,11 +988,12 @@ One function over the ceiling stays whole and never grows.
   two sides are two factors (`Biotak_StepFactor_` / `Biotak_StepFactorB_`), the below
   ladder hangs from the anchor, the reset takes both; witness `[s1] drag f= side=
   read=`. P-ZB-08: only the centre band answers a band-edge press (effect stays
-  ladder-wide). P-ZB-09: the band drag measures from the LIVE seat level and pins the
-  opposite edge at an absolute price; witness `[zb] drag … lvl=`. P-ZB-10: the default
-  band height is the trigger TF's step (`ZoneBandTriggerStep`, √-law, HEIGHT row = %
-  of it, the neighbour clamp retired). P-ZB-14 (2026-11-17): the shipped default is
-  33 % again («به نظرم بهتر همون 33 درصد باشه»); the trigger-step RULER stays, only the
+  ladder-wide). P-ZB-09: the band drag measures from the LIVE seat level; witness
+  `[zb] drag … lvl=` (its absolute opposite-edge pin is retired by P-ZB-15). P-ZB-10→19: the band
+  ruler is ONE resolver (`ZoneBandRuler`): each band hands in the interval IT hangs on and
+  takes the PATTERN half of it, F-free (`(interval/factor)*0.5`); HEIGHT row = % of it, the
+  neighbour clamp retired, cold fallback `ZoneBandTriggerStep` = natural half. P-ZB-14 (2026-11-17): the shipped default is
+  33 % again («به نظرم بهتر همون 33 درصد باشه»); the one-below-TF RULER stays, only the
   default moved, and P-ZB-10's 33->100 ZH2 migration is retired (its stamp swept). A
   band edge never writes the step with LINK OFF (P-ZB-07). P-ZB-12 (2026-11-17): the
   held distance is SIGNED per side (`ZoneBandHeldOffset`), clamped at the paintable
@@ -1002,11 +1003,44 @@ One function over the ceiling stays whole and never grows.
   default OFF) routes the held distance into the per-side STEP factor (`off/base`,
   ratios preserved), the band half rides the same factor (`ZoneBandLinkedHalf`), and
   the toggle seeds the other model from the painted edge so the picture never jumps
-  (`ZoneBandLinkSet`); OFF is the P-ZB-06 offset model bit for bit. P-ZB-11 (2026-11-17): the offset pair is a term of
+  (`ZoneBandLinkSet`); OFF is the P-ZB-06 offset model bit for bit. P-ZB-15 (2026-11-17):
+  the band is SYMMETRIC — one held number goes to BOTH edges (OFF: both offsets; ON:
+  both step factors), so a small drag resizes the whole band instead of leaving the
+  untouched edge at its old size («اگر پایین کشیدیم بالا هم همون باشه»; the independent
+  pin read as «زون بزرگ موند» / a dot far from the hand). The P-ZB-07/09 absolute pin is
+  retired, the toggle seeds ONE mean half to both destinations, and a legacy per-side
+  save loads mirrored to one half (Runtime_A). P-ZB-11 (2026-11-17): the offset pair is a term of
   `frameCore` (EventHandlers_Calc) quantised to chart digits — the offsets are paint
   geometry, and without the terms a band drag read as the same picture, `mustRender`
   stayed false and the resize only appeared when another gesture broke the key
   («همون لحظه بزرگ و کوچیک دیده نمیشه», the P-UI-52 trap with a new seat). Inverses
   killed (§6.14): `mutation_gate.py P-S1-SIDE-a P-S1-SIDE-b P-S1-SIDE-c P-ZB-08
-  P-ZB-09 P-ZB-10 P-ZB-11 P-ZB-12 P-ZB-13 P-ZB-13b P-ZB-14` — 11/11 KILLED, tree
-  byte-identical (2026-11-17).
+  P-ZB-09 P-ZB-10 P-ZB-11 P-ZB-12 P-ZB-13 P-ZB-13b P-ZB-14 P-ZB-15 P-ZB-15b P-ZB-16 P-ZB-16b
+  P-ZB-19 P-ZB-19b` — 17/17 KILLED, tree
+  byte-identical (2026-11-17). P-ZB-16 (2026-11-17): under LINK ON the drag's RULER
+  freezes at grab. The centre band's level is `centerPrice + stepSizes[0]*0.5`
+  (LevelPipe_A:242-244,260) and `stepSizes` ride the factor the drag writes, so the
+  live level is a function of the number being written — a closed loop. MEASURED
+  03:55 flushed `[zb]`: grab lvl=5111.48, next event lvl=5120.89 with d=1.99 but
+  off=0.65 (the floor) → f=0.1757, then lvl=5100.86 off=18.69 → f=5.03, settle
+  f=20.0 / f=0.0878: one pip of hand became a collapse or an explosion
+  («فقط در حد یک پیپ جابجا کردم اینقدر کوچیک شده»). The grab level/base predate every
+  factor write of the gesture, so they are the one stable ruler; OFF keeps the live
+  re-read (offsets never move the level). The dot still rides the LIVE painted level
+  (`levelLive`), never the frozen ruler, so it stays glued to the edge the screen shows.
+  P-ZB-17 (2026-11-17, superseded same day by P-ZB-18): briefly the current TF's own
+  step («به اندازه همون تایم که درش هستشم»). P-ZB-18 (superseded same day by P-ZB-19):
+  one rung below the current TF on the TradePlan √-ladder — a GLOBAL lookup, one height
+  for every band, blind to the mode's own steps. P-ZB-19 (2026-11-17): the scalable
+  ruler — «گام مبنای رسم 11.1 هستش پس یک تایم پایین تر ش میشه 5.6» and «در مود کوتاه و
+  بلند یا مود کامبو همه باید نسبتها درست باشه». The core law (THCalculations.mqh:24-25,
+  347-355): P = S/2 (the pattern, the professor's movement step), SS = 2S−P = 3P (one
+  leg = three movement steps), LS = 3S−2P = 2S (the next rung's structure), T = S/4.
+  In pattern-step units the 2/3 spiral tiles: 2 bands = structure, 3 = leg, 4 = next
+  structure; the trigger is half a band and equals the structure two rungs down, so
+  trigger levels are the trigger TF's own levels. The footer's three rows are this law
+  (M16: 11.1 / (16.7-19.5-22.2) / 33-55-166 = S / {1.5,1.75,2}S / {3,5,15}S,
+  Labels_B.mqh:415); minutes 4^k, ability 2^k (ConstantsAndEnums.mqh:346-383). So the
+  band's 100 % ruler is P = interval/2 of the band's OWN interval (11.1 → 5.55 ≈ 5.6),
+  de-factored so LINK applies the factor once; per-band interval makes every mode's
+  ratios correct by construction, no per-mode branch.

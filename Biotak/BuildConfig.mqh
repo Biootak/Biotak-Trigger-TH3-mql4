@@ -34,7 +34,7 @@
 // `[W][PERF]`/`[W][UI]` lines do NOT ride this flag (`Logger.mqh:381`: the WARN gate is
 // always active), so every measurement this project relies on survives the flip.
 // Re-enable for a hunt, never for a release.
-//#define DEBUG_BUILD
+#define DEBUG_BUILD   // P-ZB-19 hunt (2026-11-17): armed so [zb] ruler/grab/drag flush; disarm before ship (P-PERF-178)
 
 //                                                                   
 

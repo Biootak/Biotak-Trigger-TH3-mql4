@@ -2589,6 +2589,21 @@ MUTATIONS = [
         "replace": "           1.0;   // MUTATION: the standard path reads the raw table again (the reported defect)",
         "expect": "P-TH-VOLNORM-COMBO",
     },
+    #--- P-TH-21 (2026-11-17) — THE FRACTAL LADDER DOUBLES.
+    #--- Report: «این محاسبات th چرا رشته های دوبرابریش خراب شده». The inverse puts a
+    #--- CALENDAR row back into the 4^k ladder (0.942715 = what P-TH-18 shipped for
+    #--- D2+H20+M16), which breaks the x2 chain at rows 5/6 while every name still
+    #--- says a rung is x4 the one below — §P-TH-21 must fail naming the ratio.
+    {
+        "id": "P-TH-21a",
+        "gate": "regression",
+        "rule": "the fractal ladder is the 4^k lattice: 66.66 on the 1024-minute rung, every adjacent ratio exactly 2",
+        "what": "the calendar row returns — D2 becomes 0.942715 and rows 5/6 read x1.414 again (the reported defect)",
+        "file": "Biotak/ConstantsAndEnums.mqh",
+        "find": "    1.3332,",
+        "replace": "    0.942715,",
+        "expect": "P-TH-21",
+    },
     #--- P-UI-161 (2026-10-17) — THE RING'S MEMBERSHIP, ITS DOOR, ITS WITNESS.
     #--- The star is the only door to the eight features, the Tools door is always
     #--- the LAST seat, and the toggle's verdict goes out through the FLUSHED
@@ -7775,7 +7790,7 @@ MUTATIONS = [
         "file": "Biotak/EventHandlers_ZoneEdge.mqh",
         "find": "        if(seat.dir != 0) continue;   // P-ZB-08: only the band on the anchor's rung\n",
         "replace": "        // MUTATION: every band's edge is a door\n",
-        "expect": "[FAIL] P-ZB-08..14",
+        "expect": "[FAIL] P-ZB-08..19",
     },
     {
         "id": "P-ZB-09",
@@ -7785,17 +7800,37 @@ MUTATIONS = [
         "file": "Biotak/EventHandlers_ZoneEdge.mqh",
         "find": "    if(ZoneBandSeatFind(s_zbGrabDir, s_zbGrabLStep, seatNow) && seatNow.level > 0.0)\n",
         "replace": "    if(false)   // MUTATION: the grab-frozen mid is the level again\n",
-        "expect": "[FAIL] P-ZB-08..14",
+        "expect": "[FAIL] P-ZB-08..19",
     },
     {
         "id": "P-ZB-10",
         "gate": "regression",
-        "rule": "the default band height rides the trigger TF's step (sqrt-law)",
-        "what": "ZoneBandTriggerStep stops scaling by the trigger TF - the natural step is the height again",
+        "rule": "the band ruler de-factors its own interval so LINK applies the factor once (P-ZB-19)",
+        "what": "ZoneBandRuler stops de-factoring - LINK ON scales the band twice",
         "file": "Biotak/ZoneBand_Owner.mqh",
-        "find": "    double scaled = natural * MathSqrt((double)tm / (double)cm);\n",
-        "replace": "    double scaled = natural;   // MUTATION: no trigger-TF scaling\n",
-        "expect": "[FAIL] P-ZB-08..14",
+        "find": "    double free = (MathIsValidNumber(f) && f > 0.0) ? (intervalNow / f) : intervalNow;\n",
+        "replace": "    double free = intervalNow;   // MUTATION: no de-factor\n",
+        "expect": "[FAIL] P-ZB-08..19",
+    },
+    {
+        "id": "P-ZB-19",
+        "gate": "regression",
+        "rule": "the ruler is the PATTERN half of the band's own interval, not the trigger quarter (P-ZB-19)",
+        "what": "ZoneBandRuler returns free*0.25 - 6 bands tile a leg instead of 3, the 11.1->5.6 law breaks",
+        "file": "Biotak/ZoneBand_Owner.mqh",
+        "find": "    return free * 0.5;\n",
+        "replace": "    return free * 0.25;   // MUTATION: trigger quarter\n",
+        "expect": "[FAIL] P-ZB-08..19",
+    },
+    {
+        "id": "P-ZB-19b",
+        "gate": "regression",
+        "rule": "each band reads its OWN interval, never a global lookup (P-ZB-19)",
+        "what": "the above branch hands the centre interval to every band - SS/LS and combo ratios break",
+        "file": "Biotak/LevelPipe_A.mqh",
+        "find": "ZoneBandRuler(stepSize, +1)",
+        "replace": "ZoneBandRuler(neighborDist, +1)   // MUTATION: global interval",
+        "expect": "[FAIL] P-ZB-08..19",
     },
     {
         "id": "P-ZB-11",
@@ -7806,7 +7841,7 @@ MUTATIONS = [
         "find": "                          DoubleToString(ZoneBandUpOffset(), s_cachedDigits) + \"|\" +\n"
                 "                          DoubleToString(ZoneBandDownOffset(), s_cachedDigits) + \"|\" +\n",
         "replace": "                          // MUTATION: the band shape is not in the frame signature\n",
-        "expect": "[FAIL] P-ZB-08..14",
+        "expect": "[FAIL] P-ZB-08..19",
     },
     {
         "id": "P-ZB-12",
@@ -7816,7 +7851,7 @@ MUTATIONS = [
         "file": "Biotak/ZoneBand_Owner.mqh",
         "find": "    double signed = (side > 0) ? (cursor - level) : (level - cursor);\n",
         "replace": "    double signed = MathAbs(cursor - level);   // MUTATION: absolute distance folds at the level\n",
-        "expect": "[FAIL] P-ZB-08..14",
+        "expect": "[FAIL] P-ZB-08..19",
     },
     {
         "id": "P-ZB-13",
@@ -7824,9 +7859,9 @@ MUTATIONS = [
         "rule": "the band gesture writes the STEP only behind the LINK guard",
         "what": "the link guard is removed - a band-edge drag scales the ladder even with LINK OFF",
         "file": "Biotak/EventHandlers_ZoneEdge.mqh",
-        "find": "    if(ZoneBandLinkOn())\n",
-        "replace": "    if(true)   // MUTATION: link guard removed\n",
-        "expect": "[FAIL] P-ZB-08..14",
+        "find": "    if(ZoneBandLinkOn())\n    {\n        // P-ZB-13/P-ZB-15: ON routes the held distance into the STEP factor\n",
+        "replace": "    if(true)   // MUTATION: link guard removed\n    {\n        // P-ZB-13/P-ZB-15: ON routes the held distance into the STEP factor\n",
+        "expect": "[FAIL] P-ZB-08..19",
     },
     {
         "id": "P-ZB-13b",
@@ -7836,7 +7871,7 @@ MUTATIONS = [
         "file": "Biotak/ZoneBand_Owner.mqh",
         "find": "    if(!g_zoneBandLink) return base;\n",
         "replace": "    // MUTATION: OFF no longer returns the base\n",
-        "expect": "[FAIL] P-ZB-08..14",
+        "expect": "[FAIL] P-ZB-08..19",
     },
     {
         "id": "P-ZB-14",
@@ -7846,7 +7881,47 @@ MUTATIONS = [
         "file": "Biotak/PropertiesAndInputs.mqh",
         "find": "input double inpMidZoneHeightPercent = 33.0;",
         "replace": "input double inpMidZoneHeightPercent = 100.0;",
-        "expect": "[FAIL] P-ZB-08..14",
+        "expect": "[FAIL] P-ZB-08..19",
+    },
+    {
+        "id": "P-ZB-15",
+        "gate": "regression",
+        "rule": "the band is symmetric: one held number to BOTH edges",
+        "what": "the OFF drag writes only the grabbed side again - the other edge stays at its old size and a small drag reads as a huge lopsided band",
+        "file": "Biotak/EventHandlers_ZoneEdge.mqh",
+        "find": "        ZoneBandOffsetSet(-1, off);\n",
+        "replace": "        // MUTATION: only the grabbed side writes again\r\n",
+        "expect": "[FAIL] P-ZB-08..19",
+    },
+    {
+        "id": "P-ZB-15b",
+        "gate": "regression",
+        "rule": "LINK ON scales BOTH step factors, not one side",
+        "what": "the ON drag writes only the above factor - the ladder stays lopsided under LINK",
+        "file": "Biotak/EventHandlers_ZoneEdge.mqh",
+        "find": "                StepOverrideFactorBelowSet(f);\n",
+        "replace": "                // MUTATION: only the above factor writes\r\n",
+        "expect": "[FAIL] P-ZB-08..19",
+    },
+    {
+        "id": "P-ZB-16",
+        "gate": "regression",
+        "rule": "under LINK ON the drag's ruler freezes at grab (the factor must not move its own level)",
+        "what": "the ON drag measures from the live level again - the factor it writes slides the centre (center+step*0.5), a feedback loop that collapses/explodes the band on a one-pip drag",
+        "file": "Biotak/EventHandlers_ZoneEdge.mqh",
+        "find": "        baseNow  = s_zbGrabBase;\n",
+        "replace": "        // MUTATION: ruler not frozen under ON\r\n",
+        "expect": "[FAIL] P-ZB-08..19",
+    },
+    {
+        "id": "P-ZB-16b",
+        "gate": "regression",
+        "rule": "the dot rides the LIVE painted level, never the frozen ON ruler",
+        "what": "the dot is drawn from the frozen ruler under ON - it sits off the edge the paint draws (the centre slides with the factor)",
+        "file": "Biotak/EventHandlers_ZoneEdge.mqh",
+        "find": "    double edgeNow = (s_zbSide > 0) ? (levelLive + halfNow) : (levelLive - halfNow);\n",
+        "replace": "    double edgeNow = (s_zbSide > 0) ? (levelNow + halfNow) : (levelNow - halfNow);\r\n",
+        "expect": "[FAIL] P-ZB-08..19",
     },
 ]
 

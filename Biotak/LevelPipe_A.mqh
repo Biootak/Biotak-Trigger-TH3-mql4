@@ -81,7 +81,7 @@ struct SZoneDefinition {
     bool   outline;         // draw the edge (three border segments)
     bool   inViewport;      // false = skip render, geometry is valid
     // P-ZB-01/10 (2026-11-16): THE BASE HALF THIS BAND WAS MEASURED FROM -
-    // `ZoneBandHalfWanted(ZoneBandTriggerStep(), heightPercent)`, the trigger TF's
+    // `ZoneBandHalfWanted(ZoneBandTriggerStep(), heightPercent)`, the one-below TF's
     // step at the panel's percent (cold fallback: the band's own interval). The
     // seat carries it so the drag's witness names the same quantity the paint
     // wrote (Touch rule 7); the shape itself is the two price offsets, not a
@@ -89,7 +89,7 @@ struct SZoneDefinition {
     double bandBase;
     // P-ZB-03 (2026-11-16): THE NEARER NEIGHBOUR INTERVAL of this band (0 = no
     // neighbour). Recorded as the band's seat context; the default height is the
-    // trigger-step style and carries no neighbour clamp (P-ZB-10 retired it).
+    // one-below-TF step style and carries no neighbour clamp (P-ZB-10 retired it).
     double bound;
 };
 
@@ -491,8 +491,9 @@ int ClassifyLevelsAlternating(
 // The old law here (P-UI-58/59) clamped every default band to 40 % of its nearer
 // neighbour interval so a band could never reach the midpoint LINE family. The
 // user's style order supersedes it: «اندازه زون ها توی سبک من به اندازه تایم
-// تریگر هستش» — the band's full default height IS the trigger TF's step
-// (`ZoneBandTriggerStep`, the √-law over the F-free natural first step), and the
+// تریگر هستش» — retuned by P-ZB-18: the band's full default height IS the step of the
+// TF ONE rung below the current chart TF (`ZoneBandTriggerStep` = the F-free natural
+// first step carried by the √-law over the one-below rung), and the
 // HEIGHT row is a percent of that. On the chart's own trigger rung the bands
 // therefore meet edge to edge and the lines ride the shared edges - the ladder
 // of boxes the style asks for, not the spaced pills the clamp protected. The
@@ -613,7 +614,6 @@ void BuildZonesAndLines(
             double p = GetCachedPoint();
             neighborDist = p > 0 ? p * 100 : midLevel.price * 0.001;   // ...so the product was 0 -> an invisible zone
         }
-        double zoneStepSize = (fixedZoneStepSize > 0) ? fixedZoneStepSize : neighborDist;
         // P-UI-58/59: `neighborDist` IS the nearer of the two neighbour intervals,
         // so this call already is the two-sided clamp the siblings below need — the
         // midpoint line above/below the centre zone is what must stay clear.
@@ -624,10 +624,27 @@ void BuildZonesAndLines(
         // it must stay clear of). Reported cause: the ratio used to be applied HERE,
         // inside the pipeline's memoised geometry, so a drag changed a number the
         // cache never rebuilt from and no pixel ever moved («لایو دیده نمیشه»).
-        double zbStep = ZoneBandTriggerStep();
-        if(!(zbStep > 0.0)) zbStep = zoneStepSize;   // P-ZB-10 cold: the band's own interval, never nothing
+        // P-ZB-19: the band's OWN interval (the nearer neighbour), one rung below and
+        // F-free - one ratio in every mode, never a global TF lookup.
+        double zbStep = ZoneBandRuler(neighborDist, (aboveCount > 0) ? +1 : -1);
+        if(!(zbStep > 0.0)) zbStep = ZoneBandTriggerStep();   // cold: the chart's base interval, one rung down
         double zbBase = ZoneBandHalfWanted(zbStep, config.zoneHeightPercent);
-        // P-ZB-10: the centre band wears the same trigger-step height as the rest.
+        #ifndef BUILD_LITE
+        // P-ZB-18: the ruler's own numbers, flushed so "is the band the right size"
+        // is answerable from the log instead of from pixels.
+        static uint s_zbRulerWitMs = 0;
+        uint zbRulerNow = GetTickCount();
+        if(zbRulerNow - s_zbRulerWitMs >= 500)
+        {
+            s_zbRulerWitMs = zbRulerNow;
+            DrawStripDiagEmit("[zb] ruler cm=" + IntegerToString(GetCurrentTimeframeMinutes()) +
+                              " iv=" + DoubleToString(neighborDist, GetCachedDigits()) +
+                              " zbStep=" + DoubleToString(zbStep, GetCachedDigits()) +
+                              " pct=" + DoubleToString(config.zoneHeightPercent, 4) +
+                              " base=" + DoubleToString(zbBase, GetCachedDigits()));
+        }
+        #endif
+        // P-ZB-10/P-ZB-18: the centre band wears the same one-below-TF step height as the rest.
         // P-ZB-13: LINK ON rides the per-side factor (the drag's destination); OFF
         // is the F-free base bit for bit. bandBase stays the UNmultiplied base - the
         // drag divides the held distance by it, so it reads the paint's own ruler.
@@ -664,9 +681,8 @@ void BuildZonesAndLines(
         // P-UI-59: the interval ABOVE this level — the second line this band has to
         // stay clear of. 0 = this is the outermost level, so there is no line there.
         double stepAbove = (i + 1 < aboveCount) ? (s_aboveLevels[i + 1].price - currentPrice) : 0.0;
-        // In SS/LS mode every zone uses the configured short-step width,
-        // regardless of whether this interval is SS or LS.
-        double zoneStepSize = (fixedZoneStepSize > 0) ? fixedZoneStepSize : stepSize;
+        // P-ZB-19: the band reads its OWN interval (ZoneBandRuler), so the SS/LS
+        // short/long widths need no separate zone-width copy here.
         
         // Line at midpoint between prev and current
         double lineMidPrice = (prevPrice + currentPrice) / 2.0;
@@ -692,11 +708,11 @@ void BuildZonesAndLines(
             // P-UI-58/59: the band must fit under the NEARER of its two neighbour intervals.
             // P-ZB-03: the base and the bound are stored; the per-edge ratios are applied
             // by the PAINT (RenderZones), so a drag never invalidates this cached build.
-            double zbStep = ZoneBandTriggerStep();
-            if(!(zbStep > 0.0)) zbStep = zoneStepSize;   // P-ZB-10 cold: the band's own interval, never nothing
+            double zbStep = ZoneBandRuler(stepSize, +1);   // P-ZB-19: this band's own interval, one rung down, F-free
+            if(!(zbStep > 0.0)) zbStep = ZoneBandTriggerStep();   // cold: the chart's base interval, one rung down
             double zbBase = ZoneBandHalfWanted(zbStep, config.zoneHeightPercent);
             double zbBound = ZoneNeighbourBound(stepSize, stepAbove);
-            // P-ZB-10: the trigger-step height IS the style - no neighbour clamp
+            // P-ZB-10/P-ZB-18: the one-below-TF step height IS the style - no neighbour clamp
             // on the default look (the hand-set sides already carry none, P-ZB-05).
             double upH = ZoneBandLinkedHalf(zbBase, +1);   // P-ZB-13: LINK ON rides the factor
             double dnH = ZoneBandLinkedHalf(zbBase, -1);
@@ -735,8 +751,8 @@ void BuildZonesAndLines(
         if(stepSize <= 0) { prevPrice = currentPrice; continue; }   // P-UI-59: cannot fire on a compacted array
         // P-UI-59: the interval BELOW this level (0 = outermost level, no line there).
         double stepBelow = (i + 1 < belowCount) ? (currentPrice - s_belowLevels[i + 1].price) : 0.0;
-        // In SS/LS mode every zone uses the configured short-step width.
-        double zoneStepSize = (fixedZoneStepSize > 0) ? fixedZoneStepSize : stepSize;
+        // P-ZB-19: the band reads its OWN interval (ZoneBandRuler), so the SS/LS
+        // short/long widths need no separate zone-width copy here.
         
         // Line at midpoint between prev and current
         double lineMidPrice = (prevPrice + currentPrice) / 2.0;
@@ -762,11 +778,11 @@ void BuildZonesAndLines(
             // P-UI-58/59: same invariant as the Above branch (`stepSize` is the interval
             // above this level here, `stepBelow` the one below).
             // P-ZB-03: base + bound stored; the ratios are the paint's (see Above).
-            double zbStep = ZoneBandTriggerStep();
-            if(!(zbStep > 0.0)) zbStep = zoneStepSize;   // P-ZB-10 cold: the band's own interval, never nothing
+            double zbStep = ZoneBandRuler(stepSize, -1);   // P-ZB-19: this band's own interval, one rung down, F-free
+            if(!(zbStep > 0.0)) zbStep = ZoneBandTriggerStep();   // cold: the chart's base interval, one rung down
             double zbBase = ZoneBandHalfWanted(zbStep, config.zoneHeightPercent);
             double zbBound = ZoneNeighbourBound(stepSize, stepBelow);
-            // P-ZB-10: the trigger-step height IS the style - no neighbour clamp
+            // P-ZB-10/P-ZB-18: the one-below-TF step height IS the style - no neighbour clamp
             // on the default look (the hand-set sides already carry none, P-ZB-05).
             double upH = ZoneBandLinkedHalf(zbBase, +1);   // P-ZB-13: LINK ON rides the factor
             double dnH = ZoneBandLinkedHalf(zbBase, -1);

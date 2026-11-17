@@ -3814,6 +3814,45 @@ function main() {
     }
   }
 
+  {
+    // -- 88. P-TH-21 (2026-11-17) — THE FRACTAL LADDER DOUBLES, AND 66.66 IS ITS 4^5 RUNG.
+    // Report: «این محاسبات th چرا رشته های دوبرابریش خراب شده». MEASURED on his EURUSD
+    // chart: the row read 30.9 -> 73.4 at H4 -> H17 (x2.3754) and 401.8 / 73.4 = 5.477
+    // = sqrt(30) at D45/H17, where the lattice says x2 and 8. Cause: P-TH-18/19 had
+    // written CALENDAR minutes into four rows (1440/2880/10080/43200 — the 8-column
+    // standard strip's minutes) while the rung NAMES are the professor's 4^k lattice
+    // (1024/4096/16384/65536), so four rows carried a value whose minute column
+    // contradicted its own name. The table is these rungs' OWN minutes or it is a
+    // second ladder: nine values, 0.6666 on the 1024-minute rung, every adjacent
+    // ratio exactly 2 (MD-Backup-TH3/RESEARCH_TH_FORMULAS_FA.md:78-83).
+    // The standard strip keeps its own law (CalculateStandardPercentage,
+    // StandardTimeframes.mqh:31) — it is NOT asserted here.
+    const broken = [];
+    const ce = (linesOf(path.join(BIOTAK, 'ConstantsAndEnums.mqh')) || []).join('\n');
+    const m = ce.match(/MODIFIED_FRACTAL_PERCENTAGES\[\]\s*=\s*\{([\s\S]*?)\};/);
+    if (!m) {
+      broken.push('the table is gone — FractalPercentRaw would answer an empty ladder');
+    } else {
+      const vals = m[1].split('\n')
+        .map(l => l.replace(/\/\/.*$/, '').replace(/[,\s]/g, ''))
+        .filter(t => /^[0-9]*\.?[0-9]+$/.test(t))
+        .map(Number);
+      if (vals.length !== 9) broken.push(`the ladder is ${vals.length} rows, not 9`);
+      if (vals.length === 9 && Math.abs(vals[5] - 0.6666) > 1e-12)
+        broken.push(`row 5 (H17+M4) is ${vals[5]}, not 0.6666 — the day's number left the 1024-minute rung`);
+      for (let i = 1; i < vals.length; i++) {
+        const r = vals[i] / vals[i - 1];
+        if (Math.abs(r - 2) > 1e-9)
+          broken.push(`rows ${i - 1}/${i} ratio ${r.toFixed(6)}, not 2 — the calendar minutes came back`);
+      }
+    }
+    if (broken.length) {
+      failures.push('P-TH-21: ' + broken.join('; ') + ' (Biotak/ConstantsAndEnums.mqh)');
+    } else {
+      console.log('[PASS] P-TH-21 the fractal ladder is the 4^k lattice: 9 rows, 66.66 on the 1024-minute rung, every adjacent ratio exactly 2');
+    }
+  }
+
   console.log('');
   // ── P-BK-105 (2026-10-09) — A CLOSED KNOT'S STEP IS THE KNOT'S OWN, NOT TODAY'S ──
   // Report: «atr با مربوط به همون گذشته باشه که گره هستش … برای لایو حساب شده، بدرد اونجا
@@ -13047,10 +13086,19 @@ function main() {
       const drag0 = bodyOf(zeLines, 'void ZoneBandDragApply(');
       const dTxt = drag0 ? drag0.text : '';
       const writesFactor = /StepOverrideFactorSet\(/.test(zeTxt) || /StepOverrideFactorBelowSet\(/.test(zeTxt);
-      if (writesFactor && !/if\(ZoneBandLinkOn\(\)\)/.test(dTxt))
+      // P-ZB-16: the drag now carries TWO ZoneBandLinkOn() reads (the frozen ruler
+      // and the ON write branch), so "any guard present" is too weak - the guard must
+      // be the one WRAPPING the factor write.
+      if (writesFactor && !/if\(ZoneBandLinkOn\(\)\)\s*\{[^}]*StepOverrideFactorSet\(f\)/.test(dTxt))
         broken.push('the band gesture writes the STEP without the LINK guard — one edge\'s drag moves the opposite edge of every band (P-ZB-07/P-ZB-13)');
-      if (!/ZoneBandOffsetSet\(s_zbSide,\s*off\)/.test(dTxt))
-        broken.push('the OFF path no longer writes the band\'s own offset — the link-less drag has no destination (P-ZB-07)');
+      // P-ZB-15: SYMMETRIC - the OFF path writes the held number to BOTH edges, and
+      // the ON path writes BOTH step factors, so the band/ladder resize as one picture.
+      if (!/ZoneBandOffsetSet\(\+1,\s*off\)/.test(dTxt) ||
+          !/ZoneBandOffsetSet\(-1,\s*off\)/.test(dTxt))
+        broken.push('the OFF path no longer writes BOTH edges — the band stays lopsided after a drag (P-ZB-15)');
+      if (!/StepOverrideFactorSet\(f\)/.test(dTxt) ||
+          !/StepOverrideFactorBelowSet\(f\)/.test(dTxt))
+        broken.push('the ON path no longer writes BOTH step factors — the ladder stays lopsided under LINK (P-ZB-15)');
       const hit = bodyOf(zeLines, 'bool ZoneBandEdgeUnderCursor(');
       if (!hit) broken.push('ZoneBandEdgeUnderCursor() is gone — the press has no hit test');
       else if (!/seat\.dir\s*!=\s*0/.test(hit.text))
@@ -13060,20 +13108,29 @@ function main() {
       else {
         if (!/ZoneBandSeatFind\(s_zbGrabDir,\s*s_zbGrabLStep/.test(drag.text))
           broken.push('the drag no longer re-reads its LIVE level — a re-base mid-gesture puts the dot off its edge (P-ZB-09)');
-        if (!/MathAbs\(s_zbOppEdge\s*-\s*levelNow\)/.test(drag.text))
-          broken.push('the opposite pin is no longer re-derived from the ABSOLUTE grabbed price — the untouched edge drifts with the level (P-ZB-09)');
+        // P-ZB-16: under LINK ON the centre level is `center + stepSizes[0]*0.5`
+        // (LevelPipe_A:242-244,260) and stepSizes ride the factor this drag writes,
+        // so the live level is a function of the number being written (closed loop:
+        // 1 pip -> f=0.087 / f=20). The ruler must freeze at grab under ON; the dot
+        // still rides the LIVE painted level (levelLive).
+        if (!/double\s+levelLive\s*=\s*levelNow;/.test(drag.text) ||
+            !/if\(ZoneBandLinkOn\(\)\)\s*\{\s*levelNow\s*=\s*s_zbGrabMid;\s*baseNow\s*=\s*s_zbGrabBase;\s*\}/.test(drag.text))
+          broken.push('the LINK-ON drag no longer freezes its ruler at grab — the factor it writes moves the level it measures from, a feedback loop that collapses or explodes the band on a one-pip drag (P-ZB-16)');
+        // P-ZB-15 retired the P-ZB-09 absolute pin: both edges move together, so
+        // there is no untouched edge left to hold at a grabbed price.
         // P-ZB-12: the held distance is the SIGNED per-side helper, never MathAbs of
         // the cursor (which folds at the level and inverts the edge on a cross).
         if (!/ZoneBandHeldOffset\(s_zbSide,\s*cursor,\s*levelNow/.test(drag.text))
           broken.push('the drag no longer uses the signed held-offset helper — a hand crossing the level inverts the edge (P-ZB-12)');
         if (/double\s+off\s*=\s*MathMax\(dist/.test(drag.text) || /double\s+off\s*=\s*MathAbs\(cursor/.test(drag.text))
           broken.push('the held offset is an ABSOLUTE distance again — it folds at the level and drives the edge the wrong way (P-ZB-12)');
-        // P-ZB-09/P-ZB-13: the dot reads the SAME half the paint draws (offset OFF,
-        // linked half ON), from the LIVE level - never the cursor.
+        // P-ZB-09/P-ZB-13/P-ZB-16: the dot reads the SAME half the paint draws
+        // (offset OFF, linked half ON), from the LIVE painted level (levelLive) -
+        // never the cursor and never the frozen ON ruler.
         if (!/ZoneBandLinkedHalf\(baseNow,\s*s_zbSide\)/.test(drag.text) ||
-            !/levelNow\s*\+\s*halfNow/.test(drag.text) ||
-            !/levelNow\s*-\s*halfNow/.test(drag.text))
-          broken.push('the dot is no longer drawn from the LIVE level + the painted half — it can sit off the painted edge (P-ZB-09/P-ZB-13)');
+            !/levelLive\s*\+\s*halfNow/.test(drag.text) ||
+            !/levelLive\s*-\s*halfNow/.test(drag.text))
+          broken.push('the dot is no longer drawn from the LIVE painted level + the painted half — it can sit off the painted edge (P-ZB-09/P-ZB-13/P-ZB-16)');
       }
     }
     const ownLines = linesOf(path.join(BIOTAK, 'ZoneBand_Owner.mqh'));
@@ -13101,21 +13158,26 @@ function main() {
       const ls = bodyOf(ownLines, 'void ZoneBandLinkSet(');
       if (!ls) broken.push('ZoneBandLinkSet() is gone — the toggle cannot seed the other model (P-ZB-13)');
       else {
-        if (!/StepOverrideFactorSet\(upHalf\s*\/\s*seat\.base\)/.test(ls.text) ||
-            !/StepOverrideFactorBelowSet\(dnHalf\s*\/\s*seat\.base\)/.test(ls.text))
-          broken.push('the ON toggle does not seed the factors from the painted half — the picture jumps on flip (P-ZB-13)');
-        if (!/ZoneBandOffsetSet\(\+1,\s*upHalf\)/.test(ls.text) ||
-            !/ZoneBandOffsetSet\(-1,\s*dnHalf\)/.test(ls.text))
-          broken.push('the OFF toggle does not seed the offsets from the painted half — the picture jumps on flip (P-ZB-13)');
+        if (!/StepOverrideFactorSet\(half\s*\/\s*seat\.base\)/.test(ls.text) ||
+            !/StepOverrideFactorBelowSet\(half\s*\/\s*seat\.base\)/.test(ls.text))
+          broken.push('the ON toggle does not seed BOTH factors from one symmetric half — the picture jumps or stays lopsided on flip (P-ZB-13/P-ZB-15)');
+        if (!/ZoneBandOffsetSet\(\+1,\s*half\)/.test(ls.text) ||
+            !/ZoneBandOffsetSet\(-1,\s*half\)/.test(ls.text))
+          broken.push('the OFF toggle does not seed BOTH offsets from one symmetric half — the picture jumps or stays lopsided on flip (P-ZB-13/P-ZB-15)');
+      }
+      // P-ZB-19: ONE resolver, per-band interval, pattern half, F-free.
+      const ruler = bodyOf(ownLines, 'double ZoneBandRuler(');
+      if (!ruler) broken.push('ZoneBandRuler() is gone — the band has no per-interval pattern-step owner (P-ZB-19)');
+      else {
+        if (!/intervalNow \/ f/.test(ruler.text))
+          broken.push('the ruler no longer de-factors its interval — LINK ON would scale the band twice (P-ZB-19)');
+        if (!/free \* 0\.5/.test(ruler.text))
+          broken.push('the ruler is not the PATTERN half of its own interval — 2 bands must tile one structure, 3 one leg (SS=3P), 4 the next structure (P-ZB-19)');
       }
       const trig = bodyOf(ownLines, 'double ZoneBandTriggerStep(');
-      if (!trig) broken.push('ZoneBandTriggerStep() is gone — the default height has no trigger-TF owner (P-ZB-10)');
-      else {
-        if (!/TradePlanTriggerMinutes\(/.test(trig.text))
-          broken.push('the band height no longer reads the ONE trigger-TF owner');
-        if (!/MathSqrt\(/.test(trig.text))
-          broken.push('the band height no longer rides the project\'s √-law — a second ruler beside the plan');
-      }
+      if (!trig) broken.push('ZoneBandTriggerStep() is gone — the cold fallback has no owner (P-ZB-19)');
+      else if (!/natural \* 0\.5/.test(trig.text))
+        broken.push('the cold fallback is not the pattern half of the natural step (P-ZB-19)');
     }
     const paLines = linesOf(path.join(BIOTAK, 'LevelPipe_A.mqh'));
     const paTxt = paLines ? codeOf(paLines) : '';
@@ -13125,8 +13187,12 @@ function main() {
         broken.push('the neighbour clamp is back — the trigger-step style is crushed to 40 % again (P-ZB-10)');
       const build = bodyOf(paLines, 'void BuildZonesAndLines(');
       if (!build) broken.push('BuildZonesAndLines() is gone');
+      else if (!/ZoneBandRuler\(neighborDist/.test(build.text) ||
+               !/ZoneBandRuler\(stepSize,\s*\+1\)/.test(build.text) ||
+               !/ZoneBandRuler\(stepSize,\s*-1\)/.test(build.text))
+        broken.push('a band no longer reads its OWN interval — a global lookup is back and the mode ratios break (P-ZB-19)');
       else if (!/ZoneBandTriggerStep\(\)/.test(build.text))
-        broken.push('the build no longer measures bands from the trigger step');
+        broken.push('the build lost its cold fallback (P-ZB-19)');
       else if (!/ZoneBandLinkedHalf\(zbBase,\s*\+1\)/.test(build.text) ||
                !/ZoneBandLinkedHalf\(zbBase,\s*-1\)/.test(build.text))
         broken.push('the build halves do not ride the LINK factor — ON cannot scale the band with the ladder (P-ZB-13)');
@@ -13153,6 +13219,10 @@ function main() {
         broken.push('the ZL key is not saved and loaded — the link switch forgets on re-attach (P-ZB-13)');
       if (/g_midZoneHeightPercent\s*=\s*100\.0/.test(rtTxt))
         broken.push('the retired 33->100 height migration is back — it would overwrite the chosen 33 % default (P-ZB-14)');
+      // P-ZB-15: a legacy per-side save must load as ONE symmetric half, or an old
+      // asymmetric shape paints a lopsided band on the first frame after attach.
+      if (!/g_zoneBandUpOff\s*=\s*oneHalf;\s*g_zoneBandDownOff\s*=\s*oneHalf;/.test(rtTxt))
+        broken.push('a legacy per-side save is not mirrored to one symmetric half on load — an old shape paints lopsided (P-ZB-15)');
     }
     // P-ZB-13: the LINK STEP row (address 20) is wired through all five panel seats.
     const specLines = linesOf(path.join(BIOTAK, 'BiotakPanels_PalSpec.mqh'));
@@ -13179,9 +13249,9 @@ function main() {
              !/DoubleToString\(ZoneBandDownOffset\(\),\s*s_cachedDigits\)/.test(zbCalcTxt))
       broken.push('the frame signature does not carry the band offsets — the resize is invisible until another gesture breaks the key (P-ZB-11)');
     if (broken.length)
-      failures.push('P-ZB-08..14: ' + broken.join('; ') + ' (EventHandlers_ZoneEdge / ZoneBand_Owner / LevelPipe_A/B / PropertiesAndInputs / Runtime_A / BiotakPanels_*)');
+      failures.push('P-ZB-08..19: ' + broken.join('; ') + ' (EventHandlers_ZoneEdge / ZoneBand_Owner / LevelPipe_A/B / PropertiesAndInputs / Runtime_A / BiotakPanels_*)');
     else
-      console.log('[PASS] P-ZB-08..14 the band door is the centre band, the drag reads its live level, the held offset is signed (no cross inversion), the dot rides the painted half, LINK STEP scales the per-side factor with ratios preserved and a seamless toggle, the frame signature carries the offsets, and the default height is 33 % of the trigger TF\'s step (√-law, no clamp, migration retired)');
+      console.log('[PASS] P-ZB-08..19 the band door is the centre band, the drag reads its live level (ruler frozen at grab under LINK ON so the factor cannot move its own ruler, P-ZB-16), the held offset is signed (no cross inversion), the band is SYMMETRIC (one held number to both edges / both factors, pin retired, legacy save mirrored), the dot rides the painted half, LINK STEP scales both factors with ratios preserved and a seamless symmetric toggle, the frame signature carries the offsets, and the ruler is ONE resolver: each band reads its OWN interval and takes the PATTERN half of it, F-free (P-ZB-19: 2 bands = structure, 3 = leg SS=3P, 4 = next structure; 11.1 -> 5.6; every mode scales by construction, cold fallback = natural half, no clamp, migration retired)');
   }
 
   if (failures.length) {

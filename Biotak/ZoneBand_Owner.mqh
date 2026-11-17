@@ -170,31 +170,54 @@ double ZoneBandHalfWanted(const double stepNow, const double heightPercent)
     return stepNow * heightPercent * 0.5;
 }
 
-// P-ZB-10 (2026-11-16) - THE DEFAULT BAND IS AS TALL AS THE TRIGGER TF'S STEP.
+// P-ZB-10 (2026-11-16), RETUNED by P-ZB-17/18 then REPLACED by P-ZB-19 (2026-11-17).
 //
-// Asked for: «اندازه زون ها توی سبک من به اندازه تایم تریگر هستش», chosen as
-// «هم‌قد استپ TF تریگر»: every band's FULL default height = the trigger TF's own
-// step, and the HEIGHT row is a percent of THAT. The trigger TF is the ladder's
-// two-rungs-down (TradePlanTriggerMinutes, the ONE owner), and its step is the
-// chart's natural first step carried over by the project's √-law - the same law
-// TradePlanFormulas prices a knot with (`base * MathSqrt(minutes ratio)`), so the
-// band and the plan answer one ruler, never two.
+// History, each step answering a report: P-ZB-10 hung the band on the trigger TF (two
+// rungs down, √-law); P-ZB-17 on the current TF; P-ZB-18 on the TradePlan ladder one
+// rung down. All three were GLOBAL lookups - one height for every band - and none of
+// them followed the mode's own steps. P-ZB-19 is the scalable answer: the band reads
+// the interval IT hangs on (per band, per mode) and takes ONE rung below it by the
+// drawn ladder's /2 law. See ZoneBandRuler below - the ONE resolver.
 //
-// The natural step is F-free (NaturalFirstStepNote writes it before the pipeline
-// runs): a step-override drag scales the LADDER, not the band's default height -
-// the band keeps the trigger TF's measure while the rungs move. 0.0 = cold (no
-// mode has noted a step yet); the caller then falls back to the band's own
-// interval, never to nothing.
+// The base stays F-free (the resolver de-factors the LINK factor; ZoneBandLinkedHalf
+// re-applies it once), so a step-override drag scales the LADDER and the band together
+// with ratios preserved, and 0.0 = cold falls back to ZoneBandTriggerStep (the chart's
+// own base interval, one rung down), never to nothing.
+// P-ZB-19 (2026-11-17) - THE SCALABLE RULER: ONE RUNG BELOW THE BAND'S OWN INTERVAL.
+//
+// Asked for: «گام مبنای رسم 11.1 هستش پس یک تایم پایین تر ش میشه 5.6» and «در مود
+// کوتاه و بلند یا مود کامبو همه باید نسبتها درست باشه» and «بهترین معماری
+// مقیاس‌پذیر باشه». So the ruler is NOT a global TF lookup any more (P-ZB-10/17/18
+// retired): each band hands in the interval IT hangs on, and this ONE resolver
+// answers the rung one below it, F-free:
+//
+//     ruler = (interval / factor(side)) * 0.5
+//
+// - `* 0.5` is the drawn ladder's own one-rung-down law (CalculateFractalValues:
+//   pattern = structure / 2, THCalculations.mqh:352) - 11.1 -> 5.55, the footer's 5.6.
+// - `/ factor(side)` de-factors the interval so the base stays F-free: the paint's
+//   interval rides the LINK factor, and `ZoneBandLinkedHalf` re-applies it ONCE.
+//   Without the division the factor would apply twice.
+// - per-band interval means every mode scales by construction: uniform bands equal,
+//   SS/LS long rungs double, combo alternates - the band/step ratio is one number
+//   (the HEIGHT percent) everywhere, never a per-mode branch.
+// The HEIGHT row is a percent of THIS ruler (ZoneBandHalfWanted), so at 100 % the
+// band's FULL height is exactly the one-below step.
+double ZoneBandRuler(const double intervalNow, const int side)
+{
+    if(!(intervalNow > 0.0) || !MathIsValidNumber(intervalNow)) return 0.0;
+    double f = (side > 0) ? StepOverrideFactor() : StepOverrideFactorBelow();
+    double free = (MathIsValidNumber(f) && f > 0.0) ? (intervalNow / f) : intervalNow;
+    return free * 0.5;
+}
+
+// COLD fallback only (no interval measured yet): the chart's own base interval, one
+// rung down. The live ruler is ZoneBandRuler(the band's own interval).
 double ZoneBandTriggerStep()
 {
     double natural = NaturalFirstStep();
     if(!(natural > 0.0) || !MathIsValidNumber(natural)) return 0.0;
-    int cm = GetCurrentTimeframeMinutes();
-    if(cm <= 0) return natural;
-    int tm = TradePlanTriggerMinutes(cm);
-    if(tm <= 0 || tm == cm) return natural;
-    double scaled = natural * MathSqrt((double)tm / (double)cm);
-    return (MathIsValidNumber(scaled) && scaled > 0.0) ? scaled : natural;
+    return natural * 0.5;
 }
 
 // P-ZB-06 (2026-11-16) - THE SHAPE IS A PRICE DISTANCE, READ BY EVERY BAND.
@@ -327,25 +350,30 @@ void ZoneBandLinkSet(const bool on)
     bool haveSeat = false;
     for(int i = 0; i < s_zbSeatCount; i++)
         if(s_zbSeat[i].dir == 0) { seat = s_zbSeat[i]; haveSeat = true; break; }
+    // P-ZB-15: the band is SYMMETRIC, so the seed is ONE half (the mean of the two
+    // painted halves) written to BOTH destinations - the flip keeps the picture
+    // symmetric instead of carrying a legacy asymmetry into the other model.
+    double upHalf = seat.top - seat.level;
+    double dnHalf = seat.level - seat.bottom;
+    double half = 0.0; int nHalf = 0;
+    if(upHalf > 0.0) { half += upHalf; nHalf++; }
+    if(dnHalf > 0.0) { half += dnHalf; nHalf++; }
+    if(nHalf > 0) half /= (double)nHalf;
     if(on)
     {
-        if(haveSeat && seat.base > 0.0 && MathIsValidNumber(seat.base))
+        if(haveSeat && seat.base > 0.0 && MathIsValidNumber(seat.base) && half > 0.0)
         {
-            double upHalf = seat.top - seat.level;
-            double dnHalf = seat.level - seat.bottom;
-            if(upHalf > 0.0) StepOverrideFactorSet(upHalf / seat.base);
-            if(dnHalf > 0.0) StepOverrideFactorBelowSet(dnHalf / seat.base);
+            StepOverrideFactorSet(half / seat.base);
+            StepOverrideFactorBelowSet(half / seat.base);
         }
         ZoneBandShapeReset();   // ON draws from the factor; a stale offset must not double-apply
     }
     else
     {
-        if(haveSeat)
+        if(haveSeat && half > 0.0)
         {
-            double upHalf = seat.top - seat.level;
-            double dnHalf = seat.level - seat.bottom;
-            if(upHalf > 0.0) ZoneBandOffsetSet(+1, upHalf);
-            if(dnHalf > 0.0) ZoneBandOffsetSet(-1, dnHalf);
+            ZoneBandOffsetSet(+1, half);
+            ZoneBandOffsetSet(-1, half);
         }
     }
     g_zoneBandLink = on;

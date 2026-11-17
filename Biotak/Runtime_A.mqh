@@ -1330,6 +1330,13 @@ void RuntimeSettingsLoadOverrides()
       string dnKey = p + "ZOD" + IntegerToString((int)Period());
       if(GlobalVariableCheck(upKey)) g_zoneBandUpOff = MathMax(0.0, MathMin(1.0e6, GlobalVariableGet(upKey)));
       if(GlobalVariableCheck(dnKey)) g_zoneBandDownOff = MathMax(0.0, MathMin(1.0e6, GlobalVariableGet(dnKey)));
+      // P-ZB-15: the band is SYMMETRIC - a legacy per-side save loads as ONE half
+      // (the larger), so an old asymmetric shape cannot paint a lopsided band.
+      if(g_zoneBandUpOff > 0.0 || g_zoneBandDownOff > 0.0)
+      {
+         double oneHalf = MathMax(g_zoneBandUpOff, g_zoneBandDownOff);
+         g_zoneBandUpOff = oneHalf; g_zoneBandDownOff = oneHalf;
+      }
    }
    // P-ZB-06: the SWEEP for the two families this model retired (the ratio pair and
    // the rung key). Nothing reads them any more, so leaving them would be a stale

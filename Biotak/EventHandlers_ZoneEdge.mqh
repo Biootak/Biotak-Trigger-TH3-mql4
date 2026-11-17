@@ -65,14 +65,12 @@
 #define ZB_CLICK_SLOP 4          // px of travel: below this the press never became a drag
 
 static bool   s_zbMoved   = false;   // the hand TRAVELLED (so the release settles, never flips)
-static bool   s_zbPinned  = false;   // P-ZB-07/09: the opposite edge is held at s_zbOppEdge
 static double s_zbGrabMid = 0.0;     // the LEVEL the grabbed band hangs from (not the mid of its edges)
 static double s_zbGrabEdge= 0.0;     // the edge the hand took hold of
 static int    s_zbSide    = 0;       // +1 = that edge is the TOP one, -1 = the BOTTOM one
 static int    s_zbGrabDir = 0;       // the grabbed band's ladder direction (0 mid / +1 / -1)
 static int    s_zbGrabLStep = 0;     // ...and its rung - the pair names the band in the witness
 static double s_zbGrabBase= 0.0;     // the base half the paint measured that band from
-static double s_zbOppEdge = 0.0;     // the OTHER edge's painted price at the grab (P-ZB-07 pin)
 static int    s_zbDownX   = 0;
 static int    s_zbDownY   = 0;
 
@@ -214,7 +212,6 @@ bool ZoneBandClaim(const int x, const int y)
     s_zbGrabEdge  = edge;
     s_zbGrabMid   = level;          // the LEVEL, not the mid of the two edges
     s_zbGrabBase  = baseHalf;
-    s_zbOppEdge   = opposite;       // P-ZB-07: pinned on the gesture's first write
     s_zbSide      = side;
     s_zbGrabDir   = bandDir;
     s_zbGrabLStep = bandLStep;
@@ -261,63 +258,59 @@ void ZoneBandDragApply(const int x, const int y)
         levelNow = seatNow.level;
         if(seatNow.base > 0.0 && MathIsValidNumber(seatNow.base)) baseNow = seatNow.base;
     }
+    // P-ZB-16 (2026-11-17): UNDER LINK ON THE RULER IS FROZEN AT GRAB. The centre
+    // band's level is `centerPrice + stepSizes[0]*0.5` (LevelPipe_A:242-244,260) and
+    // stepSizes ride the factor THIS drag writes - so the live level is a function
+    // of the number being written: a closed loop. MEASURED 03:55: grab lvl=5111.48,
+    // next event lvl=5120.89 with d=1.99 but off=0.65 (the floor) -> f=0.1757, then
+    // lvl=5100.86 off=18.69 -> f=5.03, settle f=20.0 / f=0.0878: one pip of hand
+    // became a collapse or an explosion. The grab level predates every factor write
+    // of this gesture, so it is the one stable ruler; base is F-free (bandBase) and
+    // stable too. OFF keeps the live re-read (offsets never move the level).
+    double levelLive = levelNow;
+    if(ZoneBandLinkOn())
+    {
+        levelNow = s_zbGrabMid;
+        baseNow  = s_zbGrabBase;
+    }
     double dist = MathAbs(cursor - levelNow);
 
-    // P-ZB-07 (2026-11-16) - ONE EDGE, ONE NUMBER, AND THE OTHER SIDE PINNED.
+    // P-ZB-15 (2026-11-17) - SYMMETRIC: ONE HELD NUMBER, BOTH EDGES.
     //
-    // Reported: «الان لبه زون پایین رو فقط من کشیدم پس چرا بالای تغییر کرد». The old
-    // code could write the STEP from here (P-ZB-01's `DRAG STEP` mode) and the step is
-    // symmetric by definition, so ONE edge's drag moved the OPPOSITE edge of every
-    // band. That door is closed for good: this file never calls
-    // `StepOverrideFactorSet`, so a band edge can only write a band edge.
-    //
-    // P-ZB-09: THE PIN IS AN ABSOLUTE PRICE, RE-ASSERTED EVERY EVENT. The untouched
-    // edge is fixed at `s_zbOppEdge` - the price the paint showed at the grab - not
-    // at a distance frozen once: while the level moves under the gesture, the
-    // opposite OFFSET is re-derived from that absolute price so the painted edge
-    // stays exactly where the user left it («اون که جابجا نکردم»). At rest the
-    // wanted offset equals the one already worn, the dead band eats it, and the
-    // gesture costs zero pin writes - the old first-write behaviour is the static
-    // case of this one rule.
+    // Reported: independence left the untouched edge at its old size, so a small
+    // drag read as "the zone stayed huge". Now the held distance goes to BOTH
+    // offsets (OFF) or BOTH step factors (ON): the band and the ladder resize as
+    // one symmetric picture about the level («اگر پایین کشیدیم بالا هم همون باشه»).
+    // The P-ZB-07/09 absolute pin is retired - there is no untouched edge to hold.
+    // P-ZB-07's door still holds: only the centre band answers a press.
     // P-ZB-12: signed per side, clamped at the paintable floor - a hand crossing
     // the level sticks the edge at the floor, never inverts it.
     double off = ZoneBandHeldOffset(s_zbSide, cursor, levelNow, ZoneBandOffsetMinVisible());
     if(!MathIsValidNumber(off) || off <= 0.0) return;
     bool moved = false;
-    bool pinWrote = false;
     if(ZoneBandLinkOn())
     {
-        // P-ZB-13: ON routes the held distance into the per-side STEP factor
-        // (off / base, the seat's own ruler). One multiplier scales every rung on
-        // this side, ratios preserved; the opposite factor is untouched, so its
-        // edge stays without a pin. The band half rides the same factor.
+        // P-ZB-13/P-ZB-15: ON routes the held distance into the STEP factor
+        // (off / base, the seat's own ruler), written to BOTH sides so the ladder
+        // stays symmetric; ratios preserved. The band half rides the same factor.
         if(baseNow > 0.0 && MathIsValidNumber(baseNow))
         {
             double f = off / baseNow;
-            double fNow = (s_zbSide > 0) ? StepOverrideFactor() : StepOverrideFactorBelow();
+            double fNow = StepOverrideFactor();
             if(MathAbs(f - fNow) > 0.0005)
             {
-                if(s_zbSide > 0) StepOverrideFactorSet(f);
-                else             StepOverrideFactorBelowSet(f);
-                double fAfter = (s_zbSide > 0) ? StepOverrideFactor() : StepOverrideFactorBelow();
+                StepOverrideFactorSet(f);
+                StepOverrideFactorBelowSet(f);
+                double fAfter = StepOverrideFactor();
                 moved = (MathAbs(fAfter - fNow) > 0.0005);
             }
         }
     }
     else
     {
-    double oppOffWanted = MathAbs(s_zbOppEdge - levelNow);
-    double oppOffNow = (s_zbSide > 0) ? ZoneBandDownOffset() : ZoneBandUpOffset();
-    if(oppOffWanted > 0.0 &&
-       MathAbs(oppOffWanted - oppOffNow) > ZoneBandOffsetFloor() * 0.25)
-    {
-        ZoneBandOffsetSet(-s_zbSide, oppOffWanted);
-        // the read-back is the truth (the setter clamps to the paintable floor);
-        // a write the clamp absorbed is not a change, and must not owe a frame.
-        double oppOffAfter = (s_zbSide > 0) ? ZoneBandDownOffset() : ZoneBandUpOffset();
-        pinWrote = (MathAbs(oppOffAfter - oppOffNow) > ZoneBandOffsetFloor() * 0.25);
-    }
-    s_zbPinned = true;
+    // P-ZB-15 (2026-11-17): SYMMETRIC - the held number goes to BOTH edges, so the
+    // band resizes as ONE picture. The P-ZB-07/09 absolute pin is retired: there is
+    // no untouched edge left to hold.
 
     // The number is the cursor's DISTANCE from the band's LIVE level - a PRICE
     // offset, not a multiple of the ATR-derived base - so this edge lands exactly
@@ -331,9 +324,13 @@ void ZoneBandDragApply(const int x, const int y)
     // («پایین میکشم بالا میره`). Now a cross sticks the edge at the floor.
     double nowOff = (s_zbSide > 0) ? ZoneBandUpOffset() : ZoneBandDownOffset();
     moved = (MathAbs(off - nowOff) > ZoneBandOffsetFloor() * 0.25);   // the rung-1 dead band
-    if(moved) ZoneBandOffsetSet(s_zbSide, off);
+    if(moved)
+    {
+        ZoneBandOffsetSet(+1, off);
+        ZoneBandOffsetSet(-1, off);
     }
-    if(moved || pinWrote)
+    }
+    if(moved)
     {
         // The offsets are a SETTING (`ZOU<period>` / `ZOD<period>`), so they outlive
         // the chart - the same throttled saver the gear panel's height row spends.
@@ -347,11 +344,12 @@ void ZoneBandDragApply(const int x, const int y)
             DrawStripDiagEmit("[zb] drag side=" + (s_zbSide > 0 ? "top" : "bot") +
                               " link=" + IntegerToString(ZoneBandLinkOn() ? 1 : 0) +
                               " off=" + DoubleToString(off, GetCachedDigits()) +
-                              " f=" + DoubleToString((s_zbSide > 0) ? StepOverrideFactor() : StepOverrideFactorBelow(), 4) +
+                              " f=" + DoubleToString(StepOverrideFactor(), 4) +
                               " up=" + DoubleToString(ZoneBandUpOffset(), GetCachedDigits()) +
                               " dn=" + DoubleToString(ZoneBandDownOffset(), GetCachedDigits()) +
-                              " pin=" + IntegerToString(pinWrote ? 1 : 0) +
+                              " sym=1" +
                               " lvl=" + DoubleToString(levelNow, GetCachedDigits()) +
+                              " live=" + DoubleToString(levelLive, GetCachedDigits()) +
                               " d=" + DoubleToString(dist, GetCachedDigits()));
         }
         #endif
@@ -368,7 +366,10 @@ void ZoneBandDragApply(const int x, const int y)
     // can never disagree by a re-base.
     double halfNow = ZoneBandLinkOn() ? ZoneBandLinkedHalf(baseNow, s_zbSide)
                                       : ((s_zbSide > 0) ? ZoneBandUpOffset() : ZoneBandDownOffset());
-    double edgeNow = (s_zbSide > 0) ? (levelNow + halfNow) : (levelNow - halfNow);
+    // P-ZB-16: the dot rides the PAINTED edge (the LIVE level), never the frozen
+    // ruler - under ON the paint's centre slides with the factor, so a dot on the
+    // frozen level would sit off the edge the screen shows.
+    double edgeNow = (s_zbSide > 0) ? (levelLive + halfNow) : (levelLive - halfNow);
     if(edgeNow > 0.0 && MathIsValidNumber(edgeNow))
         ZoneBandDotAtX(edgeNow, x);
 }
@@ -382,7 +383,6 @@ void ZoneBandSettle()
     if(!g_zoneBandDragLive) return;
     g_zoneBandDragLive = false;
     s_zbMoved = false;
-    s_zbPinned = false;
     CustomPriceDragLockOff();      // the view is the user's again (idempotent)
     g_redrawTHLevelsNeeded = true;
     CustomPriceDragFrame(false);
@@ -409,7 +409,24 @@ void ZoneBandHoverSync(const int x, const int y)
     double edge = 0.0, level = 0.0, baseHalf = 0.0, opposite = 0.0;
     int    side = 0, bandDir = 0, bandLStep = 0;
     if(ZoneBandEdgeUnderCursor(x, y, edge, level, side, baseHalf, bandDir, bandLStep, opposite))
+    {
+        #ifndef BUILD_LITE
+        static uint s_zbHovMs = 0;
+        uint hovNow = GetTickCount();
+        if(hovNow - s_zbHovMs >= 100)
+        {
+            s_zbHovMs = hovNow;
+            int hw = 0; datetime ht = 0; double at = 0.0;
+            ChartXYToTimePrice(0, x, y, hw, ht, at);
+            DrawStripDiagEmit("[zb] hover edge=" + DoubleToString(edge, GetCachedDigits()) +
+                              " level=" + DoubleToString(level, GetCachedDigits()) +
+                              " side=" + (side > 0 ? "top" : "bot") +
+                              " at=" + DoubleToString(at, GetCachedDigits()) +
+                              " base=" + DoubleToString(baseHalf, GetCachedDigits()));
+        }
+        #endif
         ZoneBandDotAtX(edge, x);
+    }
     else
         ZoneBandDotPark();
 }
@@ -418,7 +435,6 @@ void ZoneBandParkAll()
 {
     g_zoneBandDragLive = false;
     s_zbMoved = false;
-    s_zbPinned = false;
     ZoneBandDotPark();
 }
 
