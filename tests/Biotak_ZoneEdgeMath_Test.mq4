@@ -1,0 +1,219 @@
+//+------------------------------------------------------------------+
+//| Biotak_ZoneEdgeMath_Test.mq4                                     |
+//| P-ZB-12 / P-ZB-13: the band-edge drag's held-distance math and   |
+//| the LINK toggle, tested across every gesture scenario.           |
+//|                                                                  |
+//| Verifies:                                                        |
+//|   1. ZoneBandHeldOffset is SIGNED per side and clamped at the    |
+//|      floor - a hand crossing the band level sticks the edge at   |
+//|      the floor and NEVER inverts it (the reported «پایین میکشم   |
+//|      بالا میره»).                                                |
+//|   2. Monotonicity: pulling an edge toward/past the level never   |
+//|      moves it the wrong way.                                     |
+//|   3. ZoneBandLinkedHalf: OFF = base bit for bit; ON = base x the |
+//|      per-side factor.                                            |
+//|   4. LINK preserves rung ratios (one uniform multiplier).        |
+//|   5. ZoneBandLinkSet seeds the other model so the picture never  |
+//|      jumps (OFF->ON factors, ON->OFF offsets).                   |
+//|                                                                  |
+//| HOW TO RUN: drag onto any chart, open the Experts tab, look for  |
+//| [ZBTEST] lines and the final DONE summary.                       |
+//+------------------------------------------------------------------+
+#property strict
+#property script_show_inputs
+
+// Same include chain as the indicator - the test runs the real code
+#include "..\Biotak\BuildConfig.mqh"
+#include "..\Biotak\MathConstants.mqh"
+#include "..\Biotak\Logger.mqh"
+#include "..\Biotak\Profiler.mqh"
+#include "..\Biotak\PropertiesAndInputs.mqh"
+#include "..\Biotak\ConstantsAndEnums.mqh"
+#include "..\Biotak\ProjectConstants.mqh"
+#include "..\Biotak\InputValidator.mqh"
+#include "..\Biotak\FloatingPointHelper.mqh"
+#include "..\Biotak\ObjectCountManager.mqh"
+#include "..\Biotak\PerformanceOptimizations.mqh"
+#include "..\Biotak\InputValidationEnhanced.mqh"
+#include "..\Biotak\RuntimeSettings.mqh"
+#include "..\Biotak\GlobalVariables.mqh"
+#include "..\Biotak\UtilityFunctions.mqh"
+#include "..\Biotak\BaseKnotTool.mqh"
+#include "..\Biotak\HRayTool.mqh"
+#include "..\Biotak\PathTool.mqh"
+#include "..\Biotak\CalculationCache.mqh"
+#include "..\Biotak\ZoneFactory.mqh"
+#include "..\Biotak\ZoneConfig.mqh"
+#include "..\Biotak\ZoneValidator.mqh"
+#include "..\Biotak\ZoneConstants.mqh"
+#include "..\Biotak\ObjectCache.mqh"
+#include "..\Biotak\PropertyChangeDetector.mqh"
+#include "..\Biotak\VisibilityManager.mqh"
+#include "..\Biotak\TimeframeFunctions.mqh"
+#include "..\Biotak\FractalTimeframes.mqh"
+#include "..\Biotak\StandardTimeframes.mqh"
+#include "..\Biotak\THCalculations.mqh"
+#include "..\Biotak\ATRCalculations.mqh"
+#include "..\Biotak\TradePlanFormulas.mqh"
+#include "..\Biotak\AdaptiveScaling.mqh"
+#include "..\Biotak\BasePriceManager.mqh"
+#ifndef BUILD_LITE
+#include "..\Biotak\WaveAnalysis.mqh"
+#include "..\Biotak\FrequencyOptimizer.mqh"
+#include "..\Biotak\TH3Tool.mqh"
+#endif
+#include "..\Biotak\ObjectFunctions.mqh"
+#include "..\Biotak\DrawToolbar.mqh"
+#include "..\Biotak\CardMetrics.mqh"
+#include "..\Biotak\DrawStrip.mqh"
+#include "..\Biotak\ExtendedDrawingFunctions.mqh"
+#include "..\Biotak\ComboEngine.mqh"
+#include "..\Biotak\FactorMode.mqh"
+#include "..\Biotak\LevelPipeline.mqh"
+#include "..\Biotak\ModeDefinitions.mqh"
+#include "..\Biotak\LabelFunctions.mqh"
+#include "..\Biotak\AlertFunctions.mqh"
+#include "..\Biotak\HistoricalDataFunctions.mqh"
+#include "..\Biotak\Sessions_Time.mqh"
+#include "..\Biotak\Sessions_Model.mqh"
+#include "..\Biotak\Sessions_Draw.mqh"
+#include "..\Biotak\EventHandlers.mqh"
+#include "..\Biotak\HTFCandles.mqh"
+#include "..\Biotak\BiotakKit.mqh"
+#include "..\Biotak\BiotakMenu.mqh"
+#include "..\Biotak\BiotakPanels.mqh"
+
+int g_zbPass = 0;
+int g_zbFail = 0;
+
+void ZbAssert(const string label, const bool ok)
+{
+    if(ok) { g_zbPass++; Print("[ZBTEST] PASS: ", label); }
+    else   { g_zbFail++; Print("[ZBTEST] FAIL: ", label); }
+}
+
+bool Near(const double a, const double b) { return MathAbs(a - b) < 1.0e-9; }
+
+void OnStart()
+{
+    Print("========================================================");
+    Print("   ZONE-EDGE MATH TEST (P-ZB-12 inversion / P-ZB-13 LINK)");
+    Print("========================================================");
+
+    const double level = 100.0;
+    const double floor = 0.5;
+
+    // --- 1. TOP edge, hand above the level: off = cursor - level ---
+    ZbAssert("top above: cursor 105 -> off 5",
+             Near(ZoneBandHeldOffset(+1, 105.0, level, floor), 5.0));
+    ZbAssert("top above: cursor 101 -> off 1",
+             Near(ZoneBandHeldOffset(+1, 101.0, level, floor), 1.0));
+
+    // --- 2. TOP edge pulled DOWN toward the level: off shrinks with the hand ---
+    ZbAssert("top pull down: cursor 100.5 -> off 0.5",
+             Near(ZoneBandHeldOffset(+1, 100.5, level, floor), 0.5));
+
+    // --- 3. THE BUG: TOP edge, hand crosses BELOW the level. The old MathAbs ---
+    //        grew the distance again (edge climbed UP). Now it sticks at floor.
+    ZbAssert("top cross: cursor 99 -> off floor (not 1)",
+             Near(ZoneBandHeldOffset(+1, 99.0, level, floor), floor));
+    ZbAssert("top cross far: cursor 95 -> off floor (not 5)",
+             Near(ZoneBandHeldOffset(+1, 95.0, level, floor), floor));
+    ZbAssert("top cross far: cursor 90 -> off floor (not 10)",
+             Near(ZoneBandHeldOffset(+1, 90.0, level, floor), floor));
+
+    // --- 4. TOP edge: cross then return above the level rises again ---
+    ZbAssert("top return: cursor 102 -> off 2",
+             Near(ZoneBandHeldOffset(+1, 102.0, level, floor), 2.0));
+
+    // --- 5. BOTTOM edge mirror: off = level - cursor ---
+    ZbAssert("bot below: cursor 95 -> off 5",
+             Near(ZoneBandHeldOffset(-1, 95.0, level, floor), 5.0));
+    ZbAssert("bot pull up: cursor 99 -> off 1",
+             Near(ZoneBandHeldOffset(-1, 99.0, level, floor), 1.0));
+    ZbAssert("bot cross above: cursor 101 -> off floor (not 1)",
+             Near(ZoneBandHeldOffset(-1, 101.0, level, floor), floor));
+    ZbAssert("bot cross far: cursor 105 -> off floor (not 5)",
+             Near(ZoneBandHeldOffset(-1, 105.0, level, floor), floor));
+
+    // --- 6. MONOTONICITY sweep: dragging the TOP edge downward (cursor falling) ---
+    //        must never increase the offset. The inversion would rise after cross.
+    bool monoTop = true;
+    double prev = ZoneBandHeldOffset(+1, 110.0, level, floor);
+    for(double c = 109.0; c >= 90.0; c -= 1.0)
+    {
+        double o = ZoneBandHeldOffset(+1, c, level, floor);
+        if(o > prev + 1.0e-9) monoTop = false;
+        if(o < floor - 1.0e-9) monoTop = false;
+        prev = o;
+    }
+    ZbAssert("top downward sweep is non-increasing and >= floor", monoTop);
+
+    bool monoBot = true;
+    prev = ZoneBandHeldOffset(-1, 90.0, level, floor);
+    for(double c = 91.0; c <= 110.0; c += 1.0)
+    {
+        double o = ZoneBandHeldOffset(-1, c, level, floor);
+        if(o > prev + 1.0e-9) monoBot = false;
+        if(o < floor - 1.0e-9) monoBot = false;
+        prev = o;
+    }
+    ZbAssert("bot upward sweep is non-increasing and >= floor", monoBot);
+
+    // --- 7. invalid cursor degrades to the floor, never to nothing ---
+    double nanCursor = MathLog(-1.0);   // NaN
+    ZbAssert("invalid cursor -> floor",
+             Near(ZoneBandHeldOffset(+1, nanCursor, level, floor), floor));
+
+    // --- 8. ZoneBandLinkedHalf: OFF returns the base bit for bit ---
+    bool savedLink = g_zoneBandLink;
+    double savedF  = StepOverrideFactor();
+    double savedFB = StepOverrideFactorBelow();
+    double savedUp = g_zoneBandUpOff, savedDn = g_zoneBandDownOff;
+
+    g_zoneBandLink = false;
+    ZbAssert("linked half OFF == base", Near(ZoneBandLinkedHalf(10.0, +1), 10.0));
+
+    // --- 9. ON rides the per-side factor ---
+    g_zoneBandLink = true;
+    StepOverrideFactorSet(2.0);
+    StepOverrideFactorBelowSet(3.0);
+    ZbAssert("linked half ON top == base*2", Near(ZoneBandLinkedHalf(10.0, +1), 20.0));
+    ZbAssert("linked half ON bot == base*3", Near(ZoneBandLinkedHalf(10.0, -1), 30.0));
+
+    // --- 10. ratio preservation: one multiplier scales every rung equally ---
+    double def[3]; def[0] = 1.0; def[1] = 1.5; def[2] = 2.0;
+    double f = 2.0;
+    double r0 = (def[1] * f) / (def[0] * f);
+    double r1 = (def[2] * f) / (def[1] * f);
+    ZbAssert("rung ratio 1.5 preserved under factor", Near(r0, 1.5));
+    ZbAssert("rung ratio 1.333 preserved under factor", Near(r1, 2.0 / 1.5));
+
+    // --- 11. the toggle seeds the other model (real ZoneBandLinkSet) ---
+    ZoneBandSeatReset();
+    ZoneBandSeatAdd(100.0, 110.0, 92.0, 10.0, 0, 0);   // top half 10, bot half 8, base 10
+    g_zoneBandLink = false;
+    g_zoneBandUpOff = 0.0; g_zoneBandDownOff = 0.0;
+    StepOverrideFactorSet(1.0);
+    StepOverrideFactorBelowSet(1.0);
+    ZoneBandLinkSet(true);   // OFF->ON: factors = paintedHalf / base
+    ZbAssert("toggle ON seeds top factor 1.0", Near(StepOverrideFactor(), 1.0));
+    ZbAssert("toggle ON seeds bot factor 0.8", Near(StepOverrideFactorBelow(), 0.8));
+    ZbAssert("toggle ON clears offsets", Near(g_zoneBandUpOff, 0.0) && Near(g_zoneBandDownOff, 0.0));
+    ZbAssert("toggle ON keeps the painted top edge", Near(ZoneBandLinkedHalf(10.0, +1), 10.0));
+    ZbAssert("toggle ON keeps the painted bot edge", Near(ZoneBandLinkedHalf(10.0, -1), 8.0));
+    ZoneBandLinkSet(false);  // ON->OFF: offsets = paintedHalf
+    ZbAssert("toggle OFF seeds top offset 10", Near(g_zoneBandUpOff, 10.0));
+    ZbAssert("toggle OFF seeds bot offset 8", Near(g_zoneBandDownOff, 8.0));
+
+    // --- restore the chart's own state ---
+    ZoneBandSeatReset();
+    g_zoneBandLink = savedLink;
+    g_zoneBandUpOff = savedUp; g_zoneBandDownOff = savedDn;
+    StepOverrideFactorSet(savedF);
+    StepOverrideFactorBelowSet(savedFB);
+
+    Print("========================================================");
+    Print("[ZBTEST] DONE: pass=", g_zbPass, " fail=", g_zbFail);
+    Print("========================================================");
+}

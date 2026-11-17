@@ -256,6 +256,36 @@ void HandsetHandleAt(const string hn, const double price, const string bmp)
    int half = (bmp == CP_HANDLE_RES) ? CP_HANDLE_HALF : HANDSET_HANDLE_HALF;
    HandsetHandleAtXY(hn, w / 2, y, half, bmp);
 }
+// P-ZB-04 (2026-11-16): the SAME projection with an X the caller owns.
+//
+// The zone band's dot rides the CURSOR's column, not the chart's horizontal
+// middle. A dot parked at the middle can end up under an open panel (the strip
+// and the cards live on the right, the ring on the left), where it can neither be
+// seen nor pressed - «نقطه آبی زیر پنل قایم میشه» is a control the user cannot
+// reach. Following the hand is also the honest reading of a handle: the control
+// sits where the gesture is.
+//
+// The seat, the z rung, the BMPFILE re-push and the change-guard all stay in
+// HandsetHandleAtXY - this is the same ONE writer with a different `cx`
+// (Touch rule 7: one seat, never a second grid).
+void HandsetHandleAtPx(const string hn, const double price, const int x, const string bmp)
+{
+   int w = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS, 0);
+   int h = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS, 0);
+   double pmax = ChartGetDouble(0, CHART_PRICE_MAX);
+   double pmin = ChartGetDouble(0, CHART_PRICE_MIN);
+   if(w <= 0 || h <= 0 || !(pmax > pmin) || !(price > 0.0) || !MathIsValidNumber(price))
+   {
+      HandsetHandleAtXY(hn, HANDSET_HANDLE_PARK, HANDSET_HANDLE_PARK, HANDSET_HANDLE_HALF, bmp);
+      return;
+   }
+   int y = (int)(((pmax - price) / (pmax - pmin)) * (double)h);
+   int half = (bmp == CP_HANDLE_RES) ? CP_HANDLE_HALF : HANDSET_HANDLE_HALF;
+   int cx = x;                       // the art must stay WHOLE on the chart
+   if(cx < half) cx = half;          // a clipped disc reads as a dead control
+   if(cx > w - half) cx = w - half;
+   HandsetHandleAtXY(hn, cx, y, half, bmp);
+}
 static bool g_customPriceLineCreated = false;
 static double g_customTHStartPrice = 0.0;
 static ENUM_TH_START_POINT_TYPE g_thStartPointType = TH_START_POINT_PREVIOUS_CLOSE;
@@ -345,11 +375,58 @@ void StepOverrideFactorSet(const double factor)
    GlobalVariableSet(StepOverrideFactorName(), clamped);
 }
 
+// P-S1-SIDE (2026-11-16) — THE TWO SIDES ARE TWO NUMBERS.
+//
+// User order: «لاین هم مستقل از هم باشن ... فقط از خط کاستوم پایین لاین استپ شو
+// عوض میکنم فقط همون دیگه کاری به بالای خط کاستوم نداشته باشه». The one factor
+// above scaled EVERY step on BOTH sides (DrawLevelsBasedOnMode multiplied the
+// whole sizes array), so a below-handle drag moved the above ladder too - the
+// same symmetry defect P-ZB-07 closed for the band edges, one surface over.
+//
+// The ABOVE side keeps the original key and reader (every existing caller's
+// meaning is unchanged); the BELOW side gets its own mirror, key and writer.
+// A chart the old single-factor build shaped carries only the above key: on the
+// FIRST below read of an attach the below key is seeded from it ONCE, so the
+// upgrade keeps the picture the user had; from then on the two diverge freely.
+static double g_stepOverrideFactorBelow = 1.0;
+static bool   s_s1BelowSeeded = false;
+string StepOverrideFactorBelowName() { return "Biotak_StepFactorB_" + GetCachedChartIdStr(); }
+
+double StepOverrideFactorBelow()
+{
+   if(!s_s1BelowSeeded)
+   {
+      s_s1BelowSeeded = true;
+      if(!GlobalVariableCheck(StepOverrideFactorBelowName()) &&
+         GlobalVariableCheck(StepOverrideFactorName()))
+         GlobalVariableSet(StepOverrideFactorBelowName(), GlobalVariableGet(StepOverrideFactorName()));
+   }
+   if(GlobalVariableCheck(StepOverrideFactorBelowName()))
+   {
+      double v = GlobalVariableGet(StepOverrideFactorBelowName());
+      if(v > 0.0 && MathIsValidNumber(v)) g_stepOverrideFactorBelow = v;
+   }
+   if(!(g_stepOverrideFactorBelow > 0.0) || !MathIsValidNumber(g_stepOverrideFactorBelow))
+      g_stepOverrideFactorBelow = 1.0;
+   return g_stepOverrideFactorBelow;
+}
+
+void StepOverrideFactorBelowSet(const double factor)
+{
+   if(!MathIsValidNumber(factor) || factor <= 0.0) return;
+   double clamped = MathMax(0.05, MathMin(20.0, factor));
+   g_stepOverrideFactorBelow = clamped;
+   GlobalVariableSet(StepOverrideFactorBelowName(), clamped);
+}
+
 // The ONE clearer: custom-price mode OFF and the R reset land here.
+// P-S1-SIDE (2026-11-16): the reset is the LADDER's, so it takes BOTH sides.
 void StepOverrideFactorReset()
 {
    g_stepOverrideFactor = 1.0;
    GlobalVariableDel(StepOverrideFactorName());
+   g_stepOverrideFactorBelow = 1.0;
+   GlobalVariableDel(StepOverrideFactorBelowName());
 }
 
 // P-UI-98d (2026-09-21) â€” THE ARMED/SET STATE OF THE TWO HAND-SET LINES.
@@ -1386,83 +1463,6 @@ void ChartViewLockInit()
     }
 }
 
-void CleanupAllGlobalVariables() {
-    string chartIdStr = GetCachedChartIdStr();
-    string rawSymbolName = GetCachedSymbol();
-    string sanitizedSymbolName = SanitizeSymbolName(rawSymbolName);
-    string gvars[];
-    ArrayResize(gvars, 34);
-    gvars[24] = "Biotak_CustomPrice_" + chartIdStr;             // P-UI-56: the live (chart-scoped) pair
-    gvars[25] = "Biotak_CustomPriceOverride_" + chartIdStr;     //   must not outlive the indicator
-    gvars[0]  = "Biotak_isHidden_" + chartIdStr;
-    gvars[1]  = "Biotak_CustomPrice_" + rawSymbolName;
-    gvars[2]  = "Biotak_LockTF_" + chartIdStr;
-    gvars[3]  = "Biotak_LockTFPeriod_" + chartIdStr;
-    gvars[4]  = "Biotak_TriggerLevels_" + chartIdStr;
-    gvars[5]  = "Biotak_CustomPriceOverride_" + rawSymbolName;
-    gvars[6]  = "Biotak_StepMode_" + chartIdStr;
-    gvars[7]  = "Biotak_Factor_" + chartIdStr;
-    gvars[8]  = "Biotak_TH3Freq_" + chartIdStr;
-    gvars[9]  = "Biotak_TH3FreqIdx_" + chartIdStr;
-    gvars[10] = "Biotak_LinesVisible_" + chartIdStr;
-    gvars[11] = "Biotak_ATRLabels_" + chartIdStr;
-    gvars[12] = "Biotak_THLabels_" + chartIdStr;
-    gvars[13] = "Biotak_LastTFSwitch_" + chartIdStr;
-    gvars[14] = "Biotak_BaseInit_" + chartIdStr;
-    gvars[15] = "Biotak_ATRWarmup_" + chartIdStr;
-    gvars[16] = "Biotak_TH3_NeedsUpdate_" + chartIdStr;
-    gvars[17] = "Biotak_SSLSFirst_" + chartIdStr;
-    gvars[18] = "Biotak_CustomPrice_" + sanitizedSymbolName;
-    gvars[19] = "Biotak_CustomPriceOverride_" + sanitizedSymbolName;
-    gvars[20] = "Biotak_ViewLock_" + chartIdStr;
-    gvars[21] = "Biotak_ViewAnchorT_" + chartIdStr;
-    gvars[22] = "Biotak_ViewAnchorMin_" + chartIdStr;
-    gvars[23] = "Biotak_ViewAnchorMax_" + chartIdStr;
-    // P-UI-90: the view-ownership pair + its stamp go with the chart they describe —
-    // a REMOVE empties the chart, so nothing here has a reason to outlive it.
-    gvars[26] = "Biotak_ViewScroll_" + chartIdStr;
-    gvars[27] = "Biotak_ViewCtx_" + chartIdStr;
-    gvars[28] = "Biotak_ViewKnown_" + chartIdStr;
-    gvars[29] = "Biotak_StepFactor_" + chartIdStr;              // P-UI-98: the step override dies with the chart
-    gvars[30] = "Biotak_LockTFSym_" + rawSymbolName;              // P-UI-142: the lock's symbol twins
-    gvars[31] = "Biotak_LockTFPeriodSym_" + rawSymbolName;
-    gvars[32] = "Biotak_LevelsOffDefault_" + chartIdStr;         // P-UI-119: one-time default stamp
-    gvars[33] = "Biotak_TargetsOffDefault_" + rawSymbolName;     // P-UI-119b: one-time targets stamp
-    for(int i = 0; i < ArraySize(gvars); i++) {
-        if(GlobalVariableCheck(gvars[i])) GlobalVariableDel(gvars[i]);
-    }
-    // Base/Knot tool direction keys are dynamic (one per box id) â€” sweep by
-    // prefix so a removed indicator never leaves stale direction state.
-    // (P-DRAW-05 retired: the drawing toolbar's templates live in a FILE now â€”
-    //  P-DRAW-07 â€” because a slot's NAME does not fit in a double. Nothing of
-    //  ours is left in the GV table, so this sweep stays the box's own.)
-    // P-UI-142: the BKS_ symbol twins die here too (same boxes, other prefix).
-    for(int k = GlobalVariablesTotal() - 1; k >= 0; k--)
-    {
-        string bkn = GlobalVariableName(k);
-        if(StringFind(bkn, "Biotak_BK_") == 0) GlobalVariableDel(bkn);
-        if(StringFind(bkn, "Biotak_BKS_") == 0) GlobalVariableDel(bkn);
-    }
-}
-
-//+------------------------------------------------------------------+
-//| Restore Bool GlobalVar (epsilon-based, matching MT5)             |
-//+------------------------------------------------------------------+
-bool RestoreBoolGlobalVar(const string gvarName, bool defaultVal) {
-    if(GlobalVariableCheck(gvarName)) {
-        double gvarValue = GlobalVariableGet(gvarName);
-        bool isZero = MathAbs(gvarValue - 0.0) < EPSILON_GENERAL;
-        bool isOne  = MathAbs(gvarValue - 1.0) < EPSILON_GENERAL;
-        if(isZero || isOne) {
-            return isOne;
-        } else {
-            DEBUG_PRINTF2("OnInit: Corrupted state for ", gvarName, ", resetting");
-            GlobalVariableSet(gvarName, defaultVal ? 1.0 : 0.0);
-            return defaultVal;
-        }
-    }
-    return defaultVal;
-}
 
 //+------------------------------------------------------------------+
 //| P-ANCHOR-LAST - the ONE active historical calculation anchor.       |
@@ -1486,5 +1486,9 @@ static string   g_calcAnchorLastOwner = "";
 // The owner's functions live in their own unit; the state above is read here so
 // every test harness that includes GlobalVariables gets the same API as the product.
 #include "CalcAnchor.mqh"
+
+// P-SIZE-1500: the terminal table's own sweep and its epsilon read have their OWN
+// owner now, included here (after every key name and helper they read).
+#include "GlobalTeardown.mqh"
 
 #endif // GLOBAL_VARIABLES_MQH

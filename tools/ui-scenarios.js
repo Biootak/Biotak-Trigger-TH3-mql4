@@ -287,6 +287,7 @@ const SURFACES = [
     title: 'the step-1 red circles and the custom price green circle',
     files: ['EventHandlers_CustomPrice.mqh', 'EventHandlers_Objects.mqh',
             'EventHandlers_Router_Gesture.mqh', 'LevelPipe_A.mqh',
+            'LevelPipe_Triggers.mqh',
             'EventHandlers_Deinit.mqh', 'EventHandlers_Router.mqh'],
     close: null,   // a chart-art family: swept by the deinit delete + the render's own park
     filesM5: ['EventHandlers.mqh', 'LevelPipeline.mqh', 'GlobalVariables.mqh'],
@@ -295,7 +296,7 @@ const SURFACES = [
       S02: S(null, 'Biotak/EventHandlers_Deinit.mqh', 'ObjectDelete(0, S1MarkName(1));'),
       S03: S(null, 'Biotak/EventHandlers_Router.mqh', 'ObjectDelete(0, S1MarkName(1));'),
       S04: S('HandsetHandleAt', 'Biotak/EventHandlers_CustomPrice.mqh', 'HandsetHandleAt(S1MarkName(1), g_s1MarkAbovePrice, S1_HANDLE_RES);'),
-      S05: S('Step1HandleOwnFace', 'Biotak/LevelPipe_A.mqh', 'Step1HandleOwnFace(lines[i].name, lines[i].price, lines[i].direction,'),
+      S05: S('Step1HandleOwnFace', 'Biotak/LevelPipe_Triggers.mqh', 'Step1HandleOwnFace(lines[i].name, lines[i].price, lines[i].direction,'),
       S06: S(null, 'Biotak/EventHandlers_Router.mqh', 'if(id == CHARTEVENT_CHART_CHANGE) {'),
       S07: S(null, 'Biotak/EventHandlers_Router.mqh', 'if(id == CHARTEVENT_CHART_CHANGE) {'),
       S08: S('Step1HandleOwnFace', 'Biotak/EventHandlers_CustomPrice.mqh', 'g_s1LinesArmed && g_s1HandleShown && g_s1MarkAbovePrice > 0.0 && g_linesVisible && !IsIndicatorHidden()'),

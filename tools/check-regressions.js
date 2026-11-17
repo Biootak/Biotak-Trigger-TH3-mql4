@@ -8736,7 +8736,14 @@ function main() {
     // read while claiming to belong to the labels. Row 20 is off the card; the
     // address stays as a stub (like row 9). The inverse — the row coming back — is
     // what this asks.
-    if (!spec || spec.join('\n').includes('PNL_K_LEGACY, 20,'))
+    // P-ZB-13 (2026-11-17): address 20 is PER CARD - card 1 now legitimately paints
+    // its own row 20 (LINK STEP). This assertion is about the ATR card (item 2) ONLY,
+    // so scope it to that block; a whole-file scan would false-positive on card 1.
+    const specAll = spec ? spec.join('\n') : '';
+    const atrI2 = specAll.indexOf('item == 2');
+    const atrI3 = specAll.indexOf('item == 3', atrI2 + 1);
+    const atrSpec = (atrI2 >= 0) ? specAll.slice(atrI2, (atrI3 > atrI2 ? atrI3 : specAll.length)) : '';
+    if (!spec || atrSpec.includes('PNL_K_LEGACY, 20,'))
       broken.push('row 20 is back on the ATR card - the LAST OBJECT switch is in the labels card again');
     if (!linesOf(path.join(BIOTAK, 'BaseKnot_Note.mqh')) ||
         !linesOf(path.join(BIOTAK, 'BaseKnot_Note.mqh')).join('\n').includes('nd.abStrRead && nd.abStr > 0.0 && tfs[owner] == up2'))
@@ -12925,6 +12932,256 @@ function main() {
       failures.push('P-PATH-STRIP-01: ' + broken.join('; ') + ' (Biotak/PathTool.mqh / Biotak/DrawStrip_Router.mqh)');
     else
       console.log('[PASS] P-PATH-STRIP-01 the path gesture owns its clicks: armed OR inside the commit window, all three strip doors (press naming, toggle, dismissal) refuse it, and a committed path clicks open again after the window');
+  }
+
+  // ── P-S1-SIDE (2026-11-16) — THE TWO SIDES OF THE LADDER ARE TWO NUMBERS ──
+  // User order: «لاین هم مستقل از هم باشن ... فقط از خط کاستوم پایین لاین استپ
+  // شو عوض میکنم فقط همون دیگه کاری به بالای خط کاستوم نداشته باشه». One factor
+  // multiplied the WHOLE sizes array, so a below-handle drag moved the above
+  // ladder too. The below side owns its mirror/key/writer, the pipeline carries
+  // two size arrays, the below ladder hangs from the anchor, and the reset takes
+  // BOTH sides. Every assertion below is one door of that split; putting the
+  // single-factor write back must fail here, at the name.
+  {
+    const broken = [];
+    const gvLines = linesOf(path.join(BIOTAK, 'GlobalVariables.mqh'));
+    const gvTxt = gvLines ? codeOf(gvLines) : '';
+    if (!gvLines) broken.push('Biotak/GlobalVariables.mqh is missing');
+    else {
+      const reset = bodyOf(gvLines, 'void StepOverrideFactorReset(');
+      if (!reset) broken.push('StepOverrideFactorReset() is gone — the ladder has no clearer');
+      else {
+        if (!/g_stepOverrideFactorBelow\s*=\s*1\.0/.test(reset.text))
+          broken.push('the reset no longer clears the BELOW mirror — R leaves the below ladder shaped');
+        if (!/GlobalVariableDel\(StepOverrideFactorBelowName\(\)\)/.test(reset.text))
+          broken.push('the reset no longer deletes the below key — the next attach re-reads the old below factor');
+      }
+      if (!/double StepOverrideFactorBelow\(\)/.test(gvTxt))
+        broken.push('StepOverrideFactorBelow() reader is gone — the below side has no number');
+      if (!/void StepOverrideFactorBelowSet\(/.test(gvTxt))
+        broken.push('StepOverrideFactorBelowSet() writer is gone — the below handle cannot write its own side');
+      // declaration order: MQL4 resolves top-down, the reset reads both sides
+      const belowAt = gvTxt.indexOf('double StepOverrideFactorBelow()');
+      const resetAt = gvTxt.indexOf('void StepOverrideFactorReset()');
+      if (belowAt >= 0 && resetAt >= 0 && belowAt > resetAt)
+        broken.push('the below reader is declared AFTER the reset — MQL4 top-down resolution fails the compile');
+    }
+    const calcLines = linesOf(CALC);
+    const calcTxt = calcLines ? codeOf(calcLines) : '';
+    if (!calcLines) broken.push('Biotak/EventHandlers_Calc.mqh is missing');
+    else {
+      const draw = bodyOf(calcLines, 'void DrawLevelsBasedOnMode(');
+      if (!draw) broken.push('DrawLevelsBasedOnMode() is gone — the ladder has no entry');
+      else {
+        if (!/StepOverrideFactorBelow\(\)/.test(draw.text))
+          broken.push('the ladder entry no longer reads the below factor — both sides scale by one number again');
+        if (!/sizesB\[i\]\s*=\s*def\.stepSizes\[i\]\s*\*\s*s1FactorB/.test(draw.text))
+          broken.push('the below sizes array is not built from the below factor — the split never reaches the pipeline');
+      }
+      if (!/DoubleToString\(StepOverrideFactorBelow\(\),\s*6\)/.test(calcTxt))
+        broken.push('levelSig lost the below factor term — a below-only edit reads as the same picture');
+    }
+    const pipeALines = linesOf(path.join(BIOTAK, 'LevelPipe_A.mqh'));
+    if (!pipeALines) broken.push('Biotak/LevelPipe_A.mqh is missing');
+    else {
+      const calcLv = bodyOf(pipeALines, 'int CalculateLevels(');
+      if (!calcLv) broken.push('CalculateLevels() is gone');
+      else {
+        if (!/shiftedCenterBelow\s*-/.test(calcLv.text))
+          broken.push('the below loop no longer walks its own centre — one shifted centre serves both sides again');
+        if (!/firstBelowInterval\s*==\s*offset\s*\*\s*2\.0/.test(calcLv.text))
+          broken.push('the equal-pitch guard is gone — the symmetric ladder is no longer byte-identical');
+      }
+      const pick = bodyOf(pipeALines, 'void Step1HandlePick(');
+      if (!pick) broken.push('Step1HandlePick() is gone — no line wears the handle');
+      else if (!/stepAbove/.test(pick.text) || !/stepBelow/.test(pick.text))
+        broken.push('the handle pick measures both sides against ONE step again');
+    }
+    const trigLines = linesOf(path.join(BIOTAK, 'LevelPipe_Triggers.mqh'));
+    const trigTxt = trigLines ? codeOf(trigLines) : '';
+    if (!trigLines) broken.push('Biotak/LevelPipe_Triggers.mqh is missing');
+    else if (!/StepOverrideFactorBelow\(\)\s*\*\s*NaturalFirstStep\(\)/.test(trigTxt))
+      broken.push('the render no longer passes the below step to the handle pick');
+    const objLines = linesOf(OBJ);
+    if (!objLines) broken.push('Biotak/EventHandlers_Objects.mqh is missing');
+    else {
+      const apply = bodyOf(objLines, 'void Step1LineDragApply(');
+      if (!apply) broken.push('Step1LineDragApply() is gone — the handle has no drag');
+      else {
+        if (!/StepOverrideFactorBelowSet\(candidate\)/.test(apply.text))
+          broken.push('the below handle no longer writes the BELOW factor — a below drag scales the whole ladder again');
+        if (!/above\s*\?\s*StepOverrideFactor\(\)\s*:\s*StepOverrideFactorBelow\(\)/.test(apply.text))
+          broken.push('the grab baseline is not the side\'s own factor');
+        const sideAt = apply.text.indexOf('bool above = Step1LineIsAbove(name)');
+        const distAt = apply.text.indexOf('s_s1GrabDist =');
+        if (sideAt < 0 || distAt < 0 || sideAt > distAt)
+          broken.push('the side must be known BEFORE the baseline is taken');
+      }
+      const settle = bodyOf(objLines, 'void Step1DragSettle(');
+      if (!settle) broken.push('Step1DragSettle() is gone');
+      else if (!/StepOverrideFactorBelowSet\(s_s1GrabFactor\)/.test(settle.text))
+        broken.push('the draw-restore no longer puts back the BELOW factor — a fib from the below handle keeps the scaled ladder');
+    }
+    if (broken.length)
+      failures.push('P-S1-SIDE: ' + broken.join('; ') + ' (GlobalVariables / EventHandlers_Calc / LevelPipe_A / LevelPipe_Triggers / EventHandlers_Objects)');
+    else
+      console.log('[PASS] P-S1-SIDE the two sides are two numbers: below mirror/key/writer, two size arrays through the pipeline, anchor-hung below ladder, per-side handle pick, side-aware grab/write/restore, and the reset takes both');
+  }
+
+  // ── P-ZB-08/09/10 (2026-11-16) — THE BAND DOOR, THE LIVE DRAG, THE STYLE HEIGHT ──
+  // Three sentences of one order: «فقط زون نزدیک خط مبنا شروع قابلیت درگ داشته
+  // باشه» (the door is the centre band), «نقطه آبی ... همیشه در لبه زون باشه»
+  // (the drag measures from the LIVE level and pins the opposite edge at an
+  // absolute price), «اندازه زون ها ... به اندازه تایم تریگر» (the default band
+  // height is the trigger TF's step, no neighbour clamp). The band never writes
+  // the step — that was P-ZB-07's retirement and it stays retired here.
+  {
+    const broken = [];
+    const zeLines = linesOf(path.join(BIOTAK, 'EventHandlers_ZoneEdge.mqh'));
+    const zeTxt = zeLines ? codeOf(zeLines) : '';
+    if (!zeLines) broken.push('Biotak/EventHandlers_ZoneEdge.mqh is missing — the band gesture has no owner');
+    else {
+      // P-ZB-07 / P-ZB-13: OFF writes a band offset only; ON (LINK STEP) routes the
+      // held distance into the per-side STEP factor. The factor writers are allowed
+      // ONLY behind the `ZoneBandLinkOn()` guard, and the OFF offset write must stay.
+      const drag0 = bodyOf(zeLines, 'void ZoneBandDragApply(');
+      const dTxt = drag0 ? drag0.text : '';
+      const writesFactor = /StepOverrideFactorSet\(/.test(zeTxt) || /StepOverrideFactorBelowSet\(/.test(zeTxt);
+      if (writesFactor && !/if\(ZoneBandLinkOn\(\)\)/.test(dTxt))
+        broken.push('the band gesture writes the STEP without the LINK guard — one edge\'s drag moves the opposite edge of every band (P-ZB-07/P-ZB-13)');
+      if (!/ZoneBandOffsetSet\(s_zbSide,\s*off\)/.test(dTxt))
+        broken.push('the OFF path no longer writes the band\'s own offset — the link-less drag has no destination (P-ZB-07)');
+      const hit = bodyOf(zeLines, 'bool ZoneBandEdgeUnderCursor(');
+      if (!hit) broken.push('ZoneBandEdgeUnderCursor() is gone — the press has no hit test');
+      else if (!/seat\.dir\s*!=\s*0/.test(hit.text))
+        broken.push('the door is no longer the centre band — a far edge steals the press again (P-ZB-08)');
+      const drag = bodyOf(zeLines, 'void ZoneBandDragApply(');
+      if (!drag) broken.push('ZoneBandDragApply() is gone — the held edge has no writer');
+      else {
+        if (!/ZoneBandSeatFind\(s_zbGrabDir,\s*s_zbGrabLStep/.test(drag.text))
+          broken.push('the drag no longer re-reads its LIVE level — a re-base mid-gesture puts the dot off its edge (P-ZB-09)');
+        if (!/MathAbs\(s_zbOppEdge\s*-\s*levelNow\)/.test(drag.text))
+          broken.push('the opposite pin is no longer re-derived from the ABSOLUTE grabbed price — the untouched edge drifts with the level (P-ZB-09)');
+        // P-ZB-12: the held distance is the SIGNED per-side helper, never MathAbs of
+        // the cursor (which folds at the level and inverts the edge on a cross).
+        if (!/ZoneBandHeldOffset\(s_zbSide,\s*cursor,\s*levelNow/.test(drag.text))
+          broken.push('the drag no longer uses the signed held-offset helper — a hand crossing the level inverts the edge (P-ZB-12)');
+        if (/double\s+off\s*=\s*MathMax\(dist/.test(drag.text) || /double\s+off\s*=\s*MathAbs\(cursor/.test(drag.text))
+          broken.push('the held offset is an ABSOLUTE distance again — it folds at the level and drives the edge the wrong way (P-ZB-12)');
+        // P-ZB-09/P-ZB-13: the dot reads the SAME half the paint draws (offset OFF,
+        // linked half ON), from the LIVE level - never the cursor.
+        if (!/ZoneBandLinkedHalf\(baseNow,\s*s_zbSide\)/.test(drag.text) ||
+            !/levelNow\s*\+\s*halfNow/.test(drag.text) ||
+            !/levelNow\s*-\s*halfNow/.test(drag.text))
+          broken.push('the dot is no longer drawn from the LIVE level + the painted half — it can sit off the painted edge (P-ZB-09/P-ZB-13)');
+      }
+    }
+    const ownLines = linesOf(path.join(BIOTAK, 'ZoneBand_Owner.mqh'));
+    const ownTxt = ownLines ? codeOf(ownLines) : '';
+    if (!ownLines) broken.push('Biotak/ZoneBand_Owner.mqh is missing');
+    else {
+      if (!/bool ZoneBandSeatFind\(/.test(ownTxt))
+        broken.push('ZoneBandSeatFind() is gone — the live drag has no level lookup');
+      // P-ZB-12: the held-offset helper is SIGNED per side and clamped at the floor.
+      const held = bodyOf(ownLines, 'double ZoneBandHeldOffset(');
+      if (!held) broken.push('ZoneBandHeldOffset() is gone — the drag has no signed held-distance owner (P-ZB-12)');
+      else {
+        if (!/\(side\s*>\s*0\)\s*\?\s*\(cursor\s*-\s*level\)\s*:\s*\(level\s*-\s*cursor\)/.test(held.text))
+          broken.push('the held offset is not signed per side — a cross folds the distance and inverts the edge (P-ZB-12)');
+        if (!/MathMax\(signed,\s*floor\)/.test(held.text))
+          broken.push('the held offset is not clamped at the floor — a cross drives the edge below the paintable minimum (P-ZB-12)');
+      }
+      // P-ZB-13: the LINK switch's reader, linked half and seamless toggle.
+      if (!/bool ZoneBandLinkOn\(\)/.test(ownTxt))
+        broken.push('ZoneBandLinkOn() is gone — the drag has no link destination reader (P-ZB-13)');
+      const lh = bodyOf(ownLines, 'double ZoneBandLinkedHalf(');
+      if (!lh) broken.push('ZoneBandLinkedHalf() is gone — the band half cannot ride the factor (P-ZB-13)');
+      else if (!/if\(!g_zoneBandLink\)\s*return base;/.test(lh.text))
+        broken.push('the linked half does not return the base bit for bit when OFF — the link-less picture moved (P-ZB-13)');
+      const ls = bodyOf(ownLines, 'void ZoneBandLinkSet(');
+      if (!ls) broken.push('ZoneBandLinkSet() is gone — the toggle cannot seed the other model (P-ZB-13)');
+      else {
+        if (!/StepOverrideFactorSet\(upHalf\s*\/\s*seat\.base\)/.test(ls.text) ||
+            !/StepOverrideFactorBelowSet\(dnHalf\s*\/\s*seat\.base\)/.test(ls.text))
+          broken.push('the ON toggle does not seed the factors from the painted half — the picture jumps on flip (P-ZB-13)');
+        if (!/ZoneBandOffsetSet\(\+1,\s*upHalf\)/.test(ls.text) ||
+            !/ZoneBandOffsetSet\(-1,\s*dnHalf\)/.test(ls.text))
+          broken.push('the OFF toggle does not seed the offsets from the painted half — the picture jumps on flip (P-ZB-13)');
+      }
+      const trig = bodyOf(ownLines, 'double ZoneBandTriggerStep(');
+      if (!trig) broken.push('ZoneBandTriggerStep() is gone — the default height has no trigger-TF owner (P-ZB-10)');
+      else {
+        if (!/TradePlanTriggerMinutes\(/.test(trig.text))
+          broken.push('the band height no longer reads the ONE trigger-TF owner');
+        if (!/MathSqrt\(/.test(trig.text))
+          broken.push('the band height no longer rides the project\'s √-law — a second ruler beside the plan');
+      }
+    }
+    const paLines = linesOf(path.join(BIOTAK, 'LevelPipe_A.mqh'));
+    const paTxt = paLines ? codeOf(paLines) : '';
+    if (!paLines) broken.push('Biotak/LevelPipe_A.mqh is missing');
+    else {
+      if (/ClampZoneHalfHeight/.test(paTxt))
+        broken.push('the neighbour clamp is back — the trigger-step style is crushed to 40 % again (P-ZB-10)');
+      const build = bodyOf(paLines, 'void BuildZonesAndLines(');
+      if (!build) broken.push('BuildZonesAndLines() is gone');
+      else if (!/ZoneBandTriggerStep\(\)/.test(build.text))
+        broken.push('the build no longer measures bands from the trigger step');
+      else if (!/ZoneBandLinkedHalf\(zbBase,\s*\+1\)/.test(build.text) ||
+               !/ZoneBandLinkedHalf\(zbBase,\s*-1\)/.test(build.text))
+        broken.push('the build halves do not ride the LINK factor — ON cannot scale the band with the ladder (P-ZB-13)');
+    }
+    const piLines = linesOf(path.join(BIOTAK, 'PropertiesAndInputs.mqh'));
+    const piTxt = piLines ? codeOf(piLines) : '';
+    if (!piLines) broken.push('Biotak/PropertiesAndInputs.mqh is missing');
+    else {
+      // P-ZB-14 (2026-11-17): the user chose 33 % as the shipped default again
+      // («به نظرم بهتر همون 33 درصد باشه»); the trigger-step RULER stays (P-ZB-10),
+      // only the default percent moved back. The 33->100 migration is retired with it.
+      if (!/inpMidZoneHeightPercent\s*=\s*33\.0/.test(piTxt))
+        broken.push('the shipped height default is not 33 % (P-ZB-14)');
+      if (!/inpZoneBandLink\s*=\s*false/.test(piTxt))
+        broken.push('the LINK STEP input default is not OFF (P-ZB-13)');
+    }
+    const rtLines = linesOf(path.join(BIOTAK, 'Runtime_A.mqh'));
+    const rtTxt = rtLines ? codeOf(rtLines) : '';
+    if (!rtLines) broken.push('Biotak/Runtime_A.mqh is missing');
+    else {
+      if (!/FF_ZONE_LINK/.test(rtTxt))
+        broken.push('FF_ZONE_LINK is gone — the link switch has no factory address (P-ZB-13)');
+      if (!/RSSetNext\(p\s*\+\s*"ZL"/.test(rtTxt) || !/GlobalVariableCheck\(p\s*\+\s*"ZL"\)/.test(rtTxt))
+        broken.push('the ZL key is not saved and loaded — the link switch forgets on re-attach (P-ZB-13)');
+      if (/g_midZoneHeightPercent\s*=\s*100\.0/.test(rtTxt))
+        broken.push('the retired 33->100 height migration is back — it would overwrite the chosen 33 % default (P-ZB-14)');
+    }
+    // P-ZB-13: the LINK STEP row (address 20) is wired through all five panel seats.
+    const specLines = linesOf(path.join(BIOTAK, 'BiotakPanels_PalSpec.mqh'));
+    const specTxt = specLines ? codeOf(specLines) : '';
+    if (!specLines || !/PnlSpecAdd\(1,\s*PNL_K_LEGACY,\s*20,\s*1,\s*"steps"\)/.test(specTxt))
+      broken.push('the LINK STEP row is not in card 1\'s spec — it paints no control (P-ZB-13)');
+    const palbLines = linesOf(path.join(BIOTAK, 'BiotakPanels_PalB.mqh'));
+    const palbTxt = palbLines ? codeOf(palbLines) : '';
+    if (!palbLines || !/row==20\)\s*\{\s*kind=1;\s*label="LINK STEP"/.test(palbTxt))
+      broken.push('the LINK STEP caption is gone (P-ZB-13)');
+    const applyLines = linesOf(path.join(BIOTAK, 'BiotakPanels_Apply.mqh'));
+    const applyTxt = applyLines ? codeOf(applyLines) : '';
+    if (!applyLines || !/ZoneBandLinkSet\(v>0\.5\)/.test(applyTxt) ||
+        !/if\(row==20\)\s*return g_zoneBandLink\?1\.0:0\.0;/.test(applyTxt) ||
+        !/if\(row==20\)\s*return \(FactoryDefault\(FF_ZONE_LINK\)>0\.5\)\?1\.0:0\.0;/.test(applyTxt))
+      broken.push('the LINK STEP row is not wired through apply/current/default — a painted control that does nothing (P-ZB-13, P-DRAW-84)');
+    // P-ZB-11 (2026-11-17): the offsets are paint geometry, so the frame signature
+    // must carry them — without the terms a band drag reads as the same picture,
+    // mustRender stays false and the resize waits for another gesture's key break.
+    const zbCalcLines = linesOf(CALC);
+    const zbCalcTxt = zbCalcLines ? codeOf(zbCalcLines) : '';
+    if (!zbCalcLines) broken.push('Biotak/EventHandlers_Calc.mqh is missing');
+    else if (!/DoubleToString\(ZoneBandUpOffset\(\),\s*s_cachedDigits\)/.test(zbCalcTxt) ||
+             !/DoubleToString\(ZoneBandDownOffset\(\),\s*s_cachedDigits\)/.test(zbCalcTxt))
+      broken.push('the frame signature does not carry the band offsets — the resize is invisible until another gesture breaks the key (P-ZB-11)');
+    if (broken.length)
+      failures.push('P-ZB-08..14: ' + broken.join('; ') + ' (EventHandlers_ZoneEdge / ZoneBand_Owner / LevelPipe_A/B / PropertiesAndInputs / Runtime_A / BiotakPanels_*)');
+    else
+      console.log('[PASS] P-ZB-08..14 the band door is the centre band, the drag reads its live level, the held offset is signed (no cross inversion), the dot rides the painted half, LINK STEP scales the per-side factor with ratios preserved and a seamless toggle, the frame signature carries the offsets, and the default height is 33 % of the trigger TF\'s step (√-law, no clamp, migration retired)');
   }
 
   if (failures.length) {

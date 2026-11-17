@@ -306,23 +306,27 @@ void DrawLevelsBasedOnMode(const string objectPrefix, const double dailyClosePri
         int s1FirstIdx = (def.stepMode == LEVEL_STEP_CUMULATIVE &&
                           def.stepSizeCount > 1 && def.lsFirst) ? 1 : 0;
         NaturalFirstStepNote(def.stepSizes[s1FirstIdx]);
-        if(s1Factor != 1.0) {
-            for(int s1i = 0; s1i < def.stepSizeCount; s1i++)
-                def.stepSizes[s1i] *= s1Factor;
-        }
-        // Convert static array to dynamic for ExecutePipeline compatibility
-        double sizes[];
+        // P-S1-SIDE (2026-11-16): TWO SIDES, TWO FACTORS. The above ladder keeps
+        // the original factor; the below ladder carries its own, so a below-handle
+        // drag never moves the above picture. Equal factors -> equal arrays ->
+        // the pipeline's below branch is byte-identical to the old single path.
+        double s1FactorB = StepOverrideFactorBelow();
+        double sizes[], sizesB[];
         ArrayResize(sizes, def.stepSizeCount);
+        ArrayResize(sizesB, def.stepSizeCount);
         for(int i = 0; i < def.stepSizeCount; i++) {
-            sizes[i] = def.stepSizes[i];
+            sizes[i]  = def.stepSizes[i] * s1Factor;
+            sizesB[i] = def.stepSizes[i] * s1FactorB;
         }
 
         ExecutePipeline(def.config, data.midpointPrice, sizes, def.stepSizeCount,
+                       sizesB, def.stepSizeCount,
                        def.stepMode, def.classifyMode, def.lsFirst,
                        data.maxLevelsAbove, data.maxLevelsBelow,
                        vpTop, vpBottom, buildStage);
-        
+
         ArrayFree(sizes);
+        ArrayFree(sizesB);
     } else {
         #ifdef ENABLE_DEBUG_LOGS
         Print("[E][DRAW] DrawLevelsBasedOnMode: Failed to get mode definition for ", EnumToString(currentMode));
@@ -534,7 +538,13 @@ void RedrawAllObjects(bool force_redraw=false)
     // second drag: deferring its frames is what reads as "the other levels do
     // not move with my hand" («مثل خط کاستوم پرایس ... بقیه سطوح هم جابجا بشن در
     // لحظه»).
-    if(force_redraw && g_inChartEvent && !g_customPriceLineDragging && !g_s1DragLive)
+    // P-ZB-02 (2026-11-16): the BAND-EDGE drag is the THIRD hand-set gesture and is
+    // exempt for the same reason as the other two - reported: «الان که درگ میکنم چیزی
+    // نمیشه، لحظه‌ای و ریل‌تایم باشه باید مثل بقیه». Without this term the forced frame
+    // the drag asks for was DEFERRED to the 250 ms pump, so the band only stepped after
+    // the hand stopped: the gesture looked dead while the number was already written.
+    if(force_redraw && g_inChartEvent && !g_customPriceLineDragging && !g_s1DragLive
+       && !g_zoneBandDragLive)
     {
         ScheduleHeavyFrame("chart-event");
         return;
@@ -1053,6 +1063,16 @@ void RedrawAllObjects(bool force_redraw=false)
                           // level. A drag that changed F must never read as the same
                           // picture (the P-UI-52 trap with a new seat).
                           DoubleToString(StepOverrideFactor(), 6) + "|" +
+                          DoubleToString(StepOverrideFactorBelow(), 6) + "|" +
+                          // P-ZB-11 (2026-11-17): THE BAND SHAPE IS PAINT GEOMETRY.
+                          // RenderZones reads the offsets at paint time, so a band-edge
+                          // drag moved the edges while this signature stayed EQUAL and
+                          // mustRender was false - the resize only appeared when another
+                          // gesture broke the key (the custom line's anchor, P-UI-52):
+                          // «همون لحظه بزرگ و کوچیک دیده نمیشه». Quantised like the
+                          // anchor: the painted edge is NormalizeDouble'd to these digits.
+                          DoubleToString(ZoneBandUpOffset(), s_cachedDigits) + "|" +
+                          DoubleToString(ZoneBandDownOffset(), s_cachedDigits) + "|" +
                           // P-VIEW-02 (2026-09-29) — THE WINDOW IS NOT GEOMETRY, SO A
                           // PAN IS NOT A REBUILD. `vpTop|vpBottom` stood here and they
                           // are the cull window, which re-derives whenever the chart's

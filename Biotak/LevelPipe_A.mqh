@@ -80,6 +80,17 @@ struct SZoneDefinition {
     bool   filled;          // draw the band (filled rectangle)
     bool   outline;         // draw the edge (three border segments)
     bool   inViewport;      // false = skip render, geometry is valid
+    // P-ZB-01/10 (2026-11-16): THE BASE HALF THIS BAND WAS MEASURED FROM -
+    // `ZoneBandHalfWanted(ZoneBandTriggerStep(), heightPercent)`, the trigger TF's
+    // step at the panel's percent (cold fallback: the band's own interval). The
+    // seat carries it so the drag's witness names the same quantity the paint
+    // wrote (Touch rule 7); the shape itself is the two price offsets, not a
+    // ratio of this number (P-ZB-06).
+    double bandBase;
+    // P-ZB-03 (2026-11-16): THE NEARER NEIGHBOUR INTERVAL of this band (0 = no
+    // neighbour). Recorded as the band's seat context; the default height is the
+    // trigger-step style and carries no neighbour clamp (P-ZB-10 retired it).
+    double bound;
 };
 
 //+------------------------------------------------------------------+
@@ -187,6 +198,8 @@ int CalculateLevels(
     const double centerPrice,
     const double &stepSizes[],
     const int stepSizeCount,
+    const double &stepSizesBelow[],
+    const int stepSizeCountBelow,
     const ENUM_LEVEL_STEP_MODE stepMode,
     const bool sslsLongFirst,
     const int maxLevelsAbove,
@@ -210,6 +223,10 @@ int CalculateLevels(
     for(int s = 0; s < stepSizeCount; s++) {
         if(!MathIsValidNumber(stepSizes[s]) || stepSizes[s] <= 0) return 0;
     }
+    if(stepSizeCountBelow < 1) return 0;
+    for(int sb = 0; sb < stepSizeCountBelow; sb++) {
+        if(!MathIsValidNumber(stepSizesBelow[sb]) || stepSizesBelow[sb] <= 0) return 0;
+    }
     
     int safeMaxAbove = MathMin(maxLevelsAbove, MAX_SAFE_LEVELS);
     int safeMaxBelow = MathMin(maxLevelsBelow, MAX_SAFE_LEVELS);
@@ -225,6 +242,20 @@ int CalculateLevels(
     double offset = (stepMode == LEVEL_STEP_CUMULATIVE && stepSizeCount > 1 && sslsLongFirst)
                     ? (stepSizes[1] * 0.5) : (stepSizes[0] * 0.5);
     double shiftedCenter = centerPrice + offset;
+    // P-S1-SIDE (2026-11-16): the below ladder hangs from the ANCHOR, not from
+    // its own shifted centre. The first below LINE is the midpoint of the mid
+    // level (centre + offset) and the first below level; putting that line ON
+    // the centre means first below level = centre - offset, i.e. the below
+    // ladder starts one ABOVE-offset under the anchor and then walks its OWN
+    // steps. Equal pitches: firstBelowInterval == 2*offset EXACTLY (both are
+    // the same size, *0.5 and *2 are exact in binary FP), so the old shared
+    // centre is kept byte for byte.
+    double firstBelowInterval = stepSizesBelow[0];
+    if(stepMode != LEVEL_STEP_UNIFORM && sslsLongFirst && stepSizeCountBelow > 1)
+        firstBelowInterval = stepSizesBelow[1];
+    double shiftedCenterBelow = (firstBelowInterval == offset * 2.0)
+                                ? shiftedCenter
+                                : (centerPrice - offset + firstBelowInterval);
     
     levels[count].price = shiftedCenter;
     levels[count].logicalStep = 0;
@@ -284,17 +315,17 @@ int CalculateLevels(
     while(drawnBelow < safeMaxBelow && iterations < maxIterations) {
         iterations++;
         double price;
-        double iterStep = stepSizes[0];
+        double iterStep = stepSizesBelow[0];
         if(stepMode == LEVEL_STEP_UNIFORM) {
-            price = shiftedCenter - (stepSizes[0] * logicalStep);
+            price = shiftedCenterBelow - (stepSizesBelow[0] * logicalStep);
         } else {
-            int sequenceIndex = (sslsLongFirst && stepSizeCount > 1) ? 1 : 0;
+            int sequenceIndex = (sslsLongFirst && stepSizeCountBelow > 1) ? 1 : 0;
             int parity = (logicalStep - 1) % 2;
-            int selectedIndex = (parity == 0) ? sequenceIndex : ((sequenceIndex + 1) % stepSizeCount);
-            double dist = stepSizes[selectedIndex];
+            int selectedIndex = (parity == 0) ? sequenceIndex : ((sequenceIndex + 1) % stepSizeCountBelow);
+            double dist = stepSizesBelow[selectedIndex];
             iterStep = dist;
             cumBelow += dist;
-            price = shiftedCenter - cumBelow;
+            price = shiftedCenterBelow - cumBelow;
         }
         
         // Price boundary check — P-LEVEL-BOUND-03, same margin as the above side.
@@ -455,62 +486,34 @@ int ClassifyLevelsAlternating(
 }
 
 //==============================================================================
-// P-UI-58 — A ZONE BAND MAY NEVER REACH THE LINE FAMILY (minimum gap)
+// P-ZB-10 (2026-11-16) — THE DEFAULT BAND IS AS TALL AS THE TRIGGER TF'S STEP.
 //
-// The drawing architecture is: ZONES are centered ON the levels, and the visible
-// LINES are drawn at the MIDPOINT between two neighbouring levels
-// (`lineMidPrice = (prevPrice + currentPrice) / 2` below). That is what puts a
-// line in the clear space between two bands — the "gap" — and the gap exists only
-// while the band is SHORTER than half the interval: a band whose half-height
-// reaches `interval / 2` touches exactly the line that belongs to it, and any
-// rounding then puts the line INSIDE the band. `inpMidZoneHeightPercent` is allowed
-// up to 100 (heightPercent 1.0 = the FULL step), which is that boundary case — so a
-// control the user may legitimately push to its maximum silently swallows the lines
-// it is supposed to sit beside.
+// The old law here (P-UI-58/59) clamped every default band to 40 % of its nearer
+// neighbour interval so a band could never reach the midpoint LINE family. The
+// user's style order supersedes it: «اندازه زون ها توی سبک من به اندازه تایم
+// تریگر هستش» — the band's full default height IS the trigger TF's step
+// (`ZoneBandTriggerStep`, the √-law over the F-free natural first step), and the
+// HEIGHT row is a percent of that. On the chart's own trigger rung the bands
+// therefore meet edge to edge and the lines ride the shared edges - the ladder
+// of boxes the style asks for, not the spaced pills the clamp protected. The
+// clamp (`ClampZoneHalfHeight`, `ZONE_MIN_GAP_RATIO`) is RETIRED with its last
+// caller; a hand-set side already carried no clamp (P-ZB-05), so the default and
+// the shaped look now answer one rule.
 //
-// P-UI-59 — ONE INTERVAL IS NOT ENOUGH: A BAND HAS TWO NEIGHBOURS.
-//
-// P-UI-58 clamped a band with the interval it was BUILT from, which is only ever
-// ONE of the two midpoint lines that bracket it. In SS/LS mode the two are not
-// equal (the steps alternate short/long, so a level routinely has a SHORT interval
-// on one side and a LONG one on the other), and a band clamped by the long side
-// still reached the midpoint line of the short side. 100% height in SS/LS: the
-// band half-height is `min(ss, ls) * 0.5 = ss/2` and the line in the ss interval
-// sits at exactly `ss/2` — the line lands ON the band edge and renders inside it.
-// That is the reported «خط میآید داخل زون». The invariant belongs to the LINE, not
-// to the band: the line at `interval/2` needs the zones on BOTH of its ends to stay
-// clear, so a band is clamped by the NEARER of its two intervals.
-//
-// The invariant is enforced where the band is BUILT, from the interval the band
-// actually sits in (never from the "fixed" step, which in SS/LS mode is not the
-// interval), and it keeps ZONE_MIN_GAP_RATIO of the half-interval clear. Every
-// setting at or below `2 × (1 − ratio) = 80%` is pixel-identical (the factory
-// default is 33%), so a chart changes only where it would otherwise violate the
-// invariant. Cost: three compares, no work in the normal case.
+// `ZoneNeighbourBound` survives: the build still records each band's nearer
+// interval in `zones[].bound` - the band's own seat context, read by no clamp.
 //==============================================================================
-#define ZONE_MIN_GAP_RATIO 0.20
 
-double ClampZoneHalfHeight(const double wantedHalfHeight, const double neighbourInterval)
-{
-    if(!MathIsValidNumber(neighbourInterval) || neighbourInterval <= 0.0) return wantedHalfHeight;
-    double ceiling = neighbourInterval * 0.5 * (1.0 - ZONE_MIN_GAP_RATIO);
-    if(ceiling <= 0.0) return wantedHalfHeight;
-    return (wantedHalfHeight > ceiling) ? ceiling : wantedHalfHeight;
-}
-
-// The two-sided form. `stepBelow` / `stepAbove` are the intervals on the two sides
-// of the band; 0 means "no such neighbour" (the outermost level), which is not a
-// constraint. Both are validated before the comparison because a NaN would make
-// `stepAbove < bound` false and quietly drop the real constraint (P-UI-57).
-double ClampZoneHalfHeightBoth(const double wantedHalfHeight,
-                               const double stepBelow,
-                               const double stepAbove)
+// The nearer of the band's two neighbour intervals; 0 = "no such neighbour"
+// (the outermost level). Both are validated before the comparison because a NaN
+// would make `stepAbove < bound` false and quietly drop the real one (P-UI-57).
+double ZoneNeighbourBound(const double stepBelow, const double stepAbove)
 {
     double bound = 0.0;
     if(MathIsValidNumber(stepBelow) && stepBelow > 0.0) bound = stepBelow;
     if(MathIsValidNumber(stepAbove) && stepAbove > 0.0 &&
        (bound <= 0.0 || stepAbove < bound)) bound = stepAbove;
-    return ClampZoneHalfHeight(wantedHalfHeight, bound);
+    return bound;
 }
 
 //+------------------------------------------------------------------+
@@ -614,13 +617,29 @@ void BuildZonesAndLines(
         // P-UI-58/59: `neighborDist` IS the nearer of the two neighbour intervals,
         // so this call already is the two-sided clamp the siblings below need — the
         // midpoint line above/below the centre zone is what must stay clear.
-        double zoneHeight = ClampZoneHalfHeight(zoneStepSize * config.zoneHeightPercent * 0.5,
-                                                neighborDist);
-        
+        //
+        // P-ZB-01: TWO heights, not one. Each EDGE of the band carries its own ratio
+        // of the base - but P-ZB-03 moved the RATIO to paint time (RenderZones owns
+        // the shaped edges; this build only fixes the band's own base and the bound
+        // it must stay clear of). Reported cause: the ratio used to be applied HERE,
+        // inside the pipeline's memoised geometry, so a drag changed a number the
+        // cache never rebuilt from and no pixel ever moved («لایو دیده نمیشه»).
+        double zbStep = ZoneBandTriggerStep();
+        if(!(zbStep > 0.0)) zbStep = zoneStepSize;   // P-ZB-10 cold: the band's own interval, never nothing
+        double zbBase = ZoneBandHalfWanted(zbStep, config.zoneHeightPercent);
+        // P-ZB-10: the centre band wears the same trigger-step height as the rest.
+        // P-ZB-13: LINK ON rides the per-side factor (the drag's destination); OFF
+        // is the F-free base bit for bit. bandBase stays the UNmultiplied base - the
+        // drag divides the held distance by it, so it reads the paint's own ruler.
+        double zoneHeightUp   = ZoneBandLinkedHalf(zbBase, +1);
+        double zoneHeightDown = ZoneBandLinkedHalf(zbBase, -1);
+
         zones[zIdx].name = config.objectPrefix + config.modeName + "_Zone_Center_0";
         zones[zIdx].midPrice = midLevel.price;
-        zones[zIdx].renderTop = NormalizeDouble(midLevel.price + zoneHeight, GetCachedDigits());
-        zones[zIdx].renderBottom = NormalizeDouble(midLevel.price - zoneHeight, GetCachedDigits());
+        zones[zIdx].renderTop = NormalizeDouble(midLevel.price + zoneHeightUp, GetCachedDigits());
+        zones[zIdx].renderBottom = NormalizeDouble(midLevel.price - zoneHeightDown, GetCachedDigits());
+        zones[zIdx].bandBase = zbBase;
+        zones[zIdx].bound = neighborDist;
         zones[zIdx].logicalStep = 0;
         zones[zIdx].direction = 0;
         zones[zIdx].zoneIndex = 0;
@@ -670,16 +689,25 @@ void BuildZonesAndLines(
         
         // Zone centered on this level
         if(config.zonesEnabled) {
-            // P-UI-58/59: the midpoint line below this level is `stepSize / 2` away and
-            // the one ABOVE it is `stepAbove / 2` — the band must fit under the NEARER.
-            double zoneHeight = ClampZoneHalfHeightBoth(zoneStepSize * config.zoneHeightPercent * 0.5,
-                                                        stepSize, stepAbove);
+            // P-UI-58/59: the band must fit under the NEARER of its two neighbour intervals.
+            // P-ZB-03: the base and the bound are stored; the per-edge ratios are applied
+            // by the PAINT (RenderZones), so a drag never invalidates this cached build.
+            double zbStep = ZoneBandTriggerStep();
+            if(!(zbStep > 0.0)) zbStep = zoneStepSize;   // P-ZB-10 cold: the band's own interval, never nothing
+            double zbBase = ZoneBandHalfWanted(zbStep, config.zoneHeightPercent);
+            double zbBound = ZoneNeighbourBound(stepSize, stepAbove);
+            // P-ZB-10: the trigger-step height IS the style - no neighbour clamp
+            // on the default look (the hand-set sides already carry none, P-ZB-05).
+            double upH = ZoneBandLinkedHalf(zbBase, +1);   // P-ZB-13: LINK ON rides the factor
+            double dnH = ZoneBandLinkedHalf(zbBase, -1);
             
             zones[zIdx].name = config.objectPrefix + config.modeName + "_Zone_Above_" + 
                                IntegerToString(s_aboveLevels[i].logicalStep);
             zones[zIdx].midPrice = currentPrice;
-            zones[zIdx].renderTop = NormalizeDouble(currentPrice + zoneHeight, GetCachedDigits());
-            zones[zIdx].renderBottom = NormalizeDouble(currentPrice - zoneHeight, GetCachedDigits());
+            zones[zIdx].renderTop = NormalizeDouble(currentPrice + upH, GetCachedDigits());
+            zones[zIdx].renderBottom = NormalizeDouble(currentPrice - dnH, GetCachedDigits());
+            zones[zIdx].bandBase = zbBase;
+            zones[zIdx].bound = zbBound;
             zones[zIdx].logicalStep = s_aboveLevels[i].logicalStep;
             zones[zIdx].direction = 1;
             zones[zIdx].zoneIndex = i;
@@ -731,16 +759,25 @@ void BuildZonesAndLines(
         
         // Zone centered on this level
         if(config.zonesEnabled) {
-            // P-UI-58/59: same invariant as the Above branch, both neighbours
-            // (`stepSize` is the interval above this level here, `stepBelow` the one below).
-            double zoneHeight = ClampZoneHalfHeightBoth(zoneStepSize * config.zoneHeightPercent * 0.5,
-                                                        stepBelow, stepSize);
+            // P-UI-58/59: same invariant as the Above branch (`stepSize` is the interval
+            // above this level here, `stepBelow` the one below).
+            // P-ZB-03: base + bound stored; the ratios are the paint's (see Above).
+            double zbStep = ZoneBandTriggerStep();
+            if(!(zbStep > 0.0)) zbStep = zoneStepSize;   // P-ZB-10 cold: the band's own interval, never nothing
+            double zbBase = ZoneBandHalfWanted(zbStep, config.zoneHeightPercent);
+            double zbBound = ZoneNeighbourBound(stepSize, stepBelow);
+            // P-ZB-10: the trigger-step height IS the style - no neighbour clamp
+            // on the default look (the hand-set sides already carry none, P-ZB-05).
+            double upH = ZoneBandLinkedHalf(zbBase, +1);   // P-ZB-13: LINK ON rides the factor
+            double dnH = ZoneBandLinkedHalf(zbBase, -1);
             
             zones[zIdx].name = config.objectPrefix + config.modeName + "_Zone_Below_" + 
                                IntegerToString(s_belowLevels[i].logicalStep);
             zones[zIdx].midPrice = currentPrice;
-            zones[zIdx].renderTop = NormalizeDouble(currentPrice + zoneHeight, GetCachedDigits());
-            zones[zIdx].renderBottom = NormalizeDouble(currentPrice - zoneHeight, GetCachedDigits());
+            zones[zIdx].renderTop = NormalizeDouble(currentPrice + upH, GetCachedDigits());
+            zones[zIdx].renderBottom = NormalizeDouble(currentPrice - dnH, GetCachedDigits());
+            zones[zIdx].bandBase = zbBase;
+            zones[zIdx].bound = zbBound;
             zones[zIdx].logicalStep = s_belowLevels[i].logicalStep;
             zones[zIdx].direction = -1;
             zones[zIdx].zoneIndex = i;
@@ -872,7 +909,49 @@ void RenderZones(
             p4PxPerPrice = (double)p4H / (p4Pmax - p4Pmin);
     }
 
+    // P-ZB-01: the grab seats are what THIS pass paints - a band it skips has none.
+    ZoneBandSeatReset();
+
+    // P-ZB-06: one pair of hand-set PRICE offsets for the whole ladder, read once.
+    // 0.0 on a side = that side is unshaped and keeps the pipeline's own geometry.
+    const double zbUpOff = ZoneBandUpOffset();
+    const double zbDnOff = ZoneBandDownOffset();
+    const bool   zbUpShaped = (zbUpOff > 0.0);
+    const bool   zbDnShaped = (zbDnOff > 0.0);
+
     for(int i = 0; i < zoneCount; i++) {
+        // P-ZB-06 (2026-11-16) - THE SHAPE IS A PRICE DISTANCE, AND ONLY THE SHAPED
+        // SIDE MOVES.
+        //
+        // Asked for: «لبه پایین بزرگتر میکنم همه زون باید لبه پایین بزرگتر بشه» + «لبه
+        // مثلا بالا سرجایش و در همون قیمت باشه و تغییر نکنه چون اون که جابجا نکردم».
+        // The first sentence is P-ZB-05's scope (every band, each against its own
+        // level). The second is why the number is an OFFSET: `bandBase` comes from the
+        // step and the step is ATR-derived, so a RATIO re-positioned the untouched edge
+        // on every rebuild. A price distance keeps the drawn edge where the hand left
+        // it - across a re-base, a timeframe switch and a re-attach.
+        //
+        // The UNTOUCHED side is not recomputed at all: it keeps `renderTop` /
+        // `renderBottom` exactly as the pipeline built them, so an unshaped chart is
+        // byte-identical to the pre-P-ZB-06 picture. The shaped side carries no clamp
+        // (P-ZB-05: the default's 40 % ceiling was what left the dot ahead of its edge).
+        //
+        // P-ZB-07 (2026-11-16): BOTH sides end up shaped after ONE drag, because the
+        // gesture pins the side it did not take at its last painted price. That is why
+        // the step can no longer move an edge here - the band has left the step's
+        // arithmetic - and why the gate below is the offsets alone: a band whose
+        // `bandBase` came out 0 still has a LEVEL, and the dot the gesture draws is
+        // this very expression. A `bandBase > 0` gate here would paint one price and
+        // advertise another (Touch rule 7: the seat and the ink are one grid).
+        double zTop = zones[i].renderTop;
+        double zBot = zones[i].renderBottom;
+        if(zbUpShaped || zbDnShaped)
+        {
+            int zbDigits = GetCachedDigits();
+            if(zbUpShaped) zTop = NormalizeDouble(zones[i].midPrice + zbUpOff, zbDigits);
+            if(zbDnShaped) zBot = NormalizeDouble(zones[i].midPrice - zbDnOff, zbDigits);
+        }
+
         // P-VIEW-01 (2026-09-29) — THE CULL DECIDES PAINT, THE VIEWPORT NEVER OWNS
         // VISIBILITY. It used to write `SetPipelineZoneVisibility(name,false)` here,
         // i.e. the window HID the band — and a hidden object is only shown again by
@@ -895,7 +974,7 @@ void RenderZones(
         // re-decided by the same frame that sees the scale change.
 
         if(p4PxPerPrice > 0.0 &&
-           (zones[i].renderTop - zones[i].renderBottom) * p4PxPerPrice < P_P4_MIN_ZONE_PX)
+           (zTop - zBot) * p4PxPerPrice < P_P4_MIN_ZONE_PX)
         {
             SetPipelineZoneVisibility(zones[i].name, false);
             continue;
@@ -964,7 +1043,7 @@ void RenderZones(
         // direction pays these; the hide direction pays the masks above).
         if(zones[i].isTrigger && g_triggerPressMs != 0) g_triggerPressReached++;
         
-        if(zones[i].renderTop <= zones[i].renderBottom) continue;
+        if(zTop <= zBot) continue;
         
         {
             // P-UI-62: the two halves of the picture, transmitted as TWO flags.
@@ -973,8 +1052,10 @@ void RenderZones(
             // the BORDER / BORDER WIDTH settings apply wherever an edge is drawn.
             SZoneCreationRequest request = ZoneRequestNew();   // P-UI-131h
             request.name = zones[i].name;
-            request.topPrice = zones[i].renderTop;
-            request.bottomPrice = zones[i].renderBottom;
+            // P-ZB-03: the PAINT's own edges (the shaped centre band re-derives them
+            // above); `renderTop/Bottom` is the cached geometry every other band keeps.
+            request.topPrice = zTop;
+            request.bottomPrice = zBot;
             request.zoneColor = zones[i].zoneColor;
             // P-UI-131m: the band's OWN opacity, read live next to the border rows
             // below - a trigger band is faded by card 0's TRANSPARENCY, a structure
@@ -1004,103 +1085,17 @@ void RenderZones(
             // P-PERF-32b: a band whose overlay is OFF is created/updated in place
             // and stays MASKED - the render never shows what the switch turned off.
             SetPipelineZoneVisibility(zones[i].name, !triggerHidden);
+            // P-ZB-01: the seat the press reads - the band AS PAINTED: its level, the two
+            // edges, and the base the paint measured (Touch rule 7: one seat, never a
+            // second grid, never a second copy of the arithmetic).
+            if(config.zonesEnabled && !triggerHidden)
+                ZoneBandSeatAdd(zones[i].midPrice, zTop, zBot,
+                                zones[i].bandBase, zones[i].direction, zones[i].logicalStep);
         }
     }
 }
 
-//+------------------------------------------------------------------+
-//| P-PERF-32: STRUCTURE RECOLOUR WALK -- the toggle paints, nothing  |
-//| recomputes.                                                      |
-//|                                                                  |
-//| A structure switch (master / L1-L5, card 11) changes NO geometry: |
-//| the level SET is switch-invariant (ClassifyLevels always builds   |
-//| every step; the switches only choose zone colours via              |
-//| PipelineBandBaseColor, exactly as ClassifyLevels does).           |
-//| Re-deriving the whole level                                        |
-//| family to repaint a few hundred zone colours is what made the     |
-//| switch feel dead on a weak PC. So the switch never reaches the    |
-//| render: this walk rewrites the blended colour of every cached     |
-//| zone object whose live colour moved, and nothing else. Lines are  |
-//| unified (switch-free), Center zones wear the mode colour, HTF/BK/ |
-//| labels carry no "_Zone_" -- none of them is visited. Filled/empty  |
-//| shape is toggle-invariant, so entries that do not exist (culled   |
-//| zones, migrated-away rects/borders) are skipped, never created: a |
-//| zone scrolled back into view is created later with live switches. |
-//| The geometry key keeps the switch terms, so any LATER real render |
-//| recomputes with live switches -- the walk can never desync it.     |
-//+------------------------------------------------------------------+
-// Tail step of a pipeline zone object name: "<pfx><mode>_Zone_Above_12"
-// (or _Below_), with one optional border/legacy sub-suffix. Returns the
-// step, or <= 0 when the name carries none (Center, foreign, malformed).
-int StructureZoneStepFromName(const string nm)
-{
-    string base = nm;
-    int blen = StringLen(base);
-    // Longer sub-suffixes first: "_B_Bottom" ends with "_Bottom".
-    if(blen > 9 && StringSubstr(base, blen - 9, 9) == "_B_Bottom") base = StringSubstr(base, 0, blen - 9);
-    else if(blen > 8 && StringSubstr(base, blen - 8, 8) == "_B_Right") base = StringSubstr(base, 0, blen - 8);
-    else if(blen > 7 && StringSubstr(base, blen - 7, 7) == "_B_Left") base = StringSubstr(base, 0, blen - 7);
-    else if(blen > 7 && StringSubstr(base, blen - 7, 7) == "_Bottom") base = StringSubstr(base, 0, blen - 7);
-    else if(blen > 6 && StringSubstr(base, blen - 6, 6) == "_B_Top") base = StringSubstr(base, 0, blen - 6);
-    else if(blen > 4 && StringSubstr(base, blen - 4, 4) == "_Top") base = StringSubstr(base, 0, blen - 4);
-    int ulen = StringLen(base);
-    int sep = ulen - 1;
-    while(sep >= 0 && StringGetCharacter(base, (ushort)sep) != '_') sep--;
-    if(sep < 0 || sep + 1 >= ulen) return 0;
-    return (int)StringToInteger(StringSubstr(base, sep + 1));
-}
 
-// Returns the number of colour writes issued.
-int StructureRecolourWalk()
-{
-    // Same inputs ClassifyLevels (lines 395-400) reads: the walk repaints
-    // exactly what a recompute would have stored.
-    bool trigOn = IsTriggerLevelsEnabled();
-    int baseMult = GetValidatedBaseMultiplier();
-    int tr = inpMidZoneTransparency;
-    if(tr < 0) tr = 0;
-    if(tr > 100) tr = 100;
-
-    int touched = 0;
-    int visited = 0;
-    for(int i = 0; i < CACHE_HASH_BUCKETS && visited < g_objectCacheSize; i++)
-    {
-        if(!g_objectCacheHash[i].occupied) continue;
-        visited++;
-        // P-UI-62: a dead slot is not "nothing painted under this name" - it is a name
-        // this chart does not carry at all, and the colour it holds belongs to a
-        // PICTURE (the edge-only zone), not to an object. Repainting it would be a
-        // terminal write the terminal drops on the floor.
-        if(!CacheSlotIsLive(i)) continue;
-        const string nm = g_objectCacheHash[i].name;
-        if(StringFind(nm, "_Zone_") < 0) continue;         // lines/labels/HTF
-        if(StringFind(nm, "_Zone_Center_") >= 0) continue; // mode colour, not structure
-        if(StringFind(nm, "_BK_") >= 0) continue;          // independent layer
-        int step = StructureZoneStepFromName(nm);
-        if(step <= 0) continue;
-        // P-UI-131m: the walk repaints through the SAME two owners the paint path
-        // uses, or a structure switch would write a trigger band a colour the
-        // render never produces (it used to blend the mid-zone transparency into a
-        // base that was already faded).
-        bool isTrig = (GetHighestStructureLevel(step, g_cachedIntervals) <= 0);
-        color zc = PipelineBandBaseColor(step, trigOn, baseMult);
-        color want = GetZoneRenderColor(zc, PipelineBandTransparency(isTrig, tr));
-        color have = clrNONE;
-        if(!CacheGetColor(nm, have)) continue;   // nothing painted under this name
-        if(have == want) continue;
-        if(!ObjectSetInteger(0, nm, OBJPROP_COLOR, want)) continue;
-        CacheSetColor(nm, want);
-        touched++;
-    }
-    return touched;
-}
-
-//+------------------------------------------------------------------+
-//| STAGE 5b: Render trigger lines (SECOND   derived from zones)     |
-//|                                                                  |
-//| Creates/updates MT5 horizontal line objects.                     |
-//| Uses CreateOrUpdateHLine for consistency.                        |
-//+------------------------------------------------------------------+
 //+------------------------------------------------------------------+
 //| P-UI-98: THE STEP-1 HANDLE'S FACE AND ITS MARKER.                 |
 //|                                                                   |
@@ -1223,17 +1218,20 @@ void Step1HandleOwnFace(const string name, const double price, const int directi
 //| never hand the gesture to a different line mid-flight).            |
 //+------------------------------------------------------------------+
 void Step1HandlePick(const STriggerLine &lines[], const int lineCount,
-                     const double anchor, const double stepNow,
+                     const double anchor, const double stepAbove, const double stepBelow,
                      string &aboveName, string &belowName)
 {
     aboveName = "";
     belowName = "";
-    if(!(anchor > 0.0) || !(stepNow > 0.0)) return;   // no step known = no handle
+    if(!(anchor > 0.0)) return;   // no anchor = no handle
     double bestAbove = 0.0, bestBelow = 0.0;
     for(int i = 0; i < lineCount; i++)
     {
         if(lines[i].isMidpoint) continue;
         if(!(lines[i].price > 0.0) || !MathIsValidNumber(lines[i].price)) continue;
+        // P-S1-SIDE (2026-11-16): each side is measured against its OWN pitch.
+        double stepNow = (lines[i].direction > 0) ? stepAbove : stepBelow;
+        if(!(stepNow > 0.0)) continue;
         double dist = MathAbs(lines[i].price - anchor);
         if(dist < stepNow * 0.5) continue;             // on the anchor: never a handle
         double err = MathAbs(dist - stepNow);          // how far from ONE step
@@ -1257,162 +1255,6 @@ void Step1HandlePick(const STriggerLine &lines[], const int lineCount,
 // MIDPOINT setting before them (P-UI-47), and their card rows are off the
 // display (see BiotakPanels PnlSpec).
 
-void RenderTriggerLines(
-    const STriggerLine &lines[],
-    const int lineCount,
-    const SModeConfig &config,
-    const bool makeLines,
-    const double vpTop,
-    const double vpBottom)
-{
-    // P-UI-98f: the step-1 handle is picked by GEOMETRY once per render (the
-    // line one step from the custom price on each side - see Step1HandlePick),
-    // so the face owner below is reached by the same pair the click and drag
-    // channels will answer, in every start-point mode (the owner itself makes
-    // the handle grabbable in the custom-price mode only).
-    string s1AboveName = "", s1BelowName = "";
-    Step1HandlePick(lines, lineCount, GetMidpointPrice(g_thStartPointType),
-                    StepOverrideFactor() * NaturalFirstStep(),
-                    s1AboveName, s1BelowName);
-
-    // P-UI-66: THE LOOK IS A PAINT PROPERTY. `lines[].clr/lineStyle/lineWidth`
-    // are the BUILD's copy of the unified [08.4] look, and they are only correct
-    // in the frame that rebuilt the geometry (see PipelineGeometryKey). Painting
-    // from them is what made the Lines card's WIDTH and STYLE rows dead: the
-    // panel wrote the global, the key stayed equal, the cache served the old
-    // array, and the old array painted the old look.
-    //
-    // Read once per pass - `GetLineRenderColor()` is change-cached internally,
-    // and every writer below is already change-guarded against the object cache
-    // (`CreateOrUpdateHLine` compares colour/style/width before it writes), so a
-    // steady frame still costs zero terminal calls for an unchanged look.
-    color           lineClr   = GetLineRenderColor();
-    ENUM_LINE_STYLE lineStyle = inpLineStyle;
-    int             lineWidth = inpLineWidth;
-
-    // P-PERF-03: record the level prices in the pass that already has them in
-    // hand. CheckAlerts() then scans this array instead of walking the chart
-    // with 2 x inpMaxLevels ObjectFind/ObjectGetDouble calls per heavy frame.
-    // NOTE: recorded BEFORE the viewport cull, so an off-screen level can
-    // still alert (the chart holds it; we simply do not paint it).
-    AlertCacheReset(g_drawGeneration);
-
-    for(int i = 0; i < lineCount; i++)
-    {
-        AlertCacheAdd(lines[i].name, lines[i].price, lines[i].logicalStep,
-                      lines[i].direction > 0);
-
-        // P-UI-98: the step-1 handle. While ITS gesture is live the line is
-        // MT4's to move: nothing on the object (P-BK-15), and the recomputed
-        // line price equals the dragged price anyway (it is where F came
-        // from) — the settle frame re-asserts it. Keyed on the NAME alone
-        // (P-UI-98f): the handle is not always the ladder's rung 1, so a rung
-        // number here let the render write the line the hand was holding.
-        if(g_s1DragLive && lines[i].name == g_s1DragName)
-            continue;
-
-        // ALL pipeline lines (trigger-subdivision AND structure-interval)
-        // share the unified [08.4] appearance set in ClassifyLevels. They are
-        // drawn whenever the Lines switch (L / g_linesVisible) shows them and
-        // are NEVER hidden or restyled by the trigger switch. RenderZones is
-        // the ONLY place the trigger overlay hides things — the trigger ZONES.
-        // (The old Factor hideLineWhenTriggerOnly inversion is retired: every
-        //  mode config leaves it false, and line visibility belongs to L alone.)
-        // P-VIEW-01 (2026-09-29) — THE CULL DECIDES PAINT, THE VIEWPORT NEVER OWNS
-        // VISIBILITY. This branch used to write OBJ_NO_PERIODS on the line AND its
-        // label, i.e. the window HID them, and only the frame that re-evaluated
-        // `inViewport` could bring them back. Measured on this machine: the cull
-        // window is deliberately allowed to lag P_P4_VP_HYSTERESIS_PCT = 0.20 of the
-        // visible range (ExtDraw_A.mqh 105-125) while the geometry signature that
-        // decides whether a render runs AT ALL carries that same window
-        // (EventHandlers_Calc.mqh 1329-1330). So a level the price walked to could sit
-        // hidden through any number of frames — exactly the report «سطوح حذف میشه
-        // ولی دیگه نمیاد تا یک تکونی به چارت بدم» — and every window re-derivation
-        // flipped the mask on hundreds of objects in ONE frame, which is the flicker
-        // that carried the whole chart with it (the card and the countdown are
-        // re-created by the same rebuild).
-        //
-        // The mask is now the OWNER's (F / L / IsIndicatorHidden), asserted exactly as
-        // the in-window path asserts it and read-guarded in ApplyTfMaskGuarded — zero
-        // writes in steady state, one cache read per object — and this branch only
-        // skips the PAINT. The object keeps its price, so when the user scrolls to it
-        // MT4 draws it from its own state at its own paint time: nothing to wait for,
-        // nothing to flip, no cost on this side (that is the "قبل از کاربر" order).
-        long lineTf  = (IsIndicatorHidden() || !g_linesVisible) ? OBJ_NO_PERIODS : OBJ_ALL_PERIODS;
-        // P-VIEW-03 (2026-09-29) — THE WINDOW IS NOT AN OWNER OF THE OBJECT, AND A
-        // FRAME THAT SKIPS A PAINT IS A LEVEL THAT CAN STAY MISSING.
-        //
-        // This is where an `if(!inView) { assert mask; continue; }` fence stood (and,
-        // before that, an `if(!inView) SetPipelineObjectTimeframesIfExists(...,
-        // OBJ_NO_PERIODS)`). Both shapes are the same defect with different clothes:
-        // they make the object's EXISTENCE depend on the moment the render happened
-        // to run, and nothing guarantees a later frame re-decides it. MEASURED in the
-        // user's own chart (2026-09-29, EURUSD M15, this build): the family above the
-        // live price was drawn from 1.15185 up to 1.17630 and two rungs at the bottom
-        // (1.11520 / 1.11250) were drawn, while the whole band around the price —
-        // 1.11520..1.15185, nine rungs on the same 41-pip pitch — was simply ABSENT.
-        // A hole in the MIDDLE cannot come from the level list (the ladder is built
-        // outward from the centre and is contiguous, and BuildZonesAndLines culls
-        // nothing — it only FLAGS `inViewport`), so the band existed in `lines[]` and
-        // was skipped here, with no later frame to bring it back after a scale change.
-        //
-        // The law this restores, and it is the same one the class already follows for
-        // zones and labels: THE WINDOW DECIDES NOTHING. Every level the build produced
-        // is asserted with the OWNER's mask (F / L / IsIndicatorHidden, read-guarded in
-        // ApplyTfMaskGuarded) and painted; MT4 clips what is off the chart itself, and
-        // that clipping costs this indicator nothing. "Painted but off-screen" is free;
-        // "not painted and back in view" is a hole.
-        //
-        // Cost, stated: the loop no longer skips, so a level outside the window now
-        // runs the same change-guarded `CreateOrUpdateHLine` the in-window ones run —
-        // a handful of property reads that write NOTHING when the object already holds
-        // those values (P-PERF-51's law), against a full level family (bounded by the
-        // ladder's own count, the same number the level list already carries). And it
-        // removes the reason for a pan to rebuild anything: with no window term in the
-        // frame signature (P-VIEW-02) a scroll now costs zero indicator work AND the
-        // picture is complete, which is the "قبل از کاربر" order the user asked for.
-        //
-
-        // Use the individual line color instead of config.triggerColor
-        if(makeLines) {
-            bool isNew = CreateOrUpdateHLine(lines[i].name, lines[i].price,
-                                              lineClr, lineStyle, lineWidth,
-                                              lines[i].tooltip);
-            SetPipelineObjectTimeframesIfExists(lines[i].name, lineTf);   // P-VIEW-01: hoisted, one owner
-
-            // Set mode-specific properties on new objects
-            if(isNew) {
-                if(config.useObjPropBack) {
-                    ObjectSetInteger(0, lines[i].name, OBJPROP_BACK, false);
-                }
-                if(config.zOrder > 0) {
-                    ObjectSetInteger(0, lines[i].name, OBJPROP_ZORDER, config.zOrder);
-                }
-            }
-            // P-UI-98: the face is owned AFTER the creator — CreateOrUpdateHLine
-            // writes SELECTABLE=false on every fresh object, so a face write
-            // before it landed on nothing and a just-created handle stayed
-            // un-grabbable until a topology change re-rendered the family.
-            if(lines[i].name == s1AboveName || lines[i].name == s1BelowName)
-                Step1HandleOwnFace(lines[i].name, lines[i].price, lines[i].direction,
-                                   lineTf, lines[i].tooltip);
-        }
-
-        // P-LBL-12 (2026-10-17): THE PIP-DISTANCE LABEL BLOCK STOOD HERE.
-        //
-        // The user's screenshot pointed at the "+7 | 4161.4" texts and the
-        // order was to remove them («این پیپ لیبل ها رو کامل حذف کن») - they
-        // were an extra surface per level, and the feature cost one object
-        // per rung plus its own row-lift machinery. Both feeders are gone:
-        // this level-family block (CreatePipDistanceLabel, deleted from
-        // ObjectFunctions) and the High/Low pair's blocks (Labels_A).
-        // The build no longer derives per-level label text either (see
-        // GetLabelTextForLevel's seat). And the names are out of the ladder
-        // sweep's produced set, so the ONE handoff sweep
-        // (P-LEVEL-FOREIGN-02) deletes every legacy `<line>_Label` object a
-        // previous build left on the chart - the upgrade cleans itself, once.
-    }
-}
 
 // P-LBL-12 (2026-10-17): GetCurrentPriceForLabels stood here — it priced the
 // pip-distance labels' distance to the live price. With the labels retired
@@ -1432,7 +1274,7 @@ void CleanupSurplusPipeline(
     // the per-side ceiling below, the walk can only reach names the frame that
     // just ran did NOT produce - a gesture cannot own one - so the throttle is
     // purely a cost bound, not a safety fence.
-    if(g_customPriceLineDragging || g_s1DragLive) {
+    if(g_customPriceLineDragging || g_s1DragLive || g_zoneBandDragLive) {
         static uint s_lastDragCleanupMs = 0;
         uint nowMs = GetTickCount();
         if(s_lastDragCleanupMs != 0 && (nowMs - s_lastDragCleanupMs) < 250)

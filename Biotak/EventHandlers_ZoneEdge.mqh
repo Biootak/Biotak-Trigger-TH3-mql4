@@ -1,0 +1,476 @@
+// EventHandlers_ZoneEdge.mqh - P-ZB-01 (2026-11-16), reshaped by P-ZB-04..06.
+//
+// THE ZONE BAND IS THE USER'S, AND THE HAND IS THE CONTROL.
+//
+// Asked for: «باند زون میخوام خودم مشخص بکنم از روی چارت ... باید باند زون هم قابل
+// درگ بشه همون اولی مثل لاین ها ... یک نقطه آبی بیاد ... مثل بقیه لایو باشه».
+//
+// The bands are OBJ_RECTANGLEs born SELECTABLE=false (ZoneFactory.mqh:536), so MT4
+// never fires a click for one. The press is therefore a COORDINATE hit test against
+// the seats `RenderZones` declared while painting them (ZoneBand_Seat*, Touch rule
+// 7). A press within the red handles' own tolerance of a band's EDGE claims:
+//
+//   - the blue dot appears ON that edge, at the cursor's own column,
+//   - the gesture reads the cursor's DISTANCE from the band's own level, so the held
+//     edge lands exactly on the hand and never accumulates drift (the rung-1 handle's
+//     math, P-UI-98f),
+//   - and that number lands on ONE destination: the GRABBED EDGE's own PRICE OFFSET
+//     (`ZOU<period>` / `ZOD<period>`, P-ZB-06). That edge travels; the opposite edge
+//     keeps its exact price, and every level stands still - on every band.
+//
+// ONE DESTINATION (P-ZB-07). There is no mode any more. P-ZB-01's `DRAG STEP` wrote
+// the STEP, and the step is symmetric (`ZoneBandHalfWanted`), so a drag on one edge
+// moved the opposite edge of every band: «الان لبه زون پایین رو فقط من کشیدم پس چرا
+// بالای تغییر کرد». A band edge can only ever write a band edge. The step still has
+// its own doors (the rung-1 handle and the height % row) and this file never calls
+// `StepOverrideFactorSet`.
+//
+// AND THE OPPOSITE EDGE IS PINNED AT AN ABSOLUTE PRICE (P-ZB-07, live by P-ZB-09).
+// Leaving it as `renderTop/renderBottom` kept it on a number derived from the ATR-fed
+// step, so it drifted on the next re-measure - the same report, one frame later. The
+// untouched edge is fixed at the price the paint showed at the grab, and the pin is
+// RE-ASSERTED every event against the band's LIVE level: while the ladder re-bases
+// under the gesture the opposite offset is re-derived from that absolute price, so
+// the edge nobody touched never moves. At rest the pin costs zero writes.
+//
+// WHY THE FREE NUMBER IS AN OFFSET (P-ZB-06). It used to be a multiplier of the band's
+// ATR-derived base, so the edge the hand did NOT take drifted whenever the ladder
+// re-measured the step. Reported: «لبه مثلا بالا سرجایش و در همون قیمت باشه و تغییر
+// نکنه چون اون که جابجا نکردم که». An offset is a price distance: it survives a
+// re-base, a timeframe switch and a re-attach at the same price.
+//
+// WHICH BAND ANSWERS A PRESS: ONLY the one nearest the base line (P-ZB-08,
+// 2026-11-16). Asked for: «فقط زون نزدیک خط مبنا شروع قابلیت درگ داشته باشه مثل
+// خط کاستوم پرایس و لاین ها». The door is the CENTRE band (dir == 0) - the band
+// that hangs on the anchor's own rung; every farther band's edge is paint, not a
+// control. The EFFECT stays ladder-wide (P-ZB-05): the shape is one pair of
+// offsets read by every band against its own level, so one grab on the centre
+// band still moves every band's same edge («همه زون باید لبه پایین بزرگتر بشه»).
+// Door restricted, effect global - the two sentences are one design.
+//
+// THE MODE IS GONE, AND SO IS ITS CLICK. It used to flip on a click that landed on
+// the dot, which is what "the band resized itself when I clicked near it" reads as,
+// and then it moved to a `DRAG STEP` row that wrote the step from a one-sided
+// gesture. Both doors are retired: nothing in this file can change the ladder, so
+// there is no mode to show, no art to swap and no state to persist.
+//
+// THE PRESS IS ALSO BORROWED. A band edge in free mode sits inside the custom price
+// line's own ~10 px tolerance, and the line is answered FIRST by the router. So the
+// press now goes to whichever ink is STRICTLY nearer the cursor
+// (`ZoneBandEdgeNearerThan`, the rule P-UI-98e already uses for the step handle); a
+// tie keeps the line, because it is the older claim.
+#ifndef EVENT_HANDLERS_ZONE_EDGE_MQH
+#define EVENT_HANDLERS_ZONE_EDGE_MQH
+
+#define ZB_CLICK_SLOP 4          // px of travel: below this the press never became a drag
+
+static bool   s_zbMoved   = false;   // the hand TRAVELLED (so the release settles, never flips)
+static bool   s_zbPinned  = false;   // P-ZB-07/09: the opposite edge is held at s_zbOppEdge
+static double s_zbGrabMid = 0.0;     // the LEVEL the grabbed band hangs from (not the mid of its edges)
+static double s_zbGrabEdge= 0.0;     // the edge the hand took hold of
+static int    s_zbSide    = 0;       // +1 = that edge is the TOP one, -1 = the BOTTOM one
+static int    s_zbGrabDir = 0;       // the grabbed band's ladder direction (0 mid / +1 / -1)
+static int    s_zbGrabLStep = 0;     // ...and its rung - the pair names the band in the witness
+static double s_zbGrabBase= 0.0;     // the base half the paint measured that band from
+static double s_zbOppEdge = 0.0;     // the OTHER edge's painted price at the grab (P-ZB-07 pin)
+static int    s_zbDownX   = 0;
+static int    s_zbDownY   = 0;
+
+bool ZoneBandDragLive() { return g_zoneBandDragLive; }
+
+// A missed release: end the gesture, hand the view back - a press whose release never
+// arrived must not keep the chart's pan locked.
+void ZoneBandDrop()
+{
+    if(!g_zoneBandDragLive) return;
+    g_zoneBandDragLive = false;
+    s_zbMoved = false;
+    CustomPriceDragLockOff();
+    ZoneBandDotPark();
+}
+
+// Every gate that decides whether a band edge may answer a press at all.
+//
+// NOTHING here is the step-1 handle's state. The first draft asked
+// `g_s1LinesArmed` and `g_linesVisible`, i.e. two flags that belong to the two
+// SURFACES beside the band - and `g_s1LinesArmed` goes false the moment a rung-1
+// drag SETS the ladder, so the band would have been draggable until the first step
+// edit and inert after it: «sometimes works», the exact report this project refuses.
+// The band's own state is the seats: `RenderZones` declares one per band it actually
+// PAINTS and shows, so a hidden band, a culled band and a band the overlay switch
+// turned off all have none, and the hit test needs no second visibility opinion.
+bool ZoneBandArmed()
+{
+    if(g_zoneBandDragLive) return false;                          // a gesture is already ours
+    if(g_s1DragLive || g_customPriceLineDragging) return false;   // a higher claim owns the hand
+    if(IsIndicatorHidden()) return false;
+    if(ZoneBandSeatCount() <= 0) return false;
+    return true;
+}
+
+// The pixel tolerance the red handles use: the icon's half plus the line's own
+// weight plus a little air, floored at 10 px so a coarse chart still answers.
+int ZoneBandTolPx()
+{
+    int tolPx = HANDSET_HANDLE_HALF + (int)inpCustomPriceLevelWidth + 3;
+    if(tolPx < 10) tolPx = 10;
+    return tolPx;
+}
+
+double ZoneBandPxToPrice(const int px)
+{
+    int h = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS, 0);
+    double span = WindowPriceMax() - WindowPriceMin();
+    if(h <= 0 || !(span > 0.0)) return 0.0;
+    return span * ((double)px / (double)h);
+}
+
+// The nearest band edge to the cursor, within tolerance. One walk of the seats the
+// paint declared - never a second grid, never an ObjectFind. Answers WHICH edge (+1
+// top / -1 bottom), the level it hangs from and the base the paint measured, because
+// the drag needs all three to write the ratio of the edge the hand took hold of.
+bool ZoneBandEdgeUnderCursor(const int x, const int y,
+                             double &edgePrice, double &levelPrice,
+                             int &side, double &baseHalf,
+                             int &bandDir, int &bandLStep,
+                             double &oppositePrice)
+{
+    edgePrice  = 0.0;
+    levelPrice = 0.0;
+    side       = 0;
+    baseHalf   = 0.0;
+    bandDir    = 0;
+    bandLStep  = 0;
+    oppositePrice = 0.0;
+    if(!ZoneBandArmed()) return false;
+    double tol = ZoneBandPxToPrice(ZoneBandTolPx());
+    if(!(tol > 0.0)) return false;
+    int subW = 0; datetime cursorT = 0; double at = 0.0;
+    if(!ChartXYToTimePrice(0, x, y, subW, cursorT, at)) return false;
+    if(!(at > 0.0) || !MathIsValidNumber(at)) return false;
+    // P-ZB-08 (2026-11-16): the DOOR is the centre band only - the band nearest
+    // the base line, like the custom price line and the rung-1 handles. Farther
+    // bands still FOLLOW the shape (one offset pair, P-ZB-05), they just do not
+    // answer a press: a far edge stealing the hand was half of «هرچی درگش میکنم
+    // جابجا نمیشه» (the press landed on a band whose edge the dot never showed).
+    double best = tol;
+    SZoneBandSeat seat;
+    for(int i = 0; i < ZoneBandSeatCount(); i++)
+    {
+        if(!ZoneBandSeatAt(i, seat)) continue;
+        if(seat.dir != 0) continue;   // P-ZB-08: only the band on the anchor's rung
+        double dTop = MathAbs(seat.top - at);
+        if(dTop <= best)
+        {
+            best = dTop; edgePrice = seat.top; levelPrice = seat.level;
+            side = 1; baseHalf = seat.base;
+            bandDir = seat.dir; bandLStep = seat.lstep;
+            oppositePrice = seat.bottom;     // P-ZB-07: the side the hand did NOT take
+        }
+        double dBot = MathAbs(seat.bottom - at);
+        if(dBot <= best)
+        {
+            best = dBot; edgePrice = seat.bottom; levelPrice = seat.level;
+            side = -1; baseHalf = seat.base;
+            bandDir = seat.dir; bandLStep = seat.lstep;
+            oppositePrice = seat.top;
+        }
+    }
+    return (edgePrice > 0.0 && levelPrice > 0.0 && side != 0);
+}
+
+// P-ZB-04: NEAREST WINS against the custom price line.
+//
+// The line is claimed first by the router (it is the older surface and its gesture
+// stream is above this one), and its tolerance covers the centre band's own edges -
+// so without this test the line stole every press near the band and the band read as
+// «قابل درگ نیست». The comparison is in PRICE units at the same pixel, which is the
+// same tolerance space `ZoneBandEdgeUnderCursor` already measured in. Strictly
+// nearer: a tie keeps the line.
+bool ZoneBandEdgeNearerThan(const int x, const int y, const double thanPrice)
+{
+    if(!(thanPrice > 0.0) || !MathIsValidNumber(thanPrice)) return false;
+    double edge = 0.0, level = 0.0, baseHalf = 0.0, opposite = 0.0;
+    int    side = 0, bandDir = 0, bandLStep = 0;
+    if(!ZoneBandEdgeUnderCursor(x, y, edge, level, side, baseHalf, bandDir, bandLStep, opposite)) return false;
+    int subW = 0; datetime t = 0; double at = 0.0;
+    if(!ChartXYToTimePrice(0, x, y, subW, t, at)) return false;
+    if(!(at > 0.0) || !MathIsValidNumber(at)) return false;
+    return (MathAbs(edge - at) < MathAbs(thanPrice - at));
+}
+
+// The press edge: remember WHICH edge the hand took hold of, the level it hangs from,
+// the base the paint measured AND the price of the edge it did NOT take (P-ZB-07's
+// pin), then lock the view - the distance is measured from the level, so a chart that
+// pans mid-gesture would move the reference under the cursor (P-UI-53, the rung-1
+// handle's own reason).
+bool ZoneBandClaim(const int x, const int y)
+{
+    double edge = 0.0, level = 0.0, baseHalf = 0.0, opposite = 0.0;
+    int    side = 0, bandDir = 0, bandLStep = 0;
+    if(!ZoneBandEdgeUnderCursor(x, y, edge, level, side, baseHalf, bandDir, bandLStep, opposite)) return false;
+    if(MathAbs(edge - level) <= 0.0) return false;
+    if(!(opposite > 0.0)) return false;
+    s_zbGrabEdge  = edge;
+    s_zbGrabMid   = level;          // the LEVEL, not the mid of the two edges
+    s_zbGrabBase  = baseHalf;
+    s_zbOppEdge   = opposite;       // P-ZB-07: pinned on the gesture's first write
+    s_zbSide      = side;
+    s_zbGrabDir   = bandDir;
+    s_zbGrabLStep = bandLStep;
+    g_zoneBandDragLive = true;
+    s_zbMoved = false;
+    s_zbDownX = x;
+    s_zbDownY = y;
+    CustomPriceDragLockOn();
+    ZoneBandDotAtX(edge, x);
+    #ifndef BUILD_LITE
+    DrawStripDiagEmit("[zb] grab edge=" + DoubleToString(edge, GetCachedDigits()) +
+                      " level=" + DoubleToString(level, GetCachedDigits()) +
+                      " side=" + (side > 0 ? "top" : "bot") +
+                      " opp=" + DoubleToString(opposite, GetCachedDigits()) +
+                      " base=" + DoubleToString(baseHalf, GetCachedDigits()) +
+                      " band=" + IntegerToString(bandDir) + "/" + IntegerToString(bandLStep));
+    #endif
+    return true;
+}
+
+// The held stream. ABSOLUTE from the cursor against the band's own level: the edge
+// lands exactly on the hand, so the error never accumulates.
+void ZoneBandDragApply(const int x, const int y)
+{
+    if(!g_zoneBandDragLive) return;
+    if(!s_zbMoved && (MathAbs(x - s_zbDownX) + MathAbs(y - s_zbDownY) > ZB_CLICK_SLOP))
+        s_zbMoved = true;
+    if(!s_zbMoved) return;
+    int subW = 0; datetime curT = 0; double cursor = 0.0;
+    if(!ChartXYToTimePrice(0, x, y, subW, curT, cursor)) return;
+    if(!(cursor > 0.0) || !MathIsValidNumber(cursor)) return;
+    // P-ZB-09 (2026-11-16): THE LEVEL IS READ LIVE, every event. The grab froze
+    // `s_zbGrabMid`, but the paint draws the band around its CURRENT level - and
+    // the level is ATR-fed, so a re-measure mid-gesture moves it under the hand.
+    // Measuring from the frozen number put the edge (and the dot) one re-base away
+    // from the cursor: the dot off its edge, and a drag that reads as stuck. The
+    // seat the paint declared is the ONE answer; the grab value is only the
+    // fallback for a band the cull hid mid-gesture.
+    double levelNow = s_zbGrabMid;
+    double baseNow = s_zbGrabBase;
+    SZoneBandSeat seatNow;
+    if(ZoneBandSeatFind(s_zbGrabDir, s_zbGrabLStep, seatNow) && seatNow.level > 0.0)
+    {
+        levelNow = seatNow.level;
+        if(seatNow.base > 0.0 && MathIsValidNumber(seatNow.base)) baseNow = seatNow.base;
+    }
+    double dist = MathAbs(cursor - levelNow);
+
+    // P-ZB-07 (2026-11-16) - ONE EDGE, ONE NUMBER, AND THE OTHER SIDE PINNED.
+    //
+    // Reported: «الان لبه زون پایین رو فقط من کشیدم پس چرا بالای تغییر کرد». The old
+    // code could write the STEP from here (P-ZB-01's `DRAG STEP` mode) and the step is
+    // symmetric by definition, so ONE edge's drag moved the OPPOSITE edge of every
+    // band. That door is closed for good: this file never calls
+    // `StepOverrideFactorSet`, so a band edge can only write a band edge.
+    //
+    // P-ZB-09: THE PIN IS AN ABSOLUTE PRICE, RE-ASSERTED EVERY EVENT. The untouched
+    // edge is fixed at `s_zbOppEdge` - the price the paint showed at the grab - not
+    // at a distance frozen once: while the level moves under the gesture, the
+    // opposite OFFSET is re-derived from that absolute price so the painted edge
+    // stays exactly where the user left it («اون که جابجا نکردم»). At rest the
+    // wanted offset equals the one already worn, the dead band eats it, and the
+    // gesture costs zero pin writes - the old first-write behaviour is the static
+    // case of this one rule.
+    // P-ZB-12: signed per side, clamped at the paintable floor - a hand crossing
+    // the level sticks the edge at the floor, never inverts it.
+    double off = ZoneBandHeldOffset(s_zbSide, cursor, levelNow, ZoneBandOffsetMinVisible());
+    if(!MathIsValidNumber(off) || off <= 0.0) return;
+    bool moved = false;
+    bool pinWrote = false;
+    if(ZoneBandLinkOn())
+    {
+        // P-ZB-13: ON routes the held distance into the per-side STEP factor
+        // (off / base, the seat's own ruler). One multiplier scales every rung on
+        // this side, ratios preserved; the opposite factor is untouched, so its
+        // edge stays without a pin. The band half rides the same factor.
+        if(baseNow > 0.0 && MathIsValidNumber(baseNow))
+        {
+            double f = off / baseNow;
+            double fNow = (s_zbSide > 0) ? StepOverrideFactor() : StepOverrideFactorBelow();
+            if(MathAbs(f - fNow) > 0.0005)
+            {
+                if(s_zbSide > 0) StepOverrideFactorSet(f);
+                else             StepOverrideFactorBelowSet(f);
+                double fAfter = (s_zbSide > 0) ? StepOverrideFactor() : StepOverrideFactorBelow();
+                moved = (MathAbs(fAfter - fNow) > 0.0005);
+            }
+        }
+    }
+    else
+    {
+    double oppOffWanted = MathAbs(s_zbOppEdge - levelNow);
+    double oppOffNow = (s_zbSide > 0) ? ZoneBandDownOffset() : ZoneBandUpOffset();
+    if(oppOffWanted > 0.0 &&
+       MathAbs(oppOffWanted - oppOffNow) > ZoneBandOffsetFloor() * 0.25)
+    {
+        ZoneBandOffsetSet(-s_zbSide, oppOffWanted);
+        // the read-back is the truth (the setter clamps to the paintable floor);
+        // a write the clamp absorbed is not a change, and must not owe a frame.
+        double oppOffAfter = (s_zbSide > 0) ? ZoneBandDownOffset() : ZoneBandUpOffset();
+        pinWrote = (MathAbs(oppOffAfter - oppOffNow) > ZoneBandOffsetFloor() * 0.25);
+    }
+    s_zbPinned = true;
+
+    // The number is the cursor's DISTANCE from the band's LIVE level - a PRICE
+    // offset, not a multiple of the ATR-derived base - so this edge lands exactly
+    // on the cursor and keeps that price when the ladder re-bases.
+    // `ZoneBandOffsetMinVisible` is the floor that keeps the shaped band
+    // PAINTABLE: a band the paint hides has no seat, and a seat-less band is a
+    // control nobody can take back.
+    // P-ZB-12 (2026-11-17): SIGNED PER SIDE, CLAMPED AT THE FLOOR. The old
+    // `MathMax(MathAbs(cursor - level), floor)` folded at the level: a hand that
+    // crossed it grew the distance again and drove the edge the WRONG way
+    // («پایین میکشم بالا میره`). Now a cross sticks the edge at the floor.
+    double nowOff = (s_zbSide > 0) ? ZoneBandUpOffset() : ZoneBandDownOffset();
+    moved = (MathAbs(off - nowOff) > ZoneBandOffsetFloor() * 0.25);   // the rung-1 dead band
+    if(moved) ZoneBandOffsetSet(s_zbSide, off);
+    }
+    if(moved || pinWrote)
+    {
+        // The offsets are a SETTING (`ZOU<period>` / `ZOD<period>`), so they outlive
+        // the chart - the same throttled saver the gear panel's height row spends.
+        RuntimeSettingsSaveOverridesThrottled();
+        #ifndef BUILD_LITE
+        static uint s_zbWitMs2 = 0;
+        uint zbNow2 = GetTickCount();
+        if(zbNow2 - s_zbWitMs2 >= 25)
+        {
+            s_zbWitMs2 = zbNow2;
+            DrawStripDiagEmit("[zb] drag side=" + (s_zbSide > 0 ? "top" : "bot") +
+                              " link=" + IntegerToString(ZoneBandLinkOn() ? 1 : 0) +
+                              " off=" + DoubleToString(off, GetCachedDigits()) +
+                              " f=" + DoubleToString((s_zbSide > 0) ? StepOverrideFactor() : StepOverrideFactorBelow(), 4) +
+                              " up=" + DoubleToString(ZoneBandUpOffset(), GetCachedDigits()) +
+                              " dn=" + DoubleToString(ZoneBandDownOffset(), GetCachedDigits()) +
+                              " pin=" + IntegerToString(pinWrote ? 1 : 0) +
+                              " lvl=" + DoubleToString(levelNow, GetCachedDigits()) +
+                              " d=" + DoubleToString(dist, GetCachedDigits()));
+        }
+        #endif
+        // The family is stale - the SAME flag the rung-1 drag sets (P-UI-98e).
+        g_redrawTHLevelsNeeded = true;
+        CustomPriceDragFrame(false);
+    }
+    // P-ZB-07: THE DOT SITS ON THE EDGE THE PAINT DRAWS - the LIVE level plus the
+    // offset that was just written, never the cursor. A dot on the hand while the
+    // edge is somewhere else is what «نقطه را نگاه کن کجاست، لبه زون کجاست» was;
+    // the green custom-price circle is ON its line for the same reason (it is
+    // drawn from the line's own price, not from the pointer). P-ZB-09: the level
+    // here is the same live one the distance was measured from, so dot and edge
+    // can never disagree by a re-base.
+    double halfNow = ZoneBandLinkOn() ? ZoneBandLinkedHalf(baseNow, s_zbSide)
+                                      : ((s_zbSide > 0) ? ZoneBandUpOffset() : ZoneBandDownOffset());
+    double edgeNow = (s_zbSide > 0) ? (levelNow + halfNow) : (levelNow - halfNow);
+    if(edgeNow > 0.0 && MathIsValidNumber(edgeNow))
+        ZoneBandDotAtX(edgeNow, x);
+}
+
+// The button-up. A motionless release - or a click anywhere along the edge - is a
+// no-op: there is no mode to flip any more (P-ZB-07). A drag has already written its
+// edge, and the edge stays where the hand left it; the dot parks and the next hover
+// finds the edge that is there now (a dot on a vanished edge is a ghost).
+void ZoneBandSettle()
+{
+    if(!g_zoneBandDragLive) return;
+    g_zoneBandDragLive = false;
+    s_zbMoved = false;
+    s_zbPinned = false;
+    CustomPriceDragLockOff();      // the view is the user's again (idempotent)
+    g_redrawTHLevelsNeeded = true;
+    CustomPriceDragFrame(false);
+    ZoneBandDotPark();
+    #ifndef BUILD_LITE
+    DrawStripDiagEmit("[zb] settle band=" + IntegerToString(s_zbGrabDir) + "/" + IntegerToString(s_zbGrabLStep) +
+                      " side=" + (s_zbSide > 0 ? "top" : "bot") +
+                      " up=" + DoubleToString(ZoneBandUpOffset(), GetCachedDigits()) +
+                      " dn=" + DoubleToString(ZoneBandDownOffset(), GetCachedDigits()) +
+                      " f=" + DoubleToString(StepOverrideFactor(), 5) +
+                      " fb=" + DoubleToString(StepOverrideFactorBelow(), 5));
+    #endif
+}
+
+// The hover: ONE blue dot, on the edge the cursor is nearest, at the cursor's own
+// column, parked when there is none - and parked while the pointer is over a panel,
+// because a dot drawn under a card is a control the user cannot press. A still mouse
+// writes nothing (`HandsetHandleAtXY` guards both distances), so a resting frame
+// costs zero writes.
+void ZoneBandHoverSync(const int x, const int y)
+{
+    if(g_zoneBandDragLive) return;
+    if(!ZoneBandArmed() || UIPointerOverSurface(x, y)) { ZoneBandDotPark(); return; }
+    double edge = 0.0, level = 0.0, baseHalf = 0.0, opposite = 0.0;
+    int    side = 0, bandDir = 0, bandLStep = 0;
+    if(ZoneBandEdgeUnderCursor(x, y, edge, level, side, baseHalf, bandDir, bandLStep, opposite))
+        ZoneBandDotAtX(edge, x);
+    else
+        ZoneBandDotPark();
+}
+
+void ZoneBandParkAll()
+{
+    g_zoneBandDragLive = false;
+    s_zbMoved = false;
+    s_zbPinned = false;
+    ZoneBandDotPark();
+}
+
+// THE ROUTER'S OWN SEAT (P-ZB-01).
+//
+// Called from EventHandlers_Router immediately AFTER `RoutCustomPriceGesture`, so the
+// two higher claims - the rung-1 handle and the custom price line - have already
+// answered this press. PRIORITY IS THE CALL ORDER, not a second test: the band never
+// argues with them, it only answers when both said no. The line's own claim carries
+// the nearest-wins term (`ZoneBandEdgeNearerThan`), which is how a band edge inside
+// the line's tolerance still reaches this seat.
+//
+// And it is NOT gated on a start-point mode, unlike the custom-price stream: the band
+// family (`Mid_*_Zone_*`, `Above_*`, `Below_*`) exists in every mode, so a
+// `TH_START_POINT_CUSTOM_PRICE` gate would have made the user's own band a privilege of
+// one mode - «در یک حالت کار می‌کند، در حالت دیگر نه» - which is the report a feature
+// must never earn.
+//
+// COST: one int parse and two bool comparisons per mouse move; the seat walk happens
+// only on a press edge or while the hand is held / hovering a band. A still mouse
+// emits no move event at all, so a resting chart pays nothing.
+void RoutZoneBandGesture(const int id, const long &lparam, const double &dparam, const string &sparam)
+{
+    if(id != CHARTEVENT_MOUSE_MOVE) return;
+    int  x = (int)lparam;
+    int  y = (int)dparam;
+    bool down = ((int)StringToInteger(sparam) & 1) != 0;
+    static bool s_zbDownSeen = false;
+    bool pressEdge = (down && !s_zbDownSeen);
+    s_zbDownSeen = down;
+
+    if(down)
+    {
+        // A release that never reached us leaves the gesture live; a new press edge is
+        // the proof it is over, so it ends here.
+        if(pressEdge && g_zoneBandDragLive) ZoneBandDrop();
+        if(g_zoneBandDragLive) { ZoneBandDragApply(x, y); return; }
+        if(!pressEdge) return;
+        if(ZoneBandSeatCount() <= 0) return;
+        if(g_s1DragLive || g_customPriceLineDragging) return;
+        if(UIPointerOverSurface(x, y)) return;
+        if(ZoneBandClaim(x, y))
+        {
+            #ifndef BUILD_LITE
+            DrawStripDiagEmit("[zb] claim x=" + IntegerToString(x) + " y=" + IntegerToString(y) +
+                              " seats=" + IntegerToString(ZoneBandSeatCount()));
+            #endif
+        }
+        return;
+    }
+    if(g_zoneBandDragLive) { ZoneBandSettle(); return; }
+    ZoneBandHoverSync(x, y);
+}
+
+#endif // EVENT_HANDLERS_ZONE_EDGE_MQH

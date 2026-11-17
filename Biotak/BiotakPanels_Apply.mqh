@@ -139,6 +139,8 @@ double PnlDefValSet(const int item,const int row)
                if(row==14 || row==15) return 3;   // COLOR rows → palette sentinel
                if(row==16) return -1;  // TOP OPACITY AUTO
                if(row==17) return 1;   // P-UI-143: BOTTOM OPACITY card look as shipped
+               if(row==19) return 0.0; // P-ZB-02: OFF = the drag moves its own edge only
+               if(row==20) return (FactoryDefault(FF_ZONE_LINK)>0.5)?1.0:0.0;   // P-ZB-13
               if(row==8) return (FactoryDefault(FF_LS_FIRST)>0.5)?1.0:0.0;
               if(row==9) return (FactoryDefault(FF_SHOW_MIDPOINT)>0.5)?1.0:0.0;
               return 0;                        // rows 10-13 and 18 = NAV rows
@@ -404,7 +406,8 @@ double PnlCurrentSet(const int item,const int row)
               if(row==14 || row==15) return 0;                 // P-UI-131h: colour rows
               if(row==16) return g_zoneEdgeTopTransparency;
               if(row==17) return g_zoneEdgeBottomTransparency;
-              return 0;                        // rows 10-13 and 18 = NAV rows
+              if(row==20) return g_zoneBandLink?1.0:0.0;   // P-ZB-13
+              return 0;                        // rows 10-13, 18 and the retired 19 = NAV / gone
       case 2: if(row==0) return PnlMuteGatedValue(g_showLiveCountdown);   // countdown's own layer · P-UI-93
               if(row==1) return 0;   // COUNT COLOR (palette only)
               if(row==2) return g_countdownFontSize;
@@ -638,7 +641,15 @@ int PnlApplySet(const int item,const int row,const double v)
                               g_midZoneBorderWidth = MIDZONE_EDGE_VISIBLE_WIDTH;
                            g_midZoneStyle=newPicture; flags=REFRESH_BUFFERS; }
          else if(row==3)  { g_midZoneTransparency=ClampInt((int)MathRound(v),0,100); flags=REFRESH_BUFFERS; }
-         else if(row==4)  { g_midZoneHeightPercent=ClampInt((int)MathRound(v),1,100); flags=REFRESH_BUFFERS; }
+         else if(row==4)  { g_midZoneHeightPercent=ClampInt((int)MathRound(v),1,100);
+                            // P-ZB-07: THE HEIGHT ROW IS THE PANEL'S SHAPE, so writing it
+                            // takes the bands back. After a hand drag BOTH edges are price
+                            // offsets (the gesture pins the side it did not take), so this
+                            // row could move no pixel - a dead control. Releasing the hand
+                            // shape here is what keeps the row alive, and it is the same
+                            // owner the RESET ALL path spends (`ZoneBandShapeReset`).
+                            ZoneBandShapeReset();
+                            flags=REFRESH_BUFFERS; }
          else if(row==5)  { g_midZoneBorderStyle=NativeStyleFromIdx((int)MathRound(v)); flags=REFRESH_BUFFERS; }
          else if(row==6)  { g_midZoneBorderWidth=ClampInt((int)MathRound(v),1,5); flags=REFRESH_BUFFERS; }
          // P-UI-63: the EDGE's transparency - the same shape as the band's row above,
@@ -649,6 +660,13 @@ int PnlApplySet(const int item,const int row,const double v)
          // clamp is its own (-1..100) and never the slider's left end.
          else if(row==16) { g_zoneEdgeTopTransparency=ClampInt((int)MathRound(v),-1,100); flags=REFRESH_BUFFERS; }
          else if(row==17) { g_zoneEdgeBottomTransparency=ClampInt((int)MathRound(v),-1,100); flags=REFRESH_BUFFERS; }
+         // P-ZB-07 (2026-11-16): row 19 (`DRAG STEP`) is RETIRED with the mode it
+         // owned. Its destination was the STEP, and the step is symmetric, so a drag
+         // on one edge moved the opposite edge of every band - «الان لبه زون پایین رو
+         // فقط من کشیدم پس چرا بالای تغییر کرد». The address is gone from the spec
+         // (`BiotakPanels_PalSpec.mqh`), from the caption map (`…_PalB`) and from
+         // `PnlCurrentSet`; the persisted `ZBM` key is deleted by the loader's own
+         // sweep (`Runtime_A.mqh`), so no terminal keeps an orphan.
          else if(row==8)  {
                             // P-UI-67: ONE ANSWER PER QUESTION. This flag has TWO
                             // owners that both answer "which of SS/LS comes first":
@@ -664,6 +682,16 @@ int PnlApplySet(const int item,const int row,const double v)
                             g_forceClearOnNextDraw=true; g_redrawTHLevelsNeeded=true;
                             flags=REFRESH_RECALC; }
          else if(row==9) { g_showMidpointLine=(v>0.5); flags=REFRESH_BUFFERS; }
+         else if(row==20) {
+                           // P-ZB-13: LINK STEP. The toggle SEEDS the other model
+                           // from the painted edge so the picture never jumps
+                           // (`ZoneBandLinkSet`), then the factor change misses the
+                           // geometry key and the ladder rebuilds with the linked
+                           // halves. RECALC, not a force-clear: the switch is a
+                           // handoff, not a wipe (P-VIEW-06).
+                           ZoneBandLinkSet(v>0.5);
+                           g_redrawTHLevelsNeeded=true;
+                           flags=REFRESH_RECALC; }
          break;
       case 2:   // ATR LABELS — rows 0-3 are the countdown tag's OWN layer (own
                 // switch/color/size/gap, independent of the ATR block); rows
@@ -1189,6 +1217,11 @@ int PnlResetAll()
    const int keys = RuntimeSettingsClearOverrides();   // (1) the store's one wipe
    RuntimeSettingsInit();                              // (2) seed from the Inputs dialog
    RuntimeSettingsLoadOverrides();                     //     nothing left to apply
+   // P-ZB-06: the drawn zone shape goes back to the factory picture too. Its two keys
+   // are `OV_ZOU<period>` / `OV_ZOD<period>` (the wipe above deleted them), but the two
+   // LIVE numbers are not inputs, so no re-seed can reach them - and the next throttled
+   // save would write them back as the user's own choice, i.e. a reset that returns.
+   ZoneBandShapeReset();
    SessSlotsResetToFactory();                          // (3) sessions back to the preset table
    RuntimeSettingsPrimeOverrideShadow();               // (4) the next save writes nothing
    UpdateCircularItemStates();

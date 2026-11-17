@@ -1365,6 +1365,10 @@ void OnChartEventHandler(const int id, const long &lparam, const double &dparam,
     // carry, release, tooltip) moved to its own owner above -
     // EventHandlers_Router_Gesture.mqh, called at the exact seat it held.
     RoutCustomPriceGesture(id, lparam, dparam, sparam);
+    // P-ZB-01 (2026-11-16): the zone band's own stream, seated HERE on purpose - the
+    // line and the rung-1 handle above have already answered this press, so the band
+    // can only take what neither wanted. See EventHandlers_ZoneEdge.mqh.
+    RoutZoneBandGesture(id, lparam, dparam, sparam);
 
     //  
     // CHARTEVENT_OBJECT_DRAG   Custom Price Line Drag End

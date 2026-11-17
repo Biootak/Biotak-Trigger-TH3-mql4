@@ -58,16 +58,17 @@ void PnlSpecBuild(const int item)
       PnlSpecAdd(0, PNL_K_SEC, -1, 0, "", "", "VISIBILITY", 1);
       PnlSpecAdd(0, PNL_K_LEGACY, 3, 1, "eye");   // hotkey T lives in the header badge only
    }
-   else if(item == 1)   // ZONES & LEVELS (gold) — 11 settings / 19 display rows
+   else if(item == 1)   // ZONES & LEVELS (gold) — 12 settings / 20 display rows
                         // (P-UI-131k retired the BORDER TRANSPARENCY row from the display:
-                        // the two per-half opacities own the edge now. Address 7 lives on.)
+                        // the two per-half opacities own the edge now. Address 7 lives on.
+                        // P-ZB-02 appended address 19, the band drag's destination.)
    {
       PnlSpecAdd(1, PNL_K_SEC, -1, 0, "", "", "ZONES", 4);
       PnlSpecAdd(1, PNL_K_LEGACY, 0, 1, "layers");
       PnlSpecAdd(1, PNL_K_LEGACY, 1, 1, "line", "L");
       PnlSpecAdd(1, PNL_K_LEGACY, 2, 1, "square");
       PnlSpecAdd(1, PNL_K_LEGACY, 3, 1, "contrast");
-      PnlSpecAdd(1, PNL_K_SEC, -1, 0, "", "", "GEOMETRY", 7);
+      PnlSpecAdd(1, PNL_K_SEC, -1, 0, "", "", "GEOMETRY", 9);
       PnlSpecAdd(1, PNL_K_LEGACY, 4, 1, "valign");
       PnlSpecAdd(1, PNL_K_LEGACY, 5, 1, "linestyle");
       PnlSpecAdd(1, PNL_K_LEGACY, 6, 1, "weight");
@@ -85,6 +86,16 @@ void PnlSpecBuild(const int item)
       PnlSpecAdd(1, PNL_K_LEGACY, 15, 1, "droplet");
       PnlSpecAdd(1, PNL_K_LEGACY, 16, 1, "contrast");
       PnlSpecAdd(1, PNL_K_LEGACY, 17, 1, "contrast");
+      // P-ZB-13 (2026-11-17): LINK STEP, APPENDED at address 20 (19 stays retired,
+      // never reused). ON = a band-edge drag scales the per-side step factor with
+      // ratios preserved; OFF = the band's own offsets only. The card height
+      // recomputes from this spec list (gate: gear panel gate).
+      PnlSpecAdd(1, PNL_K_LEGACY, 20, 1, "steps");
+      // P-ZB-02's row 19 (`DRAG STEP`) is RETIRED by P-ZB-07 (2026-11-16): a band
+      // edge can no longer write the step - that was the symmetric write the user's
+      // report named («لبه زون پایین رو فقط من کشیدم پس چرا بالای تغییر کرد»). The row
+      // is not re-added here, so the card's own height recomputes from its spec list
+      // (gate: gear panel gate) and no persisted value can land on a stranger address.
       // P-UI-67: the ORDER band held exactly ONE row — the SS/LS sequence order —
       // and that question belongs to the SS-LS STEP MODE, not to Zones & Levels:
       // `def.lsFirst` is assigned in ModeDefinitions ONLY for `SS_LS_STEP`, so in

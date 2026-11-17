@@ -674,8 +674,17 @@ string BuildUnifiedModeLabelText()
     if(currentMode == COMBO_STEP && g_comboLabelExtraInfo != "")
         calcInfo = " | " + g_comboLabelExtraInfo;
 
-    return StringFormat("[ %s | S: %.1f%s%s%s ]", 
-        modeName, stepPrice / pipSize, calcInfo,
+    // P-S1-SIDE (2026-11-16): two sides, two pitches -> «S: 12.0/8.0» (above/below)
+    // the moment they differ; one number while the ladder is symmetric.
+    string sTerm = StringFormat("%.1f", stepPrice / pipSize);
+    double fA = StepOverrideFactor(), fB = StepOverrideFactorBelow();
+    if(MathAbs(fA - fB) > 0.0005) {
+        double natural = GetCurrentModePrimaryStepPrice(currentMode);
+        if(natural > 0.0) sTerm = StringFormat("%.1f/%.1f", stepPrice / pipSize, natural * fB / pipSize);
+    }
+
+    return StringFormat("[ %s | S: %s%s%s%s ]",
+        modeName, sTerm, calcInfo,
         GetBasePriceStatusInfo(), GetAnchorPriceStatusInfo());
 }
 

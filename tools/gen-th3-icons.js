@@ -2058,6 +2058,16 @@ files.push(['s1_handle.bmp', () => render(15, [
   Object.assign(ring(16, 16, 12.5, 7), { color: LEG_HALO_RGB }),
   Object.assign(cfill(16, 16, 10),     { color: S1_HANDLE_RGB }),
 ], S1_HANDLE_RGB)]);
+// P-ZB-01 (2026-11-16) - THE ZONE BAND'S OWN HANDLE, blue as the user asked
+// («یک نقطه آبی بیاد»). ONE state: a solid blue core on the band's edge. P-ZB-07
+// retired the second state (a donut that meant "this drag moves the step") together
+// with the mode it advertised: a band edge can only write a band edge, so there is
+// no second meaning to draw.
+const ZB_HANDLE_RGB = [52, 152, 235];   // blue - the zone band's edge
+files.push(['zb_handle.bmp', () => render(15, [
+  Object.assign(ring(16, 16, 12.5, 7), { color: LEG_HALO_RGB }),
+  Object.assign(cfill(16, 16, 10),     { color: ZB_HANDLE_RGB }),
+], ZB_HANDLE_RGB)]);
 // Base Box MINI floating strip (item 13) — obsidian glass: light outlined
 // glyphs on the dark strip, amber only for the locked padlock.
 // R-BKSTRIP 2026-09-07.

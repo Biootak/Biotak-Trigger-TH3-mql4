@@ -537,14 +537,18 @@ void CustomPriceDragFrame(const bool force)
     // channel (AGENTS.md: a witness IS the flushed file; the journal is a buffer,
     // P-DRAW-126). Read the pair as: the drag's own cadence is the gap between two
     // lines, and "real time" is that gap being the mouse's own, not the frame's.
-    if(g_s1DragLive || g_customPriceLineDragging)
+    if(g_s1DragLive || g_customPriceLineDragging || g_zoneBandDragLive)
     {
         static uint s_dfWitMs = 0;
         uint dfNow = GetTickCount();
         if(dfNow - s_dfWitMs >= 25)
         {
             s_dfWitMs = dfNow;
-            DrawStripDiagEmit("[drag] who=" + (g_s1DragLive ? "s1" : "cp") +
+            // P-ZB-02: `who=zb` is the band edge. `run=0` on three gestures in a row is
+            // the 50 ms budget doing its job; `run=0` on ALL of them is a frame that is
+            // being deferred, which is exactly what this line exists to tell apart.
+            DrawStripDiagEmit("[drag] who=" + (g_s1DragLive ? "s1" :
+                                               (g_customPriceLineDragging ? "cp" : "zb")) +
                               " run=" + IntegerToString(ranFrame ? 1 : 0) +
                               " ms=" + IntegerToString((int)(dfNow - t0)) +
                               " lv=" + IntegerToString((int)g_p3MsLevels) +
@@ -745,6 +749,10 @@ void Step1LineDragApply(const string name)
     if(!(start > 0.0) || !(natural > 0.0) || !(dragged > 0.0) ||
        !MathIsValidNumber(start) || !MathIsValidNumber(dragged))
         return;
+    // P-S1-SIDE (2026-11-16): the side is known BEFORE the baseline, because the
+    // baseline factor is the side's OWN - a below grab scales the below ladder
+    // only, and the above picture is not touched by this gesture at all.
+    bool above = Step1LineIsAbove(name);
     if(!s_s1GrabNamed || s_s1GrabName != name)   // the echo stamp's base: price AT the claim
     {
         s_s1GrabPrice = dragged;
@@ -752,7 +760,7 @@ void Step1LineDragApply(const string name)
         s_s1GrabNamed = true;
         // the gesture's baseline (P-UI-98f), taken on the line's resting price
         s_s1GrabDist = MathAbs(dragged - start);
-        s_s1GrabFactor = StepOverrideFactor();
+        s_s1GrabFactor = above ? StepOverrideFactor() : StepOverrideFactorBelow();
     }
 
     // P-UI-98f: the side comes from the stash, never from the name's tail — the
@@ -761,7 +769,6 @@ void Step1LineDragApply(const string name)
     // trigger line sits a whole number of steps from it (`start + k*step`
     // above, `start - k*step` below), so `newFirst` is F x natural at rest and
     // a no-move touch can never rescale anything.
-    bool above = Step1LineIsAbove(name);
     double newFirst = above ? (dragged - start) : (start - dragged);
     // the handle icon rides its own drag (the render skips the dragged line, so
     // the stash is stale until settle — the drag channel IS the live answer)
@@ -792,8 +799,11 @@ void Step1LineDragApply(const string name)
                        ? (s_s1GrabFactor * (newFirst / s_s1GrabDist))
                        : (newFirst / natural);
     if(!MathIsValidNumber(candidate)) return;
-    if(MathAbs(candidate - StepOverrideFactor()) <= 0.0005) return;   // dead band: half a permille
-    StepOverrideFactorSet(candidate);
+    // P-S1-SIDE: dead band and write are the SIDE's own factor.
+    double sideFactor = above ? StepOverrideFactor() : StepOverrideFactorBelow();
+    if(MathAbs(candidate - sideFactor) <= 0.0005) return;   // dead band: half a permille
+    if(above) StepOverrideFactorSet(candidate);
+    else      StepOverrideFactorBelowSet(candidate);
     // P-UI-98e: THE F ACTUALLY CHANGED, SO THE LADDER IS STALE. The levels block
     // is gated on this flag (`if (inpShowTHLevels && (g_redrawTHLevelsNeeded ||
     // g_buildStage != 0))`), and the custom price line's own live follow sets it
@@ -821,6 +831,7 @@ void Step1LineDragApply(const string name)
             s_s1WitMs = s1w;
             DrawStripDiagEmit("[s1] drag f=" + DoubleToString(candidate, 5) +
                               " side=" + (above ? "above" : "below") +
+                              " read=" + DoubleToString(above ? StepOverrideFactor() : StepOverrideFactorBelow(), 5) +
                               " own=" + IntegerToString(g_s1OwnActive ? 1 : 0) +
                               " paid=" + IntegerToString(paid ? 1 : 0) +
                               " owed=" + IntegerToString(CustomPriceDragFrameOwed() ? 1 : 0));
@@ -884,9 +895,13 @@ void Step1DragSettle()
         s_drawNotGrab = false;
         if(s_s1GrabNamed && s_s1GrabName == name && s_s1GrabPrice > 0.0)
             HandLinesRestorePrice(name, s_s1GrabPrice);
-        if(s_s1GrabFactor > 0.0 && MathAbs(s_s1GrabFactor - StepOverrideFactor()) > 0.0005)
+        // P-S1-SIDE: the draw-restore puts back the SIDE's own factor.
+        bool s1Above = Step1LineIsAbove(name);
+        double s1Now = s1Above ? StepOverrideFactor() : StepOverrideFactorBelow();
+        if(s_s1GrabFactor > 0.0 && MathAbs(s_s1GrabFactor - s1Now) > 0.0005)
         {
-            StepOverrideFactorSet(s_s1GrabFactor);
+            if(s1Above) StepOverrideFactorSet(s_s1GrabFactor);
+            else        StepOverrideFactorBelowSet(s_s1GrabFactor);
             g_redrawTHLevelsNeeded = true;
         }
         CustomPriceDragFrame(true);

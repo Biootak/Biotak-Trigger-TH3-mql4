@@ -813,6 +813,11 @@ void PnlSetDef(const int item,const int row,int &kind,string &label,
       // HOLDING the PIN item or the custom-price line. So the setting read as missing
       // («توی پنل ها ندیدم کجاهستش») while it was live the whole time.
       else if(row==18) { kind=5; label="START POINT"; opts="8"; }   // NAV → custom price card
+      // P-ZB-07 (2026-11-16): row 19 (`DRAG STEP`) is RETIRED. A band edge writes ONE
+      // edge and only ever a band edge; the step keeps its own doors (the rung-1
+      // handle, the height % row). The address is not reused: a persisted override
+      // from a build that had it would land on a stranger.
+      else if(row==20) { kind=1; label="LINK STEP"; }   // P-ZB-13: ON scales the per-side step factor (ratios preserved)
       else             { kind=5; label="LINES"; opts="7"; }              // NAV → unified lines card
    }
    else if(item==2)   // ATR LABELS — the chart-labels card (High/Low

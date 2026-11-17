@@ -132,7 +132,8 @@ input ENUM_ZONE_STYLE inpMidZoneStyle = ZONE_STYLE_BOX_FILLED;
 input group "07.2) ZONES - VISUAL DENSITY"
 input string S10b = "[07.2] ZONES / VISUAL DENSITY";
 input int inpMidZoneTransparency = 71;   // P-UI-143: card look as shipped
-input double inpMidZoneHeightPercent = 33.0;               // P-UI-143: card look as shipped (user order 2026-10-31: 33%)
+input double inpMidZoneHeightPercent = 33.0;              // P-ZB-14 (2026-11-17): 33% of the TRIGGER TF's step («هم‌قد استپ TF تریگر»)
+input bool inpZoneBandLink = false;                        // P-ZB-13 (2026-11-17): ON = a band-edge drag scales the per-side STEP factor (rung ratios preserved); OFF = the band's own offsets only
 input ENUM_LINE_STYLE inpMidZoneBorderStyle = STYLE_SOLID; // Box border line style (Solid/Dash/Dot/...)
 input int inpMidZoneBorderWidth = 5;                       // P-UI-143: card look as shipped (1-5)
 // P-UI-63: the EDGE's own transparency, independent of inpMidZoneTransparency (which

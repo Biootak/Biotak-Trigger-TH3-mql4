@@ -221,3 +221,18 @@ __pycache__/
 # the user asked for. Untracked + ignored, never committed.
 Python/_cache/
 /-                     # a stray file named "-" (a bad `cmd > -` redirect's output)
+
+# P-GIT-02 (2026-11-17) — session exports, video scratch and stray redirects are
+# never repo content. The JSON dumps below are whole chat transcripts (may carry
+# sensitive content); .edit_work/ + tmp-vid-* are hundreds of MB of mp4/jpg edit
+# scratch; archive/ is a superseded sample snapshot (the live samples are tracked
+# under Samples/TH3_Dataset). `nul`/`chat` are bad-redirect artifacts.
+/nul
+/chat
+/greeting.json
+/greeting-json.json
+/ses_*.json
+.edit_work/
+tmp-vid-edit/
+tmp-vid-frames/
+archive/

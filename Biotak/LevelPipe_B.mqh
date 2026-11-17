@@ -65,10 +65,13 @@ void LevelSplitCounts(const int Nin, int &above, int &below)
     above = N; below = N;
     if(total < N * 2) { above = total / 2; below = total - above; }
     double center = GetMidpointPrice(g_thStartPointType);
-    double step = NaturalFirstStep() * StepOverrideFactor();
     double bid = MarketInfo(GetCachedSymbol(), MODE_BID);
     double ask = MarketInfo(GetCachedSymbol(), MODE_ASK);
     double live = (bid > 0.0 && ask > 0.0) ? (bid + ask) * 0.5 : bid;
+    // P-S1-SIDE (2026-11-16): the reach toward the live price is measured in
+    // THAT side's own pitch - a below factor edit must not re-split by the
+    // above step.
+    double step = NaturalFirstStep() * ((live >= center) ? StepOverrideFactor() : StepOverrideFactorBelow());
     if(!(MathIsValidNumber(center) && center > 0.0 && MathIsValidNumber(step) && step > 0.0 && live > 0.0)) return;
     int offLvls = (int)MathCeil(MathAbs(live - center) / step);
     if(offLvls <= LVL_SPLIT_MARGIN) return;
@@ -102,6 +105,8 @@ string PipelineGeometryKey(const SModeConfig &config,
                            const double centerPrice,
                            const double &stepSizes[],
                            const int stepSizeCount,
+                           const double &stepSizesBelow[],
+                           const int stepSizeCountBelow,
                            const ENUM_LEVEL_STEP_MODE stepMode,
                            const ENUM_CLASSIFY_MODE classifyMode,
                            const bool lsFirst,
@@ -115,6 +120,10 @@ string PipelineGeometryKey(const SModeConfig &config,
     key += "|" + DoubleToString(centerPrice, 8);
     key += "|" + IntegerToString(stepSizeCount) + "," + IntegerToString((int)stepMode);
     for(int s = 0; s < stepSizeCount; s++) key += "," + DoubleToString(stepSizes[s], 8);
+    // P-S1-SIDE (2026-11-16): the below ladder is its own geometry - a below
+    // factor edit must miss this key even when every above size is unchanged.
+    key += "|B" + IntegerToString(stepSizeCountBelow);
+    for(int sb = 0; sb < stepSizeCountBelow; sb++) key += "," + DoubleToString(stepSizesBelow[sb], 8);
     key += "|" + IntegerToString((int)classifyMode) + IntegerToString(lsFirst ? 1 : 0);
     key += "|" + IntegerToString(maxLevelsAbove) + "," + IntegerToString(maxLevelsBelow);
     key += "|" + DoubleToString(vpTop, 8) + "," + DoubleToString(vpBottom, 8);
@@ -639,6 +648,8 @@ SPipelineResult ExecutePipeline(
     const double centerPrice,
     const double &stepSizes[],
     const int stepSizeCount,
+    const double &stepSizesBelow[],
+    const int stepSizeCountBelow,
     const ENUM_LEVEL_STEP_MODE stepMode,
     const ENUM_CLASSIFY_MODE classifyMode,
     const bool lsFirst,
@@ -661,6 +672,12 @@ SPipelineResult ExecutePipeline(
     for(int s = 0; s < stepSizeCount; s++) {
         if(stepSizes[s] <= 0) {
             result.errorMessage = "Invalid step size";
+            return result;
+        }
+    }
+    for(int sbv = 0; sbv < stepSizeCountBelow; sbv++) {
+        if(stepSizesBelow[sbv] <= 0) {
+            result.errorMessage = "Invalid below step size";
             return result;
         }
     }
@@ -698,6 +715,7 @@ SPipelineResult ExecutePipeline(
     // can only ever answer for an unchanged geometry.                   
     //                                                                
     string geoKey = PipelineGeometryKey(config, centerPrice, stepSizes, stepSizeCount,
+                                       stepSizesBelow, stepSizeCountBelow,
                                        stepMode, classifyMode, lsFirst, maxLevelsAbove,
                                        maxLevelsBelow, vpTop, vpBottom,
                                        baseMultiplier);
@@ -735,7 +753,8 @@ SPipelineResult ExecutePipeline(
     else {
         // Stage 1: Calculate (unified)
         SCalculatedLevel rawLevels[];
-        int rawCount = CalculateLevels(centerPrice, stepSizes, stepSizeCount, stepMode,
+        int rawCount = CalculateLevels(centerPrice, stepSizes, stepSizeCount,
+                                        stepSizesBelow, stepSizeCountBelow, stepMode,
                                         lsFirst, maxLevelsAbove, maxLevelsBelow,
                                         config.boundByHistorical, config.maxPrice, config.minPrice,
                                         rawLevels, maxStep);
@@ -784,6 +803,8 @@ SPipelineResult ExecutePipeline(
         {
             string stepSig = IntegerToString((int)stepMode) + "," + IntegerToString(stepSizeCount);
             for(int ss = 0; ss < stepSizeCount; ss++) stepSig += "," + DoubleToString(stepSizes[ss], 8);
+            stepSig += "|B" + IntegerToString(stepSizeCountBelow);
+            for(int ssb = 0; ssb < stepSizeCountBelow; ssb++) stepSig += "," + DoubleToString(stepSizesBelow[ssb], 8);
             // P-UI-153 (2026-10-02) — A HAND MID-DRAG DOES NOT SWEEP THE PITCH.
             //
             // User order: «هنوز هم مثل خود خط کاستوم پرایس ریل تایم واقعی نشده ...
@@ -819,7 +840,16 @@ SPipelineResult ExecutePipeline(
             // - the frame that can afford it. This also retires the P-UI-98k hazard
             // at its source: the pass that could delete the very line under the hand
             // no longer runs under the hand at all.
-            if(stepSig != s_lastStepSig && !g_s1DragLive && !g_customPriceLineDragging)
+            // P-ZB-01 (2026-11-16): AND A HAND ON A ZONE BAND'S EDGE IS THE SAME
+            // KIND OF MOMENT. In `linked` mode the band drag rewrites the STEP live,
+            // so `stepSig` moves under the hand exactly as it does under the rung-1
+            // handle - without this term the foreign sweep would run every frame of
+            // the gesture and could delete the family the hand is holding (P-UI-98k).
+            // `g_zoneBandDragLive` is owned by ZoneBand_Owner.mqh, which is included
+            // ABOVE this file: MQL4 resolves a call top-down, so the fence reads the
+            // FLAG, never the accessor.
+            if(stepSig != s_lastStepSig && !g_s1DragLive && !g_customPriceLineDragging &&
+               !g_zoneBandDragLive)
             {
                 s_lastStepSig = stepSig;
                 int swept = SweepForeignLevelObjects(config, lines, result.lineCount,

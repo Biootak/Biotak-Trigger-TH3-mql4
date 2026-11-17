@@ -57,15 +57,12 @@ static bool g_bkBold = false;                                  // [08.5] inpBKBo
 static bool g_bkItalic = false;                                // [08.5] inpBKItalic
 static int g_bkAlign = 2;                                      // [08.5] inpBKAlign (0=Left,1=Center,2=Right)
 static int g_bkVAlign = 1;                                     // [08.5] inpBKVAlign (0=Top,1=Inside,2=Bottom)
-// P-UI-131j: THE TRIGGER'S LABEL IS A SURFACE OF ITS OWN — colour AND opacity, the
-// shape the trigger ZONE has had since the beginning (TRANSPARENCY + COLOR). The
-// colour shipped DEAD: it was mirrored, persisted and painted on a card row, and no
-// renderer ever read it, so the pip label kept wearing the unified [08.4] line colour
-// whatever the row said. AUTO (`clrNONE` / `-1`) is the shipped picture — the label
-// wears its own line's live look (P-UI-66) — so an untouched chart is pixel-identical
-// and a pinned value is the trigger family's own.
-// P-LBL-12 (2026-10-17): the labels are retired and the two rows are off the card;
-// both values stay persisted and inert (MIDPOINT precedent).
+// P-UI-131j: THE TRIGGER'S LABEL IS A SURFACE OF ITS OWN - colour AND opacity, the shape the
+// trigger ZONE has had since the beginning. The colour shipped DEAD (mirrored, persisted and
+// painted on a card row, read by no renderer), so the pip label kept wearing the unified [08.4]
+// line colour whatever the row said. AUTO (`clrNONE` / `-1`) is the shipped picture, so an
+// untouched chart is pixel-identical. P-LBL-12 (2026-10-17): the labels are retired and both
+// rows are off the card; the values stay persisted and inert (MIDPOINT precedent).
 static color g_triggerLabelColor = clrNONE;                      // [09.3] inpTriggerLabelColor (clrNONE = AUTO)
 static int g_triggerLabelTransparency = -1;                      // P-UI-131j (-1 = AUTO: follow the Lines TR)
 static int g_triggerTransparency = 50;                           // [09.3] inpTriggerTransparency
@@ -91,18 +88,29 @@ static bool g_showMidpointLine = true;                           // [03] inpShow
 static bool g_showMidZones = true;                               // [07.1] inpShowMidZones (P-UI-143: card look as shipped)
 static ENUM_ZONE_STYLE g_midZoneStyle = ZONE_STYLE_BOX_FILLED;   // [07.1] inpMidZoneStyle
 static int g_midZoneTransparency = 66;                           // [07.2] inpMidZoneTransparency (P-UI-143)
-static double g_midZoneHeightPercent = 33.0;                     // [07.2] inpMidZoneHeightPercent (P-UI-143: card look as shipped, 33%)
+static double g_midZoneHeightPercent = 33.0;                     // [07.2] inpMidZoneHeightPercent (P-ZB-14: 33% of the trigger TF's step — the user's chosen default)
+static double g_zoneBandUpOff = 0.0, g_zoneBandDownOff = 0.0;      // P-ZB-06: a hand-set edge is a PRICE distance; 0.0 = the panel's own half
+static bool g_zoneBandLink = false;                              // P-ZB-13: ON = a band-edge drag writes the per-side STEP factor (ratios ride); OFF = the P-ZB-06 offsets only
+// P-ZB-06: the band's two hand-set edges are PRICE offsets, not multiples of a live
+// number. `bandBase` comes from the step, and the step is ATR-derived - a ratio would
+// re-position the edge the user did NOT touch on every rebuild (reported: «لبه بالا
+// سرجایش و در همون قیمت باشه»). An offset keeps the drawn price. The keys carry the
+// chart's PERIOD (`ZOU<period>` / `ZOD<period>`): a hand shape is a DRAWING, so M1's
+// shape never lands on H1.
+// P-ZB-07: ONE drag shapes BOTH sides - the gesture pins the edge it did not take at
+// its last painted price - so the HEIGHT % row no longer moves a hand-shaped band, and
+// that is the point («اون که جابجا نکردم که»). `ZoneBandShapeReset` hands it back.
+// P-ZB-06/07: `ZHU`/`ZHD` (the retired ratio pair), `ZBL` (a retired rung key) and
+// `ZBM` (P-ZB-01's retired `DRAG STEP` mode) are ORPHANS on any terminal an older
+// build touched - nothing reads them, so the load pass deletes them (Touch rule 2: a
+// renamed key ships with its sweep).
 static ENUM_LINE_STYLE g_midZoneBorderStyle = STYLE_SOLID;       // [07.2] inpMidZoneBorderStyle
 static int g_midZoneBorderWidth = 5;                             // [07.2] inpMidZoneBorderWidth (P-UI-143)
-// P-UI-63: the EDGE's transparency, the band's sibling. `g_midZoneTransparency` owns the
-// BAND (the filled rectangle); this one owns the edge the BORDER / BORDER WIDTH rows
-// style, so the two can be set apart - the reported «شفافیت خط و زون جدا از هم باشد».
+// P-UI-63: the EDGE's transparency, the band's sibling (`g_midZoneTransparency` owns the BAND).
 static int g_midZoneBorderTransparency = 50;                     // [07.2] inpMidZoneBorderTransparency
-// P-UI-131h: THE EDGE'S TWO HALVES, each one surface of its own. The bevel derives a LIT
-// tone (top/left) and a SHADED one (bottom) from the edge colour; the user can now pin
-// either half instead - clrNONE = AUTO, i.e. keep the derivation, and -1 opacity =
-// follow `g_midZoneBorderTransparency` above. The factory default is AUTO on all four, so
-// a fresh install draws exactly the soft, surface-anchored edge the derivation produces.
+// P-UI-131h: THE EDGE'S TWO HALVES, each one surface of its own. The bevel derives a LIT tone
+// (top/left) and a SHADED one (bottom); either can be pinned instead (clrNONE = AUTO, and -1
+// opacity = follow `g_midZoneBorderTransparency`), the factory default AUTO on all four.
 static color g_zoneEdgeTopColor = clrNONE;
 static color g_zoneEdgeBottomColor = clrNONE;
 static int   g_zoneEdgeTopTransparency = -1;
@@ -347,6 +355,7 @@ enum FactorySetting
      FF_MAX_LABEL_W,       // inpMaxLabelWidth (P-UI-131)
      FF_USE_LEG_ATR,       // inpUseLegATR (P-LEGATR — appended: FF_ addresses never renumber)
      FF_TH_VOLNORM,   // inpTHVolNorm (P-TH-STEP-18 appended: FF_ addresses never renumber; FF_TH3_REGIME retired P-TH3-STEP-19 — it was last, nothing renumbered)
+     FF_ZONE_LINK,    // inpZoneBandLink (P-ZB-13 appended: FF_ addresses never renumber)
      FF_COUNT
 };
 static double g_factoryDefaults[FF_COUNT];
@@ -420,6 +429,7 @@ void RuntimeSettingsInit()
     g_factoryDefaults[FF_MAX_LABEL_W]         = inpMaxLabelWidth;
     g_factoryDefaults[FF_USE_LEG_ATR]         = inpUseLegATR;   // P-LEGATR (seeded HERE, above the #defines, like every mirror)
     g_factoryDefaults[FF_TH_VOLNORM]          = inpTHVolNorm;   // P-TH-VOLNORM (OFF = classic TH)
+    g_factoryDefaults[FF_ZONE_LINK]           = inpZoneBandLink ? 1.0 : 0.0;   // P-ZB-13 (seeded HERE, above the #defines)
 #ifndef BUILD_LITE
     // TH3TOOL-ON (2026-09-19): restored from TH3TOOL-OFF.
     g_factoryDefaults[FF_ENABLE_TH3]          = inpEnableTH3Tool;
@@ -512,6 +522,7 @@ void RuntimeSettingsInit()
    g_atrLabelRowGap = inpATRTradeLabelRowGap;
    g_useLegATR = inpUseLegATR;   // P-LEGATR (seeded HERE, above the #defines — below it this is a no-op self-assign)
    g_thVolNorm = inpTHVolNorm;   // P-TH-VOLNORM (seeded HERE, above the #defines)
+   g_zoneBandLink = inpZoneBandLink;   // P-ZB-13 (seeded HERE, above the #defines)
    g_showLiveCountdown = inpShowLiveCountdown;
    g_countdownColor = inpCountdownColor;
    g_countdownFontSize = inpCountdownFontSize;
@@ -724,6 +735,7 @@ string LabelFontName()
 #define inpShowFractalTHs g_showFractalTHs
 #define inpShowStandardTHs g_showStandardTHs
 #define inpTHVolNorm g_thVolNorm   // P-TH-VOLNORM
+#define inpZoneBandLink g_zoneBandLink   // P-ZB-13
 #define inpShowTHTargets g_showTHTargets
 #define inpTHLabelsMarginBottom g_thLabelsMarginBottom
 #define inpEnableTH3Tool g_enableTH3Tool
@@ -1105,6 +1117,9 @@ void RuntimeSettingsSaveOverrides()
    RSSetNext(p + "MZ2", 1.0);
    RSSetNext(p + "ZT",  g_midZoneTransparency);
    RSSetNext(p + "ZH",  g_midZoneHeightPercent);
+   RSSetNext(p + "ZL",  g_zoneBandLink ? 1.0 : 0.0);   // P-ZB-13
+   RSSetNext(p + "ZOU" + IntegerToString((int)Period()), g_zoneBandUpOff);
+   RSSetNext(p + "ZOD" + IntegerToString((int)Period()), g_zoneBandDownOff);
    RSSetNext(p + "ZB",  g_midZoneBorderStyle);
    RSSetNext(p + "ZW",  g_midZoneBorderWidth);
    RSSetNext(p + "ZBT", g_midZoneBorderTransparency);   // P-UI-63
@@ -1300,6 +1315,33 @@ void RuntimeSettingsLoadOverrides()
    }
    if(GlobalVariableCheck(p + "ZT"))  g_midZoneTransparency = ClampSettingInt((int)GlobalVariableGet(p + "ZT"), 0, 100);
    if(GlobalVariableCheck(p + "ZH"))  g_midZoneHeightPercent = ClampSettingInt((int)GlobalVariableGet(p + "ZH"), 1, 100);
+   if(GlobalVariableCheck(p + "ZL"))  g_zoneBandLink = (GlobalVariableGet(p + "ZL") > 0.5);   // P-ZB-13
+   // P-ZB-14 (2026-11-17): the shipped default is 33 % again («به نظرم بهتر همون 33
+   // درصد باشه»). P-ZB-10's 33->100 one-time migration is RETIRED with it - leaving it
+   // would overwrite a deliberate 33 with 100 on the next attach. The trigger-step
+   // RULER stays (the percent is of the trigger TF's step); only the default moved.
+   // The old migration stamp is swept so no terminal keeps an orphan key.
+   if(GlobalVariableCheck(p + "ZH2")) GlobalVariableDel(p + "ZH2");
+   // P-ZB-06: the two hand-set edges of THIS period. A ratio key (`ZHU`/`ZHD`), a
+   // rung key (`ZBL`) or the retired mode (`ZBM`) from an older build is deleted by the
+   // sweep below.
+   {
+      string upKey = p + "ZOU" + IntegerToString((int)Period());
+      string dnKey = p + "ZOD" + IntegerToString((int)Period());
+      if(GlobalVariableCheck(upKey)) g_zoneBandUpOff = MathMax(0.0, MathMin(1.0e6, GlobalVariableGet(upKey)));
+      if(GlobalVariableCheck(dnKey)) g_zoneBandDownOff = MathMax(0.0, MathMin(1.0e6, GlobalVariableGet(dnKey)));
+   }
+   // P-ZB-06: the SWEEP for the two families this model retired (the ratio pair and
+   // the rung key). Nothing reads them any more, so leaving them would be a stale
+   // value a later build could mistake for state. Deleting IS the sweep; no build
+   // writes them again.
+   if(GlobalVariableCheck(p + "ZHU")) GlobalVariableDel(p + "ZHU");
+   if(GlobalVariableCheck(p + "ZHD")) GlobalVariableDel(p + "ZHD");
+   if(GlobalVariableCheck(p + "ZBL")) GlobalVariableDel(p + "ZBL");
+   // P-ZB-07: P-ZB-01's `DRAG STEP` mode is retired - a band edge can no longer write
+   // the step (that was what moved the OPPOSITE edge). The key an older build wrote is
+   // an orphan: nothing reads it, so it is deleted here with the rest of the family.
+   if(GlobalVariableCheck(p + "ZBM")) GlobalVariableDel(p + "ZBM");
    if(GlobalVariableCheck(p + "ZB"))  g_midZoneBorderStyle = (ENUM_LINE_STYLE)ClampSettingInt((int)GlobalVariableGet(p + "ZB"), 0, 4);
    if(GlobalVariableCheck(p + "ZW"))  g_midZoneBorderWidth = ClampSettingInt((int)GlobalVariableGet(p + "ZW"), 1, 5);
    // P-UI-63: absent key = the edge follows the band's value (the pre-split look), because
@@ -1441,58 +1483,5 @@ void RuntimeSettingsLoadOverrides()
 // the pipeline (`PipelineBandBaseColor` / `PipelineBandTransparency`). The
 // getter that used to live here pre-faded the colour, which is why the card's
 // COLOR row could not reach the chart — deleted with the second blend.
-//==============================================================================
-//==============================================================================
-// EFFECTIVE UNIFIED LINE COLOR — [08.4] line color blended toward the chart
-// background by the [08.4] line transparency. SINGLE appearance for ALL
-// pipeline lines (trigger-subdivision + structure-interval). Independent of
-// the trigger overlay switch (T gates only the trigger ZONES in RenderZones).
-//==============================================================================
-color GetLineRenderColor()
-{
-    static color s_cachedBase = clrNONE;
-    static int s_cachedTransparency = -1;
-    static color s_cachedBackground = clrNONE;
-    static color s_cachedRenderColor = clrNONE;
-
-    int t = (int)MathMax(0, MathMin(100, g_lineTransparency));
-    // Stronger visual fade for line objects:
-    // 60 -> 84, 50 -> 75, 30 -> 51
-    int tVis = 100 - ((100 - t) * (100 - t)) / 100;
-    color bg = (color)ChartGetInteger(0, CHART_COLOR_BACKGROUND);
-
-    if(s_cachedBase == g_lineColor && s_cachedTransparency == tVis && s_cachedBackground == bg) {
-        return s_cachedRenderColor;
-    }
-
-    s_cachedBase = g_lineColor;
-    s_cachedTransparency = tVis;
-    s_cachedBackground = bg;
-
-    if(tVis <= 0) {
-        s_cachedRenderColor = g_lineColor;
-        return s_cachedRenderColor;
-    }
-
-    if(tVis >= 100) {
-        s_cachedRenderColor = bg;
-        return s_cachedRenderColor;
-    }
-
-    int fr = ((int)g_lineColor) & 0xFF;
-    int fg = (((int)g_lineColor) >> 8) & 0xFF;
-    int fb = (((int)g_lineColor) >> 16) & 0xFF;
-
-    int br = ((int)bg) & 0xFF;
-    int bgc = (((int)bg) >> 8) & 0xFF;
-    int bb = (((int)bg) >> 16) & 0xFF;
-
-    int outR = (fr * (100 - tVis) + br * tVis) / 100;
-    int outG = (fg * (100 - tVis) + bgc * tVis) / 100;
-    int outB = (fb * (100 - tVis) + bb * tVis) / 100;
-
-    s_cachedRenderColor = (color)(outR | (outG << 8) | (outB << 16));
-    return s_cachedRenderColor;
-}
 
 #endif // RUNTIME_A_MQH

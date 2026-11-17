@@ -984,3 +984,29 @@ One function over the ceiling stays whole and never grows.
 - **Predict, then verify.** Before an edit lands, write down which surfaces read what
   changed and re-check the fixed defects that share it. A symptom with no measurable
   number is a question for the user, not a guess committed to the tree (Touch rule 5).
+- **2026-11-16 additions (gated in `check-regressions.js`).** P-S1-SIDE: the ladder's
+  two sides are two factors (`Biotak_StepFactor_` / `Biotak_StepFactorB_`), the below
+  ladder hangs from the anchor, the reset takes both; witness `[s1] drag f= side=
+  read=`. P-ZB-08: only the centre band answers a band-edge press (effect stays
+  ladder-wide). P-ZB-09: the band drag measures from the LIVE seat level and pins the
+  opposite edge at an absolute price; witness `[zb] drag … lvl=`. P-ZB-10: the default
+  band height is the trigger TF's step (`ZoneBandTriggerStep`, √-law, HEIGHT row = %
+  of it, the neighbour clamp retired). P-ZB-14 (2026-11-17): the shipped default is
+  33 % again («به نظرم بهتر همون 33 درصد باشه»); the trigger-step RULER stays, only the
+  default moved, and P-ZB-10's 33->100 ZH2 migration is retired (its stamp swept). A
+  band edge never writes the step with LINK OFF (P-ZB-07). P-ZB-12 (2026-11-17): the
+  held distance is SIGNED per side (`ZoneBandHeldOffset`), clamped at the paintable
+  floor — `MathAbs(cursor-level)` folded at the level and drove the edge the wrong way
+  on a cross («پایین میکشم بالا میره»); a cross now sticks the edge at the floor.
+  P-ZB-13 (2026-11-17): LINK STEP (card 1 row 20, key `ZL`, input `inpZoneBandLink`,
+  default OFF) routes the held distance into the per-side STEP factor (`off/base`,
+  ratios preserved), the band half rides the same factor (`ZoneBandLinkedHalf`), and
+  the toggle seeds the other model from the painted edge so the picture never jumps
+  (`ZoneBandLinkSet`); OFF is the P-ZB-06 offset model bit for bit. P-ZB-11 (2026-11-17): the offset pair is a term of
+  `frameCore` (EventHandlers_Calc) quantised to chart digits — the offsets are paint
+  geometry, and without the terms a band drag read as the same picture, `mustRender`
+  stayed false and the resize only appeared when another gesture broke the key
+  («همون لحظه بزرگ و کوچیک دیده نمیشه», the P-UI-52 trap with a new seat). Inverses
+  killed (§6.14): `mutation_gate.py P-S1-SIDE-a P-S1-SIDE-b P-S1-SIDE-c P-ZB-08
+  P-ZB-09 P-ZB-10 P-ZB-11 P-ZB-12 P-ZB-13 P-ZB-13b P-ZB-14` — 11/11 KILLED, tree
+  byte-identical (2026-11-17).

@@ -209,6 +209,25 @@ void RoutCustomPriceGesture(const int id, const long &lparam, const double &dpar
                     atLineNow = CustomPriceGrabAt((int)lparam, (int)dparam);
                 bool pixelHit = (pressEdge && !UIPointerOverSurface((int)lparam, (int)dparam) &&
                                  CustomPriceGrabAt((int)lparam, (int)dparam));
+                // P-ZB-04 (2026-11-16): NEAREST WINS AGAINST A ZONE BAND EDGE.
+                //
+                // The line's tolerance (~10 px) covers the centre band's own edges, and
+                // this claim runs FIRST - so before this term every press near the band
+                // became the line's and the band read as «قابل درگ نیست» even though its
+                // seats and its paint were correct. The judge is the band's OWN seat walk
+                // (the grid the paint wrote, Touch rule 7), never a second hit test, and
+                // the rule is the one P-UI-98e already spends on the step handle: the
+                // press goes to the ink STRICTLY nearer the cursor. A tie keeps the line,
+                // because the line is the older surface.
+                //
+                // ONLY the pixel claim yields. `terminalGrab` is MT4's own selection: the
+                // terminal already decided, and a refusal here would leave the line
+                // selected and dragged by the terminal while the band tried to carry it.
+                if(pixelHit)
+                {
+                    double cpPriceNow = ObjectGetDouble(0, g_customPriceHorizontalLineName, OBJPROP_PRICE, 0);
+                    if(ZoneBandEdgeNearerThan((int)lparam, (int)dparam, cpPriceNow)) pixelHit = false;
+                }
                 // P-UI-98m: the re-arm candidate for a SET (masked) line. The
                 // armed claim below refuses a SET line, and a masked line fires
                 // no OBJECT_CLICK - without this row nobody could wake it. The

@@ -311,6 +311,7 @@ sub_panel_r4p.bmp
 tip_face.bmp
 tools_off.bmp
 tools_on.bmp
+zb_handle.bmp
 zone_off.bmp
 zone_on.bmp
 zones_off.bmp
