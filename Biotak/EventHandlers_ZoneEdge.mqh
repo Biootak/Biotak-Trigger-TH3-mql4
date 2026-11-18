@@ -62,7 +62,12 @@
 #ifndef EVENT_HANDLERS_ZONE_EDGE_MQH
 #define EVENT_HANDLERS_ZONE_EDGE_MQH
 
-#define ZB_CLICK_SLOP 4          // px of travel: below this the press never became a drag
+// P-ZB-20 (2026-11-18): a band edge is a HIGH-SENSITIVITY control (a few pips of
+// price), so a click that wanders a few px while the hand is steady must NOT resize
+// it. The old 4 px turned any 5 px of hand tremor into a drag («دست میخوره جابجا
+// میشه»). 12 px of travel is now required before the press becomes a drag, while
+// the grab itself stays generous (ZoneBandTolPx) so taking hold is easy.
+#define ZB_CLICK_SLOP 12         // px of travel before a press becomes a drag
 
 static bool   s_zbMoved   = false;   // the hand TRAVELLED (so the release settles, never flips)
 static double s_zbGrabMid = 0.0;     // the LEVEL the grabbed band hangs from (not the mid of its edges)
@@ -110,8 +115,15 @@ bool ZoneBandArmed()
 // weight plus a little air, floored at 10 px so a coarse chart still answers.
 int ZoneBandTolPx()
 {
-    int tolPx = HANDSET_HANDLE_HALF + (int)inpCustomPriceLevelWidth + 3;
-    if(tolPx < 10) tolPx = 10;
+    // P-ZB-20 (2026-11-18): widen the grab seat so taking hold is easy
+    // («درگ کردنش سخته»). The old 10 px (icon half 7 + width 1 + 3) asked the
+    // hand to land almost exactly on a thin price line. The green handle raster
+    // is 19 px wide (CP_HANDLE_HALF), so a 14 px half-width matches what the eye
+    // aims at. This is ONLY the grab tolerance; the drag's own travel threshold
+    // (ZB_CLICK_SLOP) stays separate, so a wider seat cannot make a stray click
+    // resize the band.
+    int tolPx = CP_HANDLE_HALF + (int)inpCustomPriceLevelWidth + 3;
+    if(tolPx < 14) tolPx = 14;
     return tolPx;
 }
 

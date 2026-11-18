@@ -1045,4 +1045,8 @@ One function over the ceiling stays whole and never grows.
   Labels_B.mqh:415); minutes 4^k, ability 2^k (ConstantsAndEnums.mqh:346-383). So the
   band's 100 % ruler is P = interval/2 of the band's OWN interval (11.1 → 5.55 ≈ 5.6),
   de-factored so LINK applies the factor once; per-band interval makes every mode's
-  ratios correct by construction, no per-mode branch.
+  ratios correct by construction, no per-mode branch. P-ZB-20 (2026-11-18): the band
+  edge is a HIGH-SENSITIVITY control, so the grab is generous (ZoneBandTolPx from
+  CP_HANDLE_HALF, floor 14 px — «درگ کردنش سخته») while the press becomes a drag only
+  after 12 px of travel (ZB_CLICK_SLOP, was 4 — «دست میخوره جابجا میشه»). The two
+  numbers are separate: a wide seat never turns a stray click into a resize.

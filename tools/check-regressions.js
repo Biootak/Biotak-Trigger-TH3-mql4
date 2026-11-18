@@ -13103,6 +13103,16 @@ function main() {
       if (!hit) broken.push('ZoneBandEdgeUnderCursor() is gone — the press has no hit test');
       else if (!/seat\.dir\s*!=\s*0/.test(hit.text))
         broken.push('the door is no longer the centre band — a far edge steals the press again (P-ZB-08)');
+      // P-ZB-20 (2026-11-18): a stray click must not resize the high-sensitivity
+      // edge, and taking hold must be easy. Two separate numbers, two guards.
+      {
+        const slopM = zeTxt.match(/#define\s+ZB_CLICK_SLOP\s+(\d+)/);
+        if (!slopM || Number(slopM[1]) < 10)
+          broken.push('the band-edge travel threshold is back under 10 px — a hand tremor resizes the edge again (P-ZB-20)');
+        const tol = bodyOf(zeLines, 'int ZoneBandTolPx(');
+        if (!tol || !/CP_HANDLE_HALF/.test(tol.text) || !/tolPx\s*<\s*14/.test(tol.text))
+          broken.push('the band-edge grab seat is narrow again — taking hold is hard (P-ZB-20)');
+      }
       const drag = bodyOf(zeLines, 'void ZoneBandDragApply(');
       if (!drag) broken.push('ZoneBandDragApply() is gone — the held edge has no writer');
       else {
