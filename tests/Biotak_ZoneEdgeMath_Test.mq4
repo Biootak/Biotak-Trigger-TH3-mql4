@@ -257,24 +257,18 @@ void OnStart()
         double dragBase = 10.0;     // the base frozen at grab
         double fLive = dragOff / dragBase;
         ZbAssert("live factor = placed half / frozen base", Near(fLive, 1.8));
-        // hand took the BOTTOM edge: only the bottom factor moves, immediately
+        // P-ZB-25: the SAME live factor goes to BOTH sides, so the bands stay
+        // symmetric («همه یکدست») — writing only the grabbed side made the upper
+        // band bigger (fA=2, fB=1 → 2:1), the reported defect.
         StepOverrideFactorSet(1.0);
         StepOverrideFactorBelowSet(1.0);
-        ZoneBandSideFactorSet(-1, fLive);
-        ZbAssert("live bottom write leaves top factor untouched",
-                 Near(ZoneBandSideFactor(+1), 1.0));
-        ZbAssert("live bottom write sets bottom factor at once",
-                 Near(ZoneBandSideFactor(-1), 1.8));
-        // the ladder's bottom half now equals the half the hand placed
-        ZbAssert("live bottom paints the placed half (no overshoot)",
-                 Near(ZoneBandLinkedHalf(dragBase, -1), dragOff));
-        // hand took the TOP edge: only the top factor moves
-        StepOverrideFactorSet(1.0);
-        StepOverrideFactorBelowSet(1.0);
-        ZoneBandSideFactorSet(+1, fLive);
-        ZbAssert("live top write leaves bottom factor untouched",
-                 Near(ZoneBandSideFactor(-1), 1.0));
-        ZbAssert("live top paints the placed half (no overshoot)",
+        StepOverrideFactorSet(fLive);          // the drag writes both
+        StepOverrideFactorBelowSet(fLive);
+        ZbAssert("live write sets BOTH factors equal (symmetric)",
+                 Near(ZoneBandSideFactor(+1), fLive) && Near(ZoneBandSideFactor(-1), fLive));
+        ZbAssert("live top half == bottom half (one-dast bands)",
+                 Near(ZoneBandLinkedHalf(dragBase, +1), ZoneBandLinkedHalf(dragBase, -1)));
+        ZbAssert("live top half paints the placed half (no overshoot)",
                  Near(ZoneBandLinkedHalf(dragBase, +1), dragOff));
         // a still hand (no travel) writes nothing: f stays 1.0
         StepOverrideFactorSet(1.0);

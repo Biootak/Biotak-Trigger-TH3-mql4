@@ -13119,8 +13119,12 @@ function main() {
         const drag24 = bodyOf(zeLines, 'void ZoneBandDragApply(');
         if (!drag24 || !/s_zbDragOff\s*=\s*off/.test(drag24.text))
           broken.push('the drag no longer places an independent PRICE half — the edge cannot land exactly on the wick (P-ZB-24)');
-        if (!drag24 || !/ZoneBandSideFactorSet\(s_zbSide,\s*fLive\)/.test(drag24.text))
-          broken.push('the drag no longer writes the LINK factor live — the ladder/opposite side wait until release (P-ZB-24)');
+        // P-ZB-25: the SAME live factor goes to BOTH sides, so the bands stay
+        // symmetric (همه یکدست). Writing only the grabbed side made the upper
+        // band bigger than the lower (fA=2, fB=1 → 2:1).
+        if (!drag24 || !/StepOverrideFactorSet\(fLive\)/.test(drag24.text) ||
+            !/StepOverrideFactorBelowSet\(fLive\)/.test(drag24.text))
+          broken.push('the live LINK factor is not written to BOTH sides — the bands are asymmetric (upper bigger than lower) (P-ZB-25)');
         const settle24 = bodyOf(zeLines, 'void ZoneBandSettle(');
         if (settle24 && /ZoneBandSideFactorSet/.test(settle24.text))
           broken.push('the release still derives the LINK factor — the write is deferred, not live (P-ZB-24)');

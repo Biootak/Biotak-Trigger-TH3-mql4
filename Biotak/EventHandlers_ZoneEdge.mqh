@@ -450,23 +450,28 @@ void ZoneBandDragApply(const int x, const int y)
     {
         ZoneBandOffsetSet(+1, off);
         ZoneBandOffsetSet(-1, off);
-        // P-ZB-24 (2026-11-18) — LIVE LINK: write the hand's own factor IN THE
-        // SAME FRAME so the ladder and the opposite side move WHILE dragging
-        // («باید سطوح ریل تایم تغییر بکنه ... همون لحظه درگ»), not on release.
-        // This is safe NOW because the band's edge is painted from the PRICE
-        // offset above (RenderZones: zbUpOff/zbDnOff), NOT from the factor — so
-        // writing the factor cannot move the grabbed edge off the hand. The
-        // centre level is frozen at grab (s_zbGrabMid), so shiftedCenter cannot
-        // feed back into this gesture either. The factor only re-rates the
-        // LADDER (sizes[i] = natural * factor) and the opposite side's half.
+        // P-ZB-25 (2026-11-18) — LIVE + SYMMETRIC LINK: write the SAME factor to
+        // BOTH sides IN THE SAME FRAME so the ladder and every band grow/shrink by
+        // the one ratio the hand chose («با همان نسبت ... استپ هاهم بزرگ و کوچیک
+        // بشه ... همه باید یک دست باشه»). P-ZB-24 wrote only the grabbed side,
+        // leaving the other factor at its old value — that is exactly why the
+        // upper band looked bigger than the lower one (fA=2, fB=1 → 2:1).
+        // `fLive = off/base` is ABSOLUTE, so writing it to both sides makes both
+        // halves equal to the placed half: a symmetric, one-ratio ladder.
+        // Safe because the edge is painted from the PRICE offset (RenderZones),
+        // not the factor, and the centre level is frozen at grab — so the live
+        // write cannot move the grabbed edge off the hand.
         if(ZoneBandLinkOn() && s_zbDragBase > 0.0 && MathIsValidNumber(s_zbDragBase))
         {
             double fLive = off / s_zbDragBase;
             if(MathIsValidNumber(fLive) && fLive > 0.0)
             {
-                double fNow = ZoneBandSideFactor(s_zbSide);
-                if(MathAbs(fLive - fNow) > 0.0005)
-                    ZoneBandSideFactorSet(s_zbSide, fLive);
+                double fA = StepOverrideFactor(), fB = StepOverrideFactorBelow();
+                if(MathAbs(fLive - fA) > 0.0005 || MathAbs(fLive - fB) > 0.0005)
+                {
+                    StepOverrideFactorSet(fLive);
+                    StepOverrideFactorBelowSet(fLive);
+                }
             }
         }
     }

@@ -1018,7 +1018,7 @@ One function over the ceiling stays whole and never grows.
   («همون لحظه بزرگ و کوچیک دیده نمیشه», the P-UI-52 trap with a new seat). Inverses
   killed (§6.14): `mutation_gate.py P-S1-SIDE-a P-S1-SIDE-b P-S1-SIDE-c P-ZB-08
   P-ZB-09 P-ZB-10 P-ZB-11 P-ZB-12 P-ZB-13 P-ZB-13b P-ZB-14b P-ZB-14b-mig P-ZB-15 P-ZB-15b P-ZB-16 P-ZB-16b
-  P-ZB-19 P-ZB-19b P-ZB-20a P-ZB-20b P-ZB-22a P-ZB-22b P-ZB-23c P-ZB-24a P-ZB-24b` — 25/25 KILLED, tree
+  P-ZB-19 P-ZB-19b P-ZB-20a P-ZB-20b P-ZB-22a P-ZB-22b P-ZB-23c P-ZB-24a P-ZB-25b` — 25/25 KILLED, tree
   byte-identical (2026-11-17). P-ZB-16 (2026-11-17): under LINK ON the drag's RULER
   freezes at grab. The centre band's level is `centerPrice + stepSizes[0]*0.5`
   (LevelPipe_A:242-244,260) and `stepSizes` ride the factor the drag writes, so the
@@ -1078,5 +1078,10 @@ One function over the ceiling stays whole and never grows.
   scratch state. This is safe because the painted edge comes from the PRICE offset
   (RenderZones zbUpOff/zbDnOff), not the factor, and the centre level is frozen at
   grab — so the live factor re-rates the LADDER and the opposite side without ever
-  moving the grabbed edge off the hand. LINK STEP ships ON by default (ZL=0 from an
-  older build migrates ON once under stamp ZLM).
+  moving the grabbed edge off the hand. P-ZB-25 (2026-11-18): the SAME live factor is
+  written to BOTH sides, so the bands and the steps stay symmetric and scale by one
+  ratio («همه باید یک دست باشه ... استپ هاهم با همان نسبت»). P-ZB-24 wrote only the
+  grabbed side, leaving the other factor at its old value — that made the upper band
+  bigger than the lower (fA=2, fB=1 → 2:1), the reported defect. `fLive = off/base`
+  is absolute, so writing it to both sides makes both halves equal to the placed half.
+  LINK STEP ships ON by default (ZL=0 from an older build migrates ON once under ZLM).

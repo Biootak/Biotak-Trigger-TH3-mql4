@@ -7924,13 +7924,13 @@ MUTATIONS = [
         "expect": "[FAIL] P-ZB-08..19",
     },
     {
-        "id": "P-ZB-24b",
+        "id": "P-ZB-25b",
         "gate": "regression",
-        "rule": "the LINK factor is written LIVE during the drag, not deferred to release",
-        "what": "the live factor write is removed - the ladder and the opposite side only catch up on release (not real-time)",
+        "rule": "the live LINK factor is written to BOTH sides so the bands stay symmetric",
+        "what": "only one side's live factor is written - the upper band grows bigger than the lower (fA=2, fB=1)",
         "file": "Biotak/EventHandlers_ZoneEdge.mqh",
-        "find": "                    ZoneBandSideFactorSet(s_zbSide, fLive);\n",
-        "replace": "                    // MUTATION: no live link write\r\n",
+        "find": "                    StepOverrideFactorBelowSet(fLive);\n",
+        "replace": "                    // MUTATION: only the top side moves — asymmetric bands\r\n",
         "expect": "[FAIL] P-ZB-08..19",
     },
     {
