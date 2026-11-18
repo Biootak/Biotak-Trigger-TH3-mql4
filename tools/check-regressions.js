@@ -13201,11 +13201,12 @@ function main() {
     const piTxt = piLines ? codeOf(piLines) : '';
     if (!piLines) broken.push('Biotak/PropertiesAndInputs.mqh is missing');
     else {
-      // P-ZB-14 (2026-11-17): the user chose 33 % as the shipped default again
-      // («به نظرم بهتر همون 33 درصد باشه»); the trigger-step RULER stays (P-ZB-10),
-      // only the default percent moved back. The 33->100 migration is retired with it.
-      if (!/inpMidZoneHeightPercent\s*=\s*33\.0/.test(piTxt))
-        broken.push('the shipped height default is not 33 % (P-ZB-14)');
+      // P-ZB-14b (2026-11-18): the shipped default is 100 % of the pattern step
+      // P = interval/2 — the bands TILE the ladder (2=structure, 3=leg SS=3P,
+      // 4=next structure). The 33 % default left 67 % gaps and broke the TH/gait
+      // tiling («زون ها خیلی باریکاند»). The ruler (P-ZB-19) is untouched.
+      if (!/inpMidZoneHeightPercent\s*=\s*100\.0/.test(piTxt))
+        broken.push('the shipped height default is not 100 % of the pattern step — the bands no longer tile the ladder (P-ZB-14b)');
       if (!/inpZoneBandLink\s*=\s*false/.test(piTxt))
         broken.push('the LINK STEP input default is not OFF (P-ZB-13)');
     }
@@ -13217,8 +13218,13 @@ function main() {
         broken.push('FF_ZONE_LINK is gone — the link switch has no factory address (P-ZB-13)');
       if (!/RSSetNext\(p\s*\+\s*"ZL"/.test(rtTxt) || !/GlobalVariableCheck\(p\s*\+\s*"ZL"\)/.test(rtTxt))
         broken.push('the ZL key is not saved and loaded — the link switch forgets on re-attach (P-ZB-13)');
-      if (/g_midZoneHeightPercent\s*=\s*100\.0/.test(rtTxt))
-        broken.push('the retired 33->100 height migration is back — it would overwrite the chosen 33 % default (P-ZB-14)');
+      // P-ZB-14b: the 33->100 migration is REINSTATED — a chart saved under the
+      // old 33 default must load 100 and have its ZH key rewritten, or the fix
+      // reads as «sometimes works». Guard the rewrite, not its absence.
+      if (!/GlobalVariableSet\(p\s*\+\s*"ZH",\s*100\.0\)/.test(rtTxt))
+        broken.push('the 33->100 ZH migration is missing — an old chart keeps loading 33 and the bands stay thin (P-ZB-14b)');
+      if (/if\(GlobalVariableCheck\(p\s*\+\s*"ZH"\)\)\s*g_midZoneHeightPercent\s*=\s*ClampSettingInt/.test(rtTxt))
+        broken.push('the raw ZH load is back — a saved 33 is loaded verbatim and the tiling fix is bypassed (P-ZB-14b)');
       // P-ZB-15: a legacy per-side save must load as ONE symmetric half, or an old
       // asymmetric shape paints a lopsided band on the first frame after attach.
       if (!/g_zoneBandUpOff\s*=\s*oneHalf;\s*g_zoneBandDownOff\s*=\s*oneHalf;/.test(rtTxt))

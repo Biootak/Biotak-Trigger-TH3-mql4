@@ -992,9 +992,11 @@ One function over the ceiling stays whole and never grows.
   `[zb] drag … lvl=` (its absolute opposite-edge pin is retired by P-ZB-15). P-ZB-10→19: the band
   ruler is ONE resolver (`ZoneBandRuler`): each band hands in the interval IT hangs on and
   takes the PATTERN half of it, F-free (`(interval/factor)*0.5`); HEIGHT row = % of it, the
-  neighbour clamp retired, cold fallback `ZoneBandTriggerStep` = natural half. P-ZB-14 (2026-11-17): the shipped default is
-  33 % again («به نظرم بهتر همون 33 درصد باشه»); the one-below-TF RULER stays, only the
-  default moved, and P-ZB-10's 33->100 ZH2 migration is retired (its stamp swept). A
+  neighbour clamp retired, cold fallback `ZoneBandTriggerStep` = natural half. P-ZB-14b (2026-11-18): the shipped default is
+  100 % of the pattern step P = interval/2 — the bands TILE the ladder (2=structure, 3=leg
+  SS=3P, 4=next structure). The 33 % default («زون ها خیلی باریکاند») left 67 % gaps and
+  broke the TH/gait tiling, so it is retired; a saved 33 migrates ONCE to 100 and its ZH
+  key is rewritten (P-ZB-10's ZH2 stamp still swept). The RULER (P-ZB-19) is untouched. A
   band edge never writes the step with LINK OFF (P-ZB-07). P-ZB-12 (2026-11-17): the
   held distance is SIGNED per side (`ZoneBandHeldOffset`), clamped at the paintable
   floor — `MathAbs(cursor-level)` folded at the level and drove the edge the wrong way
@@ -1015,8 +1017,8 @@ One function over the ceiling stays whole and never grows.
   stayed false and the resize only appeared when another gesture broke the key
   («همون لحظه بزرگ و کوچیک دیده نمیشه», the P-UI-52 trap with a new seat). Inverses
   killed (§6.14): `mutation_gate.py P-S1-SIDE-a P-S1-SIDE-b P-S1-SIDE-c P-ZB-08
-  P-ZB-09 P-ZB-10 P-ZB-11 P-ZB-12 P-ZB-13 P-ZB-13b P-ZB-14 P-ZB-15 P-ZB-15b P-ZB-16 P-ZB-16b
-  P-ZB-19 P-ZB-19b` — 17/17 KILLED, tree
+  P-ZB-09 P-ZB-10 P-ZB-11 P-ZB-12 P-ZB-13 P-ZB-13b P-ZB-14b P-ZB-14b-mig P-ZB-15 P-ZB-15b P-ZB-16 P-ZB-16b
+  P-ZB-19 P-ZB-19b` — 18/18 KILLED, tree
   byte-identical (2026-11-17). P-ZB-16 (2026-11-17): under LINK ON the drag's RULER
   freezes at grab. The centre band's level is `centerPrice + stepSizes[0]*0.5`
   (LevelPipe_A:242-244,260) and `stepSizes` ride the factor the drag writes, so the

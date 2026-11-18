@@ -88,7 +88,7 @@ static bool g_showMidpointLine = true;                           // [03] inpShow
 static bool g_showMidZones = true;                               // [07.1] inpShowMidZones (P-UI-143: card look as shipped)
 static ENUM_ZONE_STYLE g_midZoneStyle = ZONE_STYLE_BOX_FILLED;   // [07.1] inpMidZoneStyle
 static int g_midZoneTransparency = 66;                           // [07.2] inpMidZoneTransparency (P-UI-143)
-static double g_midZoneHeightPercent = 33.0;                     // [07.2] inpMidZoneHeightPercent (P-ZB-14: 33% of the trigger TF's step — the user's chosen default)
+static double g_midZoneHeightPercent = 100.0;                    // [07.2] inpMidZoneHeightPercent (P-ZB-14b: 100% = the bands tile the pattern-step ladder) (P-ZB-14: 33% of the trigger TF's step — the user's chosen default)
 static double g_zoneBandUpOff = 0.0, g_zoneBandDownOff = 0.0;      // P-ZB-06: a hand-set edge is a PRICE distance; 0.0 = the panel's own half
 static bool g_zoneBandLink = false;                              // P-ZB-13: ON = a band-edge drag writes the per-side STEP factor (ratios ride); OFF = the P-ZB-06 offsets only
 // P-ZB-06: the band's two hand-set edges are PRICE offsets, not multiples of a live
@@ -1314,14 +1314,15 @@ void RuntimeSettingsLoadOverrides()
       GlobalVariableSet(p + "MZ2", 1.0);
    }
    if(GlobalVariableCheck(p + "ZT"))  g_midZoneTransparency = ClampSettingInt((int)GlobalVariableGet(p + "ZT"), 0, 100);
-   if(GlobalVariableCheck(p + "ZH"))  g_midZoneHeightPercent = ClampSettingInt((int)GlobalVariableGet(p + "ZH"), 1, 100);
+   // P-ZB-14b (2026-11-18): 100 % of pattern step P=interval/2 — the bands TILE the
+   // ladder (2=structure, 3=leg SS=3P, 4=next structure). 33 % left 67 % gaps and
+   // broke the TH/gait tiling. Migrate a saved 33 ONCE and rewrite ZH, or the
+   // terminal keeps loading 33 and the fix reads as «sometimes works».
+   double zhSaved = GlobalVariableCheck(p + "ZH") ? GlobalVariableGet(p + "ZH") : 100.0;
+   if(MathRound(zhSaved) == 33.0) { zhSaved = 100.0; GlobalVariableSet(p + "ZH", 100.0); }
+   g_midZoneHeightPercent = ClampSettingInt((int)MathRound(zhSaved), 1, 100);
    if(GlobalVariableCheck(p + "ZL"))  g_zoneBandLink = (GlobalVariableGet(p + "ZL") > 0.5);   // P-ZB-13
-   // P-ZB-14 (2026-11-17): the shipped default is 33 % again («به نظرم بهتر همون 33
-   // درصد باشه»). P-ZB-10's 33->100 one-time migration is RETIRED with it - leaving it
-   // would overwrite a deliberate 33 with 100 on the next attach. The trigger-step
-   // RULER stays (the percent is of the trigger TF's step); only the default moved.
-   // The old migration stamp is swept so no terminal keeps an orphan key.
-   if(GlobalVariableCheck(p + "ZH2")) GlobalVariableDel(p + "ZH2");
+   if(GlobalVariableCheck(p + "ZH2")) GlobalVariableDel(p + "ZH2");   // retired P-ZB-10 stamp
    // P-ZB-06: the two hand-set edges of THIS period. A ratio key (`ZHU`/`ZHD`), a
    // rung key (`ZBL`) or the retired mode (`ZBM`) from an older build is deleted by the
    // sweep below.
