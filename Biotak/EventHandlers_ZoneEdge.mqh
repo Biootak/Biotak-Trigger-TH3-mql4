@@ -78,6 +78,14 @@ static int    s_zbGrabLStep = 0;     // ...and its rung - the pair names the ban
 static double s_zbGrabBase= 0.0;     // the base half the paint measured that band from
 static int    s_zbDownX   = 0;
 static int    s_zbDownY   = 0;
+// P-ZB-23 (2026-11-18): INDEPENDENT WHILE DRAGGING, LINKED ON RELEASE.
+// `s_zbDragOff` is the price half the hand actually placed (the edge lands on it
+// EXACTLY, independent of any factor). `s_zbDragBase` is the FROZEN base at grab,
+// the ruler used to derive the LINK factor at settle. Nothing in the drag writes
+// a factor — writing a factor mid-drag moves the centre level (shiftedCenter =
+// center + stepSizes[0]*0.5) and the edge runs away from the hand.
+static double s_zbDragOff  = 0.0;
+static double s_zbDragBase = 0.0;
 
 bool ZoneBandDragLive() { return g_zoneBandDragLive; }
 
@@ -415,54 +423,33 @@ void ZoneBandDragApply(const int x, const int y)
     // the level sticks the edge at the floor, never inverts it.
     double off = ZoneBandHeldOffset(s_zbSide, cursor, levelNow, ZoneBandOffsetMinVisible());
     if(!MathIsValidNumber(off) || off <= 0.0) return;
-    bool moved = false;
-    if(ZoneBandLinkOn())
-    {
-        // P-ZB-13/P-ZB-15: ON routes the held distance into the STEP factor
-        // (off / base, the seat's own ruler), written to BOTH sides so the ladder
-        // stays symmetric; ratios preserved. The band half rides the same factor.
-        if(baseNow > 0.0 && MathIsValidNumber(baseNow))
-        {
-            double f = off / baseNow;
-            // P-ZB-22 (2026-11-18): THE HAND'S OWN SIDE ONLY. The old code wrote
-            // `f` to BOTH factors, so dragging the BOTTOM edge scaled the TOP
-            // factor too — the centre level moved and the bottom edge came back
-            // UP while the hand kept going down («پایین میکشم بالا میره»). The
-            // rung-1 handle already proved the right rule (EventHandlers_Objects
-            // P-S1-SIDE): read and write the SIDE's own factor, leave the other
-            // untouched. Ratios on the other side stay bit-for-bit intact.
-            double fNow = ZoneBandSideFactor(s_zbSide);
-            if(MathAbs(f - fNow) > 0.0005)
-            {
-                ZoneBandSideFactorSet(s_zbSide, f);
-                double fAfter = ZoneBandSideFactor(s_zbSide);
-                moved = (MathAbs(fAfter - fNow) > 0.0005);
-            }
-        }
-    }
-    else
-    {
-    // P-ZB-15 (2026-11-17): SYMMETRIC - the held number goes to BOTH edges, so the
-    // band resizes as ONE picture. The P-ZB-07/09 absolute pin is retired: there is
-    // no untouched edge left to hold.
-
-    // The number is the cursor's DISTANCE from the band's LIVE level - a PRICE
-    // offset, not a multiple of the ATR-derived base - so this edge lands exactly
-    // on the cursor and keeps that price when the ladder re-bases.
-    // `ZoneBandOffsetMinVisible` is the floor that keeps the shaped band
-    // PAINTABLE: a band the paint hides has no seat, and a seat-less band is a
-    // control nobody can take back.
-    // P-ZB-12 (2026-11-17): SIGNED PER SIDE, CLAMPED AT THE FLOOR. The old
-    // `MathMax(MathAbs(cursor - level), floor)` folded at the level: a hand that
-    // crossed it grew the distance again and drove the edge the WRONG way
-    // («پایین میکشم بالا میره`). Now a cross sticks the edge at the floor.
+    // P-ZB-23 (2026-11-18) — INDEPENDENT EDGE WHILE DRAGGING, LINKED ON RELEASE.
+    //
+    // The whole defect the user reported — «طرف بالا رو هرچی میخوام ببرم ... یا
+    // بیشتر میشه یا کمتر» and «هر دو طرف موقع درگ مستقل باشه، وقتی اعمال شده به
+    // سطوح سمت مقابل هم بره» — is ONE closed loop: under LINK the painted edge is
+    // `base * factor`, but `shiftedCenter = center + stepSizes[0]*0.5` and
+    // `stepSizes[0] = natural * factor`. Writing the factor MID-DRAG moves the
+    // centre level, which moves the edge off the hand, which re-writes the factor
+    // — so the edge lands too far or too short, never on the wick the magnet chose.
+    //
+    // The architecture the user asks for is explicit: DURING the drag the grabbed
+    // edge is INDEPENDENT — write the PRICE half directly (the same path LINK-OFF
+    // already proved), so the edge lands exactly on the cursor/wick and the centre
+    // level and the opposite side do not move. ON RELEASE (ZoneBandSettle) derive
+    // the LINK factor from that placed half, so the ladder and the opposite side
+    // catch up in one settled frame. Independent while editing, linked when applied.
+    //
+    // Both LINK modes now share ONE write path; the only difference is that LINK-ON
+    // remembers the frozen base so settle can derive the factor.
+    s_zbDragOff  = off;
+    s_zbDragBase = (baseNow > 0.0 && MathIsValidNumber(baseNow)) ? baseNow : s_zbGrabBase;
     double nowOff = (s_zbSide > 0) ? ZoneBandUpOffset() : ZoneBandDownOffset();
-    moved = (MathAbs(off - nowOff) > ZoneBandOffsetFloor() * 0.25);   // the rung-1 dead band
+    bool moved = (MathAbs(off - nowOff) > ZoneBandOffsetFloor() * 0.25);   // the rung-1 dead band
     if(moved)
     {
         ZoneBandOffsetSet(+1, off);
         ZoneBandOffsetSet(-1, off);
-    }
     }
     if(moved)
     {
@@ -478,12 +465,12 @@ void ZoneBandDragApply(const int x, const int y)
             DrawStripDiagEmit("[zb] drag side=" + (s_zbSide > 0 ? "top" : "bot") +
                               " link=" + IntegerToString(ZoneBandLinkOn() ? 1 : 0) +
                               " off=" + DoubleToString(off, GetCachedDigits()) +
-                              " f=" + DoubleToString(StepOverrideFactor(), 4) +
                               " up=" + DoubleToString(ZoneBandUpOffset(), GetCachedDigits()) +
                               " dn=" + DoubleToString(ZoneBandDownOffset(), GetCachedDigits()) +
-                              " sym=1" +
+                              " sym=1 independent=1" +
                               " lvl=" + DoubleToString(levelNow, GetCachedDigits()) +
                               " live=" + DoubleToString(levelLive, GetCachedDigits()) +
+                              " snap=" + DoubleToString(s_zbSnapPrice, GetCachedDigits()) +
                               " d=" + DoubleToString(dist, GetCachedDigits()));
         }
         #endif
@@ -520,6 +507,27 @@ void ZoneBandSettle()
     s_zbSnapPrice = 0.0;           // P-ZB-21/22: release the wick grip
     s_zbSnapBar   = -1;
     CustomPriceDragLockOff();      // the view is the user's again (idempotent)
+
+    // P-ZB-23 — LINK UPON APPLY: the drag placed the edge INDEPENDENTLY (a price
+    // half, `s_zbDragOff`). Now derive the hand's own factor from that half against
+    // the frozen base, so the ladder and the opposite side catch up in ONE frame.
+    // Only the grabbed side's factor moves (P-ZB-22); the other side is untouched.
+    // A no-op drag (off/base never set) changes nothing.
+    double fDerived = 0.0;
+    if(ZoneBandLinkOn() && s_zbDragOff > 0.0 && s_zbDragBase > 0.0 &&
+       MathIsValidNumber(s_zbDragOff) && MathIsValidNumber(s_zbDragBase))
+    {
+        fDerived = s_zbDragOff / s_zbDragBase;
+        if(MathIsValidNumber(fDerived) && fDerived > 0.0)
+        {
+            double fNow = ZoneBandSideFactor(s_zbSide);
+            if(MathAbs(fDerived - fNow) > 0.0005)
+                ZoneBandSideFactorSet(s_zbSide, fDerived);
+        }
+    }
+    s_zbDragOff  = 0.0;
+    s_zbDragBase = 0.0;
+
     g_redrawTHLevelsNeeded = true;
     CustomPriceDragFrame(false);
     ZoneBandDotPark();
@@ -529,7 +537,8 @@ void ZoneBandSettle()
                       " up=" + DoubleToString(ZoneBandUpOffset(), GetCachedDigits()) +
                       " dn=" + DoubleToString(ZoneBandDownOffset(), GetCachedDigits()) +
                       " f=" + DoubleToString(StepOverrideFactor(), 5) +
-                      " fb=" + DoubleToString(StepOverrideFactorBelow(), 5));
+                      " fb=" + DoubleToString(StepOverrideFactorBelow(), 5) +
+                      " derived=" + DoubleToString(fDerived, 5));
     #endif
 }
 

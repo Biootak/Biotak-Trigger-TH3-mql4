@@ -1018,7 +1018,7 @@ One function over the ceiling stays whole and never grows.
   («همون لحظه بزرگ و کوچیک دیده نمیشه», the P-UI-52 trap with a new seat). Inverses
   killed (§6.14): `mutation_gate.py P-S1-SIDE-a P-S1-SIDE-b P-S1-SIDE-c P-ZB-08
   P-ZB-09 P-ZB-10 P-ZB-11 P-ZB-12 P-ZB-13 P-ZB-13b P-ZB-14b P-ZB-14b-mig P-ZB-15 P-ZB-15b P-ZB-16 P-ZB-16b
-  P-ZB-19 P-ZB-19b P-ZB-20a P-ZB-20b P-ZB-22a P-ZB-22b` — 22/22 KILLED, tree
+  P-ZB-19 P-ZB-19b P-ZB-20a P-ZB-20b P-ZB-22a P-ZB-22b P-ZB-23a P-ZB-23b P-ZB-23c` — 25/25 KILLED, tree
   byte-identical (2026-11-17). P-ZB-16 (2026-11-17): under LINK ON the drag's RULER
   freezes at grab. The centre band's level is `centerPrice + stepSizes[0]*0.5`
   (LevelPipe_A:242-244,260) and `stepSizes` ride the factor the drag writes, so the
@@ -1064,4 +1064,12 @@ One function over the ceiling stays whole and never grows.
   re-runs `iBarShift` on a moving cursor and never puts the LINK-moving level in its
   gate, so a re-base cannot shake the snap loose («مگنت درست عمل نمیکنه»). Scenario
   harness `tests/Biotak_ZoneEdgeMath_Test.mq4` proves each side's factor stays on its
-  own side and the opposite half is untouched.
+  own side and the opposite half is untouched. P-ZB-23 (2026-11-18): INDEPENDENT WHILE
+  DRAGGING, LINKED ON RELEASE — the edge is placed as a PRICE half directly (`s_zbDragOff`)
+  and NO factor is written mid-gesture (a factor mid-drag moves `shiftedCenter =
+  center + stepSizes[0]*0.5`, so the edge runs off the hand: «بیشتر میشه یا کمتر»). On
+  release `ZoneBandSettle` derives only the hand's own factor from `dragOff/dragBase`,
+  so the ladder and the opposite side catch up in one settled frame. This is the
+  architecture the user asked for: independent where needed, dependency applied when
+  the edit is done. LINK STEP now ships ON by default (ZL=0 from an older build
+  migrates ON once under stamp ZLM).

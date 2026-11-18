@@ -90,7 +90,7 @@ static ENUM_ZONE_STYLE g_midZoneStyle = ZONE_STYLE_BOX_FILLED;   // [07.1] inpMi
 static int g_midZoneTransparency = 66;                           // [07.2] inpMidZoneTransparency (P-UI-143)
 static double g_midZoneHeightPercent = 100.0;                    // [07.2] inpMidZoneHeightPercent (P-ZB-14b: 100% = the bands tile the pattern-step ladder) (P-ZB-14: 33% of the trigger TF's step — the user's chosen default)
 static double g_zoneBandUpOff = 0.0, g_zoneBandDownOff = 0.0;      // P-ZB-06: a hand-set edge is a PRICE distance; 0.0 = the panel's own half
-static bool g_zoneBandLink = false;                              // P-ZB-13: ON = a band-edge drag writes the per-side STEP factor (ratios ride); OFF = the P-ZB-06 offsets only
+static bool g_zoneBandLink = true;                               // P-ZB-23: ON by default — the band edge sets the movement step (user order 2026-11-18)
 // P-ZB-06: the band's two hand-set edges are PRICE offsets, not multiples of a live
 // number. `bandBase` comes from the step, and the step is ATR-derived - a ratio would
 // re-position the edge the user did NOT touch on every rebuild (reported: «لبه بالا
@@ -1321,6 +1321,9 @@ void RuntimeSettingsLoadOverrides()
    double zhSaved = GlobalVariableCheck(p + "ZH") ? GlobalVariableGet(p + "ZH") : 100.0;
    if(MathRound(zhSaved) == 33.0) { zhSaved = 100.0; GlobalVariableSet(p + "ZH", 100.0); }
    g_midZoneHeightPercent = ClampSettingInt((int)MathRound(zhSaved), 1, 100);
+   // P-ZB-23: LINK ships ON («استپ لینک پیش فرض فعال»); migrate a saved ZL=0 ONCE
+   // (stamp ZLM) so an old chart does not override the new default. Later OFF is kept.
+   if(!GlobalVariableCheck(p + "ZLM")) { if(GlobalVariableCheck(p + "ZL")) GlobalVariableSet(p + "ZL", 1.0); GlobalVariableSet(p + "ZLM", 1.0); }
    if(GlobalVariableCheck(p + "ZL"))  g_zoneBandLink = (GlobalVariableGet(p + "ZL") > 0.5);   // P-ZB-13
    if(GlobalVariableCheck(p + "ZH2")) GlobalVariableDel(p + "ZH2");   // retired P-ZB-10 stamp
    // P-ZB-06: the two hand-set edges of THIS period. A ratio key (`ZHU`/`ZHD`), a

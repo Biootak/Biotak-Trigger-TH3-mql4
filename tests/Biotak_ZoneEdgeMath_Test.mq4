@@ -246,6 +246,38 @@ void OnStart()
     ZbAssert("bottom drag leaves the top half fixed (no inversion)",
              Near(ZoneBandLinkedHalf(10.0, +1), 20.0));
 
+    // --- 14. P-ZB-23: INDEPENDENT while dragging, LINKED on release ---
+    // The drag places a PRICE half (off) and does NOT touch any factor, so the
+    // centre level (center + stepSizes[0]*0.5) cannot move under the hand. On
+    // release the factor is derived from that half against the FROZEN base,
+    // and only the hand's own side changes. Test the exact settle arithmetic.
+    {
+        double dragOff = 18.0;      // the half the hand placed (on the wick)
+        double dragBase = 10.0;     // the base frozen at grab
+        double fDerived = dragOff / dragBase;
+        ZbAssert("settle derives factor from placed half / frozen base",
+                 Near(fDerived, 1.8));
+        // hand took the BOTTOM edge: only the bottom factor moves
+        StepOverrideFactorSet(1.0);
+        StepOverrideFactorBelowSet(1.0);
+        ZoneBandSideFactorSet(-1, fDerived);
+        ZbAssert("bottom settle leaves top factor untouched",
+                 Near(ZoneBandSideFactor(+1), 1.0));
+        ZbAssert("bottom settle sets bottom factor to derived",
+                 Near(ZoneBandSideFactor(-1), 1.8));
+        // the painted bottom half now equals the half the hand placed
+        ZbAssert("bottom settle paints the placed half (no overshoot)",
+                 Near(ZoneBandLinkedHalf(dragBase, -1), dragOff));
+        // hand took the TOP edge: only the top factor moves
+        StepOverrideFactorSet(1.0);
+        StepOverrideFactorBelowSet(1.0);
+        ZoneBandSideFactorSet(+1, fDerived);
+        ZbAssert("top settle leaves bottom factor untouched",
+                 Near(ZoneBandSideFactor(-1), 1.0));
+        ZbAssert("top settle paints the placed half (no overshoot)",
+                 Near(ZoneBandLinkedHalf(dragBase, +1), dragOff));
+    }
+
     // --- restore the chart's own state ---
     ZoneBandSeatReset();
     g_zoneBandLink = savedLink;

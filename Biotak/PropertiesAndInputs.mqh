@@ -133,7 +133,7 @@ input group "07.2) ZONES - VISUAL DENSITY"
 input string S10b = "[07.2] ZONES / VISUAL DENSITY";
 input int inpMidZoneTransparency = 71;   // P-UI-143: card look as shipped
 input double inpMidZoneHeightPercent = 100.0;             // P-ZB-14b (2026-11-18): 100% of the one-below pattern step P = interval/2 — the bands TILE the ladder (2=structure, 3=leg SS=3P, 4=next structure). 33% left 67% gaps and broke the TH/gait tiling («زون ها خیلی باریکاند»)
-input bool inpZoneBandLink = false;                        // P-ZB-13 (2026-11-17): ON = a band-edge drag scales the per-side STEP factor (rung ratios preserved); OFF = the band's own offsets only
+input bool inpZoneBandLink = true;                         // P-ZB-23 (2026-11-18): ON by default — the band edge sets the movement step (user: «استپ لینک پیش فرض فعال»); OFF = the band's own offsets only
 input ENUM_LINE_STYLE inpMidZoneBorderStyle = STYLE_SOLID; // Box border line style (Solid/Dash/Dot/...)
 input int inpMidZoneBorderWidth = 5;                       // P-UI-143: card look as shipped (1-5)
 // P-UI-63: the EDGE's own transparency, independent of inpMidZoneTransparency (which

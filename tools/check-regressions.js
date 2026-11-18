@@ -13085,16 +13085,11 @@ function main() {
       // ONLY behind the `ZoneBandLinkOn()` guard, and the OFF offset write must stay.
       const drag0 = bodyOf(zeLines, 'void ZoneBandDragApply(');
       const dTxt = drag0 ? drag0.text : '';
-      const writesFactor = /ZoneBandSideFactorSet\(/.test(zeTxt);
-      // P-ZB-16: the drag now carries TWO ZoneBandLinkOn() reads (the frozen ruler
-      // and the ON write branch), so "any guard present" is too weak - the guard must
-      // be the one WRAPPING the factor write. P-ZB-22: the write goes through the
-      // side-safe owner, never a bare StepOverrideFactorSet in this file.
-      if (writesFactor && !/if\(ZoneBandLinkOn\(\)\)\s*\{[^}]*ZoneBandSideFactorSet\(s_zbSide,\s*f\)/.test(dTxt))
-        broken.push('the band gesture writes the STEP without the LINK guard — one edge\'s drag moves the opposite edge of every band (P-ZB-07/P-ZB-13/P-ZB-22)');
-      // P-ZB-15: SYMMETRIC — with LINK OFF the held number goes to BOTH edges,
-      // so the band resizes as one picture. This stays; P-ZB-22 only changes the
-      // LINK-ON branch to write the hand's OWN factor (both factors was the bug).
+      // P-ZB-23: the drag NEVER writes a factor (that moved shiftedCenter and
+      // made the edge run off the hand). Both LINK modes share the price-half
+      // write; the factor is derived only at settle. See the P-ZB-23 block below.
+      // P-ZB-15: SYMMETRIC — the held number goes to BOTH edges, so the band
+      // resizes as one picture. This stays in both LINK modes.
       if (!/ZoneBandOffsetSet\(\+1,\s*off\)/.test(dTxt) ||
           !/ZoneBandOffsetSet\(-1,\s*off\)/.test(dTxt))
         broken.push('the OFF path no longer writes BOTH edges — the band stays lopsided after a drag (P-ZB-15)');
@@ -13116,10 +13111,17 @@ function main() {
       // factor. Writing both made a bottom-edge pull scale the top too, move the
       // centre and bring the bottom edge back up («پایین میکشم بالا میره»).
       {
-        if (!/ZoneBandSideFactorSet\(s_zbSide,\s*f\)/.test(zeTxt))
-          broken.push('the LINK drag no longer writes the hand\'s own factor — a bottom-edge pull scales the top and inverts (P-ZB-22)');
-        if (/StepOverrideFactorBelowSet\(f\)/.test(zeTxt))
-          broken.push('the LINK drag writes BOTH factors again — the bottom edge comes back up under LINK (P-ZB-22)');
+        // P-ZB-23: the DRAG is independent — it writes the PRICE half only and
+        // NEVER a factor (a factor mid-drag moves shiftedCenter and the edge runs
+        // away from the hand). The factor is derived ON RELEASE in ZoneBandSettle.
+        const drag23 = bodyOf(zeLines, 'void ZoneBandDragApply(');
+        if (!drag23 || !/s_zbDragOff\s*=\s*off/.test(drag23.text))
+          broken.push('the drag no longer places an independent PRICE half — the edge cannot land exactly on the wick (P-ZB-23)');
+        if (drag23 && /ZoneBandSideFactorSet/.test(drag23.text))
+          broken.push('the drag writes a LINK factor mid-gesture — shiftedCenter moves and the edge runs off the hand (P-ZB-23)');
+        const settle23 = bodyOf(zeLines, 'void ZoneBandSettle(');
+        if (!settle23 || !/ZoneBandSideFactorSet\(s_zbSide,\s*fDerived\)/.test(settle23.text))
+          broken.push('the release no longer derives the LINK factor from the placed half — the ladder/opposite side never catch up (P-ZB-23)');
         const owner = bodyOf(linesOf(path.join(BIOTAK, 'ZoneBand_Owner.mqh')), 'void ZoneBandSideFactorSet(');
         if (!owner || !/if\(side > 0\) StepOverrideFactorSet\(f\);/.test(owner.text) ||
             !/else\s+StepOverrideFactorBelowSet\(f\);/.test(owner.text))
@@ -13252,8 +13254,9 @@ function main() {
       // tiling («زون ها خیلی باریکاند»). The ruler (P-ZB-19) is untouched.
       if (!/inpMidZoneHeightPercent\s*=\s*100\.0/.test(piTxt))
         broken.push('the shipped height default is not 100 % of the pattern step — the bands no longer tile the ladder (P-ZB-14b)');
-      if (!/inpZoneBandLink\s*=\s*false/.test(piTxt))
-        broken.push('the LINK STEP input default is not OFF (P-ZB-13)');
+      // P-ZB-23: LINK STEP ships ON by default (user: «استپ لینک پیش فرض فعال»).
+      if (!/inpZoneBandLink\s*=\s*true/.test(piTxt))
+        broken.push('the LINK STEP input default is not ON (P-ZB-23)');
     }
     const rtLines = linesOf(path.join(BIOTAK, 'Runtime_A.mqh'));
     const rtTxt = rtLines ? codeOf(rtLines) : '';
@@ -13263,6 +13266,11 @@ function main() {
         broken.push('FF_ZONE_LINK is gone — the link switch has no factory address (P-ZB-13)');
       if (!/RSSetNext\(p\s*\+\s*"ZL"/.test(rtTxt) || !/GlobalVariableCheck\(p\s*\+\s*"ZL"\)/.test(rtTxt))
         broken.push('the ZL key is not saved and loaded — the link switch forgets on re-attach (P-ZB-13)');
+      // P-ZB-23: a saved ZL=0 from an older build must migrate ON once, or the
+      // new ON default is silently overridden on every chart that had LINK off.
+      if (!/GlobalVariableCheck\(p\s*\+\s*"ZLM"\)/.test(rtTxt) ||
+          !/GlobalVariableSet\(p\s*\+\s*"ZL",\s*1\.0\)/.test(rtTxt))
+        broken.push('the ZL=0 migration is missing — old charts keep LINK off despite the new ON default (P-ZB-23)');
       // P-ZB-14b: the 33->100 migration is REINSTATED — a chart saved under the
       // old 33 default must load 100 and have its ZH key rewritten, or the fix
       // reads as «sometimes works». Guard the rewrite, not its absence.
