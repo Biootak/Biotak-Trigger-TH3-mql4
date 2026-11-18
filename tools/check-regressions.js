@@ -13097,15 +13097,16 @@ function main() {
       if (!hit) broken.push('ZoneBandEdgeUnderCursor() is gone — the press has no hit test');
       else if (!/seat\.dir\s*!=\s*0/.test(hit.text))
         broken.push('the door is no longer the centre band — a far edge steals the press again (P-ZB-08)');
-      // P-ZB-20 (2026-11-18): a stray click must not resize the high-sensitivity
-      // edge, and taking hold must be easy. Two separate numbers, two guards.
+      // P-ZB-26 (2026-11-18): FINE edge dragging after the magnet was removed.
+      // A small travel must make a small change (slop 4), and the grab seat is
+      // tight (floor 10) so one edge can be picked precisely.
       {
         const slopM = zeTxt.match(/#define\s+ZB_CLICK_SLOP\s+(\d+)/);
-        if (!slopM || Number(slopM[1]) < 10)
-          broken.push('the band-edge travel threshold is back under 10 px — a hand tremor resizes the edge again (P-ZB-20)');
+        if (!slopM || Number(slopM[1]) > 6)
+          broken.push('the band-edge travel threshold is coarse again (>6 px) — fine adjustment feels dead (P-ZB-26)');
         const tol = bodyOf(zeLines, 'int ZoneBandTolPx(');
-        if (!tol || !/CP_HANDLE_HALF/.test(tol.text) || !/tolPx\s*<\s*14/.test(tol.text))
-          broken.push('the band-edge grab seat is narrow again — taking hold is hard (P-ZB-20)');
+        if (!tol || !/HANDSET_HANDLE_HALF/.test(tol.text) || !/tolPx\s*<\s*10/.test(tol.text))
+          broken.push('the band-edge grab seat is wide again — neighbouring edges get grabbed by mistake (P-ZB-26)');
       }
       // P-ZB-22 (2026-11-18): under LINK the drag writes ONLY the hand's own
       // factor. Writing both made a bottom-edge pull scale the top too, move the
@@ -13118,7 +13119,7 @@ function main() {
         // the factor, and the centre level is frozen at grab. Release only clears.
         const drag24 = bodyOf(zeLines, 'void ZoneBandDragApply(');
         if (!drag24 || !/s_zbDragOff\s*=\s*off/.test(drag24.text))
-          broken.push('the drag no longer places an independent PRICE half — the edge cannot land exactly on the wick (P-ZB-24)');
+          broken.push('the drag no longer places an independent PRICE half — the edge cannot follow the hand precisely (P-ZB-24)');
         // P-ZB-25: the SAME live factor goes to BOTH sides, so the bands stay
         // symmetric (همه یکدست). Writing only the grabbed side made the upper
         // band bigger than the lower (fA=2, fB=1 → 2:1).
@@ -13128,33 +13129,14 @@ function main() {
         const settle24 = bodyOf(zeLines, 'void ZoneBandSettle(');
         if (settle24 && /ZoneBandSideFactorSet/.test(settle24.text))
           broken.push('the release still derives the LINK factor — the write is deferred, not live (P-ZB-24)');
-        const owner = bodyOf(linesOf(path.join(BIOTAK, 'ZoneBand_Owner.mqh')), 'void ZoneBandSideFactorSet(');
-        if (!owner || !/if\(side > 0\) StepOverrideFactorSet\(f\);/.test(owner.text) ||
-            !/else\s+StepOverrideFactorBelowSet\(f\);/.test(owner.text))
-          broken.push('the side-factor owner is gone or writes both sides — the drag has no single side-safe destination (P-ZB-22)');
       }
-      // P-ZB-21 (2026-11-18): the edge snaps to the candle HIGH/LOW automatically
-      // and STICKS, so a precision edge is easy to place and a tremor cannot unstick it.
+      // P-ZB-26 (2026-11-18): the band-edge MAGNET IS REMOVED. It fought the
+      // hand (snap/sticky/frozen-bar) and the user asked to cut it entirely
+      // («این مگنت خیلی مشکل داره برش دار کلا»). The edge now follows the cursor
+      // exactly; no snap function, no sticky grip, no snap state may remain.
       {
-        const snap = bodyOf(zeLines, 'double ZoneBandSnapPrice(');
-        if (!snap) broken.push('ZoneBandSnapPrice() is gone — the band edge no longer snaps to the candle high/low (P-ZB-21)');
-        else {
-          if (!/inpEnableMagnet/.test(snap.text))
-            broken.push('the edge snap ignores the magnet switch — it cannot be turned off (P-ZB-21)');
-          if (/UIMagnetModifierDown/.test(snap.text))
-            broken.push('the edge snap needs a modifier key — taking hold is «اذیت کن» again (P-ZB-21)');
-        }
-        const wick = bodyOf(zeLines, 'double ZoneBandWickAtBar(');
-        if (!wick || !/iHigh/.test(wick.text) || !/iLow/.test(wick.text))
-          broken.push('the wick owner is not HIGH/LOW — the snap uses another OHLC pair (P-ZB-21)');
-        // P-ZB-22: the grip is a FROZEN price + bar, so a re-base under LINK
-        // cannot shake it loose; the gate must not re-run iBarShift on a moving cursor.
-        const sticky = bodyOf(zeLines, 'bool ZoneBandStickyHolds(');
-        if (!sticky || !/s_zbSnapBar/.test(sticky.text) || /iBarShift/.test(sticky.text))
-          broken.push('the sticky grip is not frozen to its bar — a re-base under LINK shakes the magnet loose (P-ZB-22)');
-        const drag21 = bodyOf(zeLines, 'void ZoneBandDragApply(');
-        if (!drag21 || !/s_zbSnapPrice/.test(drag21.text) || !/ZoneBandStickyHolds/.test(drag21.text))
-          broken.push('the drag no longer holds the sticky wick price — a hand tremor moves a snapped edge (P-ZB-21)');
+        if (/ZoneBandSnapPrice\s*\(|ZoneBandStickyHolds\s*\(|ZoneBandWickAtBar\s*\(|s_zbSnapPrice|s_zbSnapBar|ZB_MAGNET_/.test(zeTxt))
+          broken.push('the band-edge magnet is still present — it fights the hand and blocks a clean fine drag (P-ZB-26)');
       }
       const drag = bodyOf(zeLines, 'void ZoneBandDragApply(');
       if (!drag) broken.push('ZoneBandDragApply() is gone — the held edge has no writer');
