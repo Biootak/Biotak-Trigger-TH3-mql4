@@ -114,6 +114,11 @@ bool ZoneBandArmed()
 {
     if(g_zoneBandDragLive) return false;                          // a gesture is already ours
     if(g_s1DragLive || g_customPriceLineDragging) return false;   // a higher claim owns the hand
+    // P-ZB-27 (2026-11-18): a BOX gesture (draw session, body/resize lock, or the
+    // terminal's own native box drag) owns the mouse — the band must not answer,
+    // or moving a box also resizes a band edge under it («باکس میخوام جابجا کنم
+    // این لبه زون هم نااگاه درگ میشه»).
+    if(BaseKnotGestureOwnsMouse()) return false;
     if(IsIndicatorHidden()) return false;
     if(ZoneBandSeatCount() <= 0) return false;
     return true;
@@ -512,6 +517,7 @@ void RoutZoneBandGesture(const int id, const long &lparam, const double &dparam,
         if(!pressEdge) return;
         if(ZoneBandSeatCount() <= 0) return;
         if(g_s1DragLive || g_customPriceLineDragging) return;
+        if(BaseKnotGestureOwnsMouse()) return;   // P-ZB-27: a box gesture owns the mouse
         if(UIPointerOverSurface(x, y)) return;
         if(ZoneBandClaim(x, y))
         {

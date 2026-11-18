@@ -1018,7 +1018,7 @@ One function over the ceiling stays whole and never grows.
   («همون لحظه بزرگ و کوچیک دیده نمیشه», the P-UI-52 trap with a new seat). Inverses
   killed (§6.14): `mutation_gate.py P-S1-SIDE-a P-S1-SIDE-b P-S1-SIDE-c P-ZB-08
   P-ZB-09 P-ZB-10 P-ZB-11 P-ZB-12 P-ZB-13 P-ZB-13b P-ZB-14b P-ZB-14b-mig P-ZB-15 P-ZB-15b P-ZB-16 P-ZB-16b
-  P-ZB-19 P-ZB-19b P-ZB-23c P-ZB-24a P-ZB-25b P-ZB-26a P-ZB-26b` — 24/24 KILLED, tree
+  P-ZB-19 P-ZB-19b P-ZB-23c P-ZB-24a P-ZB-25b P-ZB-26a P-ZB-26b P-ZB-27` — 25/25 KILLED, tree
   byte-identical (2026-11-17). P-ZB-16 (2026-11-17): under LINK ON the drag's RULER
   freezes at grab. The centre band's level is `centerPrice + stepSizes[0]*0.5`
   (LevelPipe_A:242-244,260) and `stepSizes` ride the factor the drag writes, so the
@@ -1049,7 +1049,12 @@ One function over the ceiling stays whole and never grows.
   edge is a HIGH-SENSITIVITY control, so the grab is generous (ZoneBandTolPx from
   CP_HANDLE_HALF, floor 14 px — «درگ کردنش سخته») while the press becomes a drag only
   after 12 px of travel (ZB_CLICK_SLOP, was 4 — «دست میخوره جابجا میشه»). The two
-  numbers are separate: a wide seat never turns a stray click into a resize. P-ZB-26
+  numbers are separate: a wide seat never turns a stray click into a resize. P-ZB-27
+  (2026-11-18): the band edge refuses while a BOX gesture owns the mouse
+  (`BaseKnotGestureOwnsMouse` = draw session OR body/resize lock OR the terminal's own
+  native box drag `s_bkDragId`) — without it the same travel that moved a box also
+  resized a band edge under it («باکس میخوام جابجا کنم این لبه زون هم نااگاه درگ
+  میشه»). P-ZB-26
   (2026-11-18): the band-edge MAGNET IS REMOVED ENTIRELY («این مگنت خیلی مشکل داره برش
   دار کلا») — the snap/sticky/frozen-bar machinery (`ZoneBandSnapPrice`,
   `ZoneBandStickyHolds`, `s_zbSnapPrice`, `s_zbSnapBar`) fought the hand and blocked a

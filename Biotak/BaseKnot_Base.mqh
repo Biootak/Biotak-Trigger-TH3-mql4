@@ -1285,6 +1285,11 @@ bool BaseKnotSessionActive() { return (g_bkState != BK_IDLE); }
 // every holder of the lock answers ONE query, and nobody restores it from under
 // a live gesture. Two bool reads; no writes of its own.
 bool BaseKnotViewOwned() { return (s_bkDragLock || g_bkState != BK_IDLE); }
+// P-ZB-27 (2026-11-18) — DOES A BOX GESTURE OWN THE MOUSE? «باکس میخوام جابجا کنم
+// این لبه زون هم نااگاه درگ میشه». `BaseKnotViewOwned` misses the terminal's own
+// native box drag (`s_bkDragId`) — the way a box is actually moved. This is the ONE
+// query a foreign surface asks: session, body/resize lock, OR a live native drag.
+bool BaseKnotGestureOwnsMouse() { return (g_bkState != BK_IDLE || s_bkDragLock || s_bkDragId != ""); }
 int  BaseKnotCount()         { return ArraySize(g_bkBoxes); }
 
 // UI side polls this after OnChartEventHandler to re-show the hidden menu.

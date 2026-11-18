@@ -13130,6 +13130,19 @@ function main() {
         if (settle24 && /ZoneBandSideFactorSet/.test(settle24.text))
           broken.push('the release still derives the LINK factor — the write is deferred, not live (P-ZB-24)');
       }
+      // P-ZB-27 (2026-11-18): a BOX gesture owns the mouse — the band must not
+      // answer, or moving a box also resizes a band edge under it.
+      {
+        const armed = bodyOf(zeLines, 'bool ZoneBandArmed(');
+        if (!armed || !/BaseKnotGestureOwnsMouse\(\)/.test(armed.text))
+          broken.push('the band-edge gate no longer asks whether a BOX gesture owns the mouse — moving a box also drags a band edge (P-ZB-27)');
+        const rout = bodyOf(zeLines, 'void RoutZoneBandGesture(');
+        if (!rout || !/BaseKnotGestureOwnsMouse\(\)/.test(rout.text))
+          broken.push('the band-edge claim no longer refuses while a box gesture owns the mouse (P-ZB-27)');
+        const own = bodyOf(linesOf(path.join(BIOTAK, 'BaseKnot_Base.mqh')), 'bool BaseKnotGestureOwnsMouse(');
+        if (!own || !/s_bkDragId\s*!=\s*""/.test(own.text))
+          broken.push('BaseKnotGestureOwnsMouse no longer covers the native box drag — the way a box is actually moved (P-ZB-27)');
+      }
       // P-ZB-26 (2026-11-18): the band-edge MAGNET IS REMOVED. It fought the
       // hand (snap/sticky/frozen-bar) and the user asked to cut it entirely
       // («این مگنت خیلی مشکل داره برش دار کلا»). The edge now follows the cursor

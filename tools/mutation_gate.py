@@ -7894,6 +7894,16 @@ MUTATIONS = [
         "expect": "[FAIL] P-ZB-08..19",
     },
     {
+        "id": "P-ZB-27",
+        "gate": "regression",
+        "rule": "the band edge refuses while a BOX gesture owns the mouse",
+        "what": "the box-ownership guard is removed - moving a box also drags the band edge under it (باکس جابجا کنم لبه زون هم درگ میشه)",
+        "file": "Biotak/EventHandlers_ZoneEdge.mqh",
+        "find": "    if(BaseKnotGestureOwnsMouse()) return false;\n",
+        "replace": "    // MUTATION: a box gesture no longer blocks the band\r\n",
+        "expect": "[FAIL] P-ZB-08..19",
+    },
+    {
         "id": "P-ZB-26a",
         "gate": "regression",
         "rule": "the band-edge drag has a FINE travel threshold (4 px)",
