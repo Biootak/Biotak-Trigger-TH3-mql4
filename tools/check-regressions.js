@@ -13085,20 +13085,19 @@ function main() {
       // ONLY behind the `ZoneBandLinkOn()` guard, and the OFF offset write must stay.
       const drag0 = bodyOf(zeLines, 'void ZoneBandDragApply(');
       const dTxt = drag0 ? drag0.text : '';
-      const writesFactor = /StepOverrideFactorSet\(/.test(zeTxt) || /StepOverrideFactorBelowSet\(/.test(zeTxt);
+      const writesFactor = /ZoneBandSideFactorSet\(/.test(zeTxt);
       // P-ZB-16: the drag now carries TWO ZoneBandLinkOn() reads (the frozen ruler
       // and the ON write branch), so "any guard present" is too weak - the guard must
-      // be the one WRAPPING the factor write.
-      if (writesFactor && !/if\(ZoneBandLinkOn\(\)\)\s*\{[^}]*StepOverrideFactorSet\(f\)/.test(dTxt))
-        broken.push('the band gesture writes the STEP without the LINK guard — one edge\'s drag moves the opposite edge of every band (P-ZB-07/P-ZB-13)');
-      // P-ZB-15: SYMMETRIC - the OFF path writes the held number to BOTH edges, and
-      // the ON path writes BOTH step factors, so the band/ladder resize as one picture.
+      // be the one WRAPPING the factor write. P-ZB-22: the write goes through the
+      // side-safe owner, never a bare StepOverrideFactorSet in this file.
+      if (writesFactor && !/if\(ZoneBandLinkOn\(\)\)\s*\{[^}]*ZoneBandSideFactorSet\(s_zbSide,\s*f\)/.test(dTxt))
+        broken.push('the band gesture writes the STEP without the LINK guard — one edge\'s drag moves the opposite edge of every band (P-ZB-07/P-ZB-13/P-ZB-22)');
+      // P-ZB-15: SYMMETRIC — with LINK OFF the held number goes to BOTH edges,
+      // so the band resizes as one picture. This stays; P-ZB-22 only changes the
+      // LINK-ON branch to write the hand's OWN factor (both factors was the bug).
       if (!/ZoneBandOffsetSet\(\+1,\s*off\)/.test(dTxt) ||
           !/ZoneBandOffsetSet\(-1,\s*off\)/.test(dTxt))
         broken.push('the OFF path no longer writes BOTH edges — the band stays lopsided after a drag (P-ZB-15)');
-      if (!/StepOverrideFactorSet\(f\)/.test(dTxt) ||
-          !/StepOverrideFactorBelowSet\(f\)/.test(dTxt))
-        broken.push('the ON path no longer writes BOTH step factors — the ladder stays lopsided under LINK (P-ZB-15)');
       const hit = bodyOf(zeLines, 'bool ZoneBandEdgeUnderCursor(');
       if (!hit) broken.push('ZoneBandEdgeUnderCursor() is gone — the press has no hit test');
       else if (!/seat\.dir\s*!=\s*0/.test(hit.text))
@@ -13113,6 +13112,19 @@ function main() {
         if (!tol || !/CP_HANDLE_HALF/.test(tol.text) || !/tolPx\s*<\s*14/.test(tol.text))
           broken.push('the band-edge grab seat is narrow again — taking hold is hard (P-ZB-20)');
       }
+      // P-ZB-22 (2026-11-18): under LINK the drag writes ONLY the hand's own
+      // factor. Writing both made a bottom-edge pull scale the top too, move the
+      // centre and bring the bottom edge back up («پایین میکشم بالا میره»).
+      {
+        if (!/ZoneBandSideFactorSet\(s_zbSide,\s*f\)/.test(zeTxt))
+          broken.push('the LINK drag no longer writes the hand\'s own factor — a bottom-edge pull scales the top and inverts (P-ZB-22)');
+        if (/StepOverrideFactorBelowSet\(f\)/.test(zeTxt))
+          broken.push('the LINK drag writes BOTH factors again — the bottom edge comes back up under LINK (P-ZB-22)');
+        const owner = bodyOf(linesOf(path.join(BIOTAK, 'ZoneBand_Owner.mqh')), 'void ZoneBandSideFactorSet(');
+        if (!owner || !/if\(side > 0\) StepOverrideFactorSet\(f\);/.test(owner.text) ||
+            !/else\s+StepOverrideFactorBelowSet\(f\);/.test(owner.text))
+          broken.push('the side-factor owner is gone or writes both sides — the drag has no single side-safe destination (P-ZB-22)');
+      }
       // P-ZB-21 (2026-11-18): the edge snaps to the candle HIGH/LOW automatically
       // and STICKS, so a precision edge is easy to place and a tremor cannot unstick it.
       {
@@ -13121,13 +13133,19 @@ function main() {
         else {
           if (!/inpEnableMagnet/.test(snap.text))
             broken.push('the edge snap ignores the magnet switch — it cannot be turned off (P-ZB-21)');
-          if (!/iHigh/.test(snap.text) || !/iLow/.test(snap.text))
-            broken.push('the edge snap is not to HIGH/LOW — it uses another OHLC pair (P-ZB-21)');
           if (/UIMagnetModifierDown/.test(snap.text))
             broken.push('the edge snap needs a modifier key — taking hold is «اذیت کن» again (P-ZB-21)');
         }
+        const wick = bodyOf(zeLines, 'double ZoneBandWickAtBar(');
+        if (!wick || !/iHigh/.test(wick.text) || !/iLow/.test(wick.text))
+          broken.push('the wick owner is not HIGH/LOW — the snap uses another OHLC pair (P-ZB-21)');
+        // P-ZB-22: the grip is a FROZEN price + bar, so a re-base under LINK
+        // cannot shake it loose; the gate must not re-run iBarShift on a moving cursor.
+        const sticky = bodyOf(zeLines, 'bool ZoneBandStickyHolds(');
+        if (!sticky || !/s_zbSnapBar/.test(sticky.text) || /iBarShift/.test(sticky.text))
+          broken.push('the sticky grip is not frozen to its bar — a re-base under LINK shakes the magnet loose (P-ZB-22)');
         const drag21 = bodyOf(zeLines, 'void ZoneBandDragApply(');
-        if (!drag21 || !/s_zbSnapPrice/.test(drag21.text))
+        if (!drag21 || !/s_zbSnapPrice/.test(drag21.text) || !/ZoneBandStickyHolds/.test(drag21.text))
           broken.push('the drag no longer holds the sticky wick price — a hand tremor moves a snapped edge (P-ZB-21)');
       }
       const drag = bodyOf(zeLines, 'void ZoneBandDragApply(');

@@ -318,6 +318,25 @@ void ZoneBandShapeReset()
 // and the panel so both resolve it top-down.
 bool ZoneBandLinkOn() { return g_zoneBandLink; }
 
+// P-ZB-22 (2026-11-18) — ONE SIDE'S FACTOR, READ AND WRITE. The band-edge drag
+// used to write the SAME factor to both sides, so dragging the bottom edge scaled
+// the top too, moved the centre level and brought the bottom edge back up
+// («پایین میکشم بالا میره»). The rung-1 handle already owns this exact rule
+// (EventHandlers_Objects P-S1-SIDE): the hand's side is the only destination.
+// These two are the ONE owner, shared by the drag and the scenario harness, so a
+// test of "only the hand's side moves" tests the very call the drag runs.
+double ZoneBandSideFactor(const int side)
+{
+   return (side > 0) ? StepOverrideFactor() : StepOverrideFactorBelow();
+}
+
+void ZoneBandSideFactorSet(const int side, const double f)
+{
+   if(!MathIsValidNumber(f) || f <= 0.0) return;
+   if(side > 0) StepOverrideFactorSet(f);
+   else         StepOverrideFactorBelowSet(f);
+}
+
 // P-ZB-13: the band half when LINK is ON rides the per-side factor; OFF returns the
 // base bit for bit (the P-ZB-10 F-free default). `side` +1 = top, -1 = bottom. The
 // guard degrades to the base, never to nothing (Touch rule 4).

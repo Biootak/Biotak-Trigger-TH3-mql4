@@ -206,6 +206,46 @@ void OnStart()
     ZbAssert("toggle OFF seeds top offset 9 (symmetric)", Near(g_zoneBandUpOff, 9.0));
     ZbAssert("toggle OFF seeds bot offset 9 (symmetric)", Near(g_zoneBandDownOff, 9.0));
 
+    // --- 12. P-ZB-22: the drag writes ONLY the hand's own side under LINK ---
+    // Reported: «لب پایین باند من میارم پایین بالا میره وقتی استپ لینک فعال هستش».
+    // The old drag wrote the SAME factor to both sides, so a bottom-edge pull
+    // scaled the top factor, moved the centre and brought the bottom edge back up.
+    // The one owner (ZoneBandSideFactorSet) must leave the other side bit-for-bit.
+    StepOverrideFactorSet(1.0);
+    StepOverrideFactorBelowSet(1.0);
+    ZoneBandSideFactorSet(-1, 1.7);   // hand drags the BOTTOM edge
+    ZbAssert("bottom drag moves the BOTTOM factor",
+             Near(ZoneBandSideFactor(-1), 1.7));
+    ZbAssert("bottom drag leaves the TOP factor untouched",
+             Near(ZoneBandSideFactor(+1), 1.0));
+    ZbAssert("bottom drag leaves the other factor's mirror untouched",
+             Near(StepOverrideFactor(), 1.0));
+
+    StepOverrideFactorSet(1.0);
+    StepOverrideFactorBelowSet(1.0);
+    ZoneBandSideFactorSet(+1, 2.3);   // hand drags the TOP edge
+    ZbAssert("top drag moves the TOP factor",
+             Near(ZoneBandSideFactor(+1), 2.3));
+    ZbAssert("top drag leaves the BOTTOM factor untouched",
+             Near(ZoneBandSideFactor(-1), 1.0));
+    ZbAssert("top drag leaves the other factor's mirror untouched",
+             Near(StepOverrideFactorBelow(), 1.0));
+
+    // --- 13. P-ZB-22: LINK half rides the SIDE's factor, not the other one ---
+    g_zoneBandLink = true;
+    StepOverrideFactorSet(2.0);
+    StepOverrideFactorBelowSet(3.0);
+    ZbAssert("LINK top half uses the top factor",
+             Near(ZoneBandLinkedHalf(10.0, +1), 20.0));
+    ZbAssert("LINK bottom half uses the bottom factor",
+             Near(ZoneBandLinkedHalf(10.0, -1), 30.0));
+    // A bottom-edge drag changes only the bottom half — the top half stays put.
+    ZoneBandSideFactorSet(-1, 4.0);
+    ZbAssert("bottom drag grows only the bottom half",
+             Near(ZoneBandLinkedHalf(10.0, -1), 40.0));
+    ZbAssert("bottom drag leaves the top half fixed (no inversion)",
+             Near(ZoneBandLinkedHalf(10.0, +1), 20.0));
+
     // --- restore the chart's own state ---
     ZoneBandSeatReset();
     g_zoneBandLink = savedLink;

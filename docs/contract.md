@@ -1018,7 +1018,7 @@ One function over the ceiling stays whole and never grows.
   («همون لحظه بزرگ و کوچیک دیده نمیشه», the P-UI-52 trap with a new seat). Inverses
   killed (§6.14): `mutation_gate.py P-S1-SIDE-a P-S1-SIDE-b P-S1-SIDE-c P-ZB-08
   P-ZB-09 P-ZB-10 P-ZB-11 P-ZB-12 P-ZB-13 P-ZB-13b P-ZB-14b P-ZB-14b-mig P-ZB-15 P-ZB-15b P-ZB-16 P-ZB-16b
-  P-ZB-19 P-ZB-19b P-ZB-20a P-ZB-20b` — 20/20 KILLED, tree
+  P-ZB-19 P-ZB-19b P-ZB-20a P-ZB-20b P-ZB-22a P-ZB-22b` — 22/22 KILLED, tree
   byte-identical (2026-11-17). P-ZB-16 (2026-11-17): under LINK ON the drag's RULER
   freezes at grab. The centre band's level is `centerPrice + stepSizes[0]*0.5`
   (LevelPipe_A:242-244,260) and `stepSizes` ride the factor the drag writes, so the
@@ -1056,4 +1056,12 @@ One function over the ceiling stays whole and never grows.
   proved rule, BaseKnotGripSnapPrice). Once snapped it STICKS to that wick while the
   hand stays inside the gate (`s_zbSnapPrice`), releasing only on a deliberate move to
   another candle — so a trembling hand cannot unstick a precision edge («دیگه اذیت کن
-  هم نباشه»). Top edge → HIGH, bottom edge → LOW.
+  هم نباشه»). Top edge → HIGH, bottom edge → LOW. P-ZB-22 (2026-11-18): under LINK the
+  drag writes ONLY the hand's own factor (`ZoneBandSideFactor`/`...Set`, the rung-1
+  handle's P-S1-SIDE rule) — writing both made a bottom-edge pull scale the top, move
+  the centre and bring the bottom edge back up («پایین میکشم بالا میره»). The magnet's
+  grip is a FROZEN price + bar (`s_zbSnapPrice`/`s_zbSnapBar`): the sticky test never
+  re-runs `iBarShift` on a moving cursor and never puts the LINK-moving level in its
+  gate, so a re-base cannot shake the snap loose («مگنت درست عمل نمیکنه»). Scenario
+  harness `tests/Biotak_ZoneEdgeMath_Test.mq4` proves each side's factor stays on its
+  own side and the opposite half is untouched.
