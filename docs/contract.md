@@ -1018,7 +1018,7 @@ One function over the ceiling stays whole and never grows.
   («همون لحظه بزرگ و کوچیک دیده نمیشه», the P-UI-52 trap with a new seat). Inverses
   killed (§6.14): `mutation_gate.py P-S1-SIDE-a P-S1-SIDE-b P-S1-SIDE-c P-ZB-08
   P-ZB-09 P-ZB-10 P-ZB-11 P-ZB-12 P-ZB-13 P-ZB-13b P-ZB-14b P-ZB-14b-mig P-ZB-15 P-ZB-15b P-ZB-16 P-ZB-16b
-  P-ZB-19 P-ZB-19b` — 18/18 KILLED, tree
+  P-ZB-19 P-ZB-19b P-ZB-20a P-ZB-20b` — 20/20 KILLED, tree
   byte-identical (2026-11-17). P-ZB-16 (2026-11-17): under LINK ON the drag's RULER
   freezes at grab. The centre band's level is `centerPrice + stepSizes[0]*0.5`
   (LevelPipe_A:242-244,260) and `stepSizes` ride the factor the drag writes, so the
