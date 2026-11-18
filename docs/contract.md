@@ -1049,4 +1049,11 @@ One function over the ceiling stays whole and never grows.
   edge is a HIGH-SENSITIVITY control, so the grab is generous (ZoneBandTolPx from
   CP_HANDLE_HALF, floor 14 px — «درگ کردنش سخته») while the press becomes a drag only
   after 12 px of travel (ZB_CLICK_SLOP, was 4 — «دست میخوره جابجا میشه»). The two
-  numbers are separate: a wide seat never turns a stray click into a resize.
+  numbers are separate: a wide seat never turns a stray click into a resize. P-ZB-21
+  (2026-11-18): the band edge snaps AUTOMATICALLY to the candle HIGH/LOW of the bar
+  under the cursor (no modifier — «سریع بچسبه»), gated by `inpEnableMagnet` and the
+  user's `inpMagnetSensitivityPips` converted to a clamped pixel gate (the box magnet's
+  proved rule, BaseKnotGripSnapPrice). Once snapped it STICKS to that wick while the
+  hand stays inside the gate (`s_zbSnapPrice`), releasing only on a deliberate move to
+  another candle — so a trembling hand cannot unstick a precision edge («دیگه اذیت کن
+  هم نباشه»). Top edge → HIGH, bottom edge → LOW.

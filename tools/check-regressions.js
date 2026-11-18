@@ -13113,6 +13113,23 @@ function main() {
         if (!tol || !/CP_HANDLE_HALF/.test(tol.text) || !/tolPx\s*<\s*14/.test(tol.text))
           broken.push('the band-edge grab seat is narrow again — taking hold is hard (P-ZB-20)');
       }
+      // P-ZB-21 (2026-11-18): the edge snaps to the candle HIGH/LOW automatically
+      // and STICKS, so a precision edge is easy to place and a tremor cannot unstick it.
+      {
+        const snap = bodyOf(zeLines, 'double ZoneBandSnapPrice(');
+        if (!snap) broken.push('ZoneBandSnapPrice() is gone — the band edge no longer snaps to the candle high/low (P-ZB-21)');
+        else {
+          if (!/inpEnableMagnet/.test(snap.text))
+            broken.push('the edge snap ignores the magnet switch — it cannot be turned off (P-ZB-21)');
+          if (!/iHigh/.test(snap.text) || !/iLow/.test(snap.text))
+            broken.push('the edge snap is not to HIGH/LOW — it uses another OHLC pair (P-ZB-21)');
+          if (/UIMagnetModifierDown/.test(snap.text))
+            broken.push('the edge snap needs a modifier key — taking hold is «اذیت کن» again (P-ZB-21)');
+        }
+        const drag21 = bodyOf(zeLines, 'void ZoneBandDragApply(');
+        if (!drag21 || !/s_zbSnapPrice/.test(drag21.text))
+          broken.push('the drag no longer holds the sticky wick price — a hand tremor moves a snapped edge (P-ZB-21)');
+      }
       const drag = bodyOf(zeLines, 'void ZoneBandDragApply(');
       if (!drag) broken.push('ZoneBandDragApply() is gone — the held edge has no writer');
       else {

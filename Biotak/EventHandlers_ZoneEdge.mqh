@@ -88,6 +88,7 @@ void ZoneBandDrop()
     if(!g_zoneBandDragLive) return;
     g_zoneBandDragLive = false;
     s_zbMoved = false;
+    s_zbSnapPrice = 0.0;   // P-ZB-21: the wick grip ends with the gesture
     CustomPriceDragLockOff();
     ZoneBandDotPark();
 }
@@ -224,6 +225,7 @@ bool ZoneBandClaim(const int x, const int y)
     s_zbGrabEdge  = edge;
     s_zbGrabMid   = level;          // the LEVEL, not the mid of the two edges
     s_zbGrabBase  = baseHalf;
+    s_zbSnapPrice = 0.0;            // P-ZB-21: a fresh grab starts unstuck
     s_zbSide      = side;
     s_zbGrabDir   = bandDir;
     s_zbGrabLStep = bandLStep;
@@ -244,6 +246,53 @@ bool ZoneBandClaim(const int x, const int y)
     return true;
 }
 
+// P-ZB-21 (2026-11-18) — SNAP THE EDGE TO THE CANDLE HIGH/LOW, AUTOMATIC AND STICKY.
+//
+// Asked for: «لبه ها رو بچسبنم به های و لو ها که دقت بالا بره ... سریع بچسبه ولی
+// دیگه اذیت کن هم نباشه». The box magnet (BaseKnotGripSnapPrice) already proves the
+// rule — nearest OHLC of the bar under the cursor, a PIXEL gate from the user's own
+// `inpMagnetSensitivityPips`, clamped so a snap stays local. Three differences here,
+// all from the report:
+//   * AUTOMATIC — no SHIFT. A band edge is a precision control; asking for a modifier
+//     every time is the «اذیت کن» the user is rejecting.
+//   * HIGH/LOW only (not open/close) — «های و لو ها». The side being dragged picks the
+//     eligible extreme: a top edge snaps to the bar's HIGH, a bottom edge to its LOW.
+//   * STICKY — once snapped, the edge HOLDS that wick while the hand jitters inside
+//     the gate (`s_zbSnapPrice`). It releases only when the hand clearly leaves the
+//     wick (beyond the gate), so a trembling hand cannot unstick it («دیگه اذیت نکن»)
+//     and it still follows a deliberate move to the next candle.
+// The snap is OFF when `inpEnableMagnet` is off, so the existing input is the switch.
+#define ZB_MAGNET_MIN_PX 6    // a hand cannot aim finer than this at any zoom
+#define ZB_MAGNET_MAX_PX 24   // ...and a snap must stay local (never across the candle)
+static double s_zbSnapPrice = 0.0;   // the wick the edge is STUCK to (0 = free)
+
+// The nearest eligible wick of the bar under the cursor, in pixels. Returns the
+// snapped price and writes `outPx` (the distance that fed the gate); 0.0 = no snap.
+double ZoneBandSnapPrice(const datetime t, const double price, const int side,
+                         double &outPx)
+{
+   outPx = -1.0;
+   if(!inpEnableMagnet || t <= 0 || price <= 0.0) return 0.0;
+   int shift = iBarShift(_Symbol, 0, t, false);
+   if(shift < 0) return 0.0;
+   double wick = (side > 0) ? iHigh(_Symbol, 0, shift) : iLow(_Symbol, 0, shift);
+   if(!(wick > 0.0) || !MathIsValidNumber(wick)) return 0.0;
+   int hx = 0, dy = 0, cx = 0, cy = 0;
+   if(!ChartTimePriceToXY(0, 0, t, price, hx, dy)) return 0.0;   // dy = the hand's y
+   if(!ChartTimePriceToXY(0, 0, t, wick, cx, cy)) return 0.0;   // cy = the wick's y
+   double pipPx = 0.0;
+   int px = 0, py = 0;
+   if(ChartTimePriceToXY(0, 0, t, price + BaseKnotPipSize(), px, py))
+      pipPx = MathAbs((double)(py - dy));
+   double gatePx = pipPx * (double)inpMagnetSensitivityPips;
+   if(gatePx < ZB_MAGNET_MIN_PX) gatePx = ZB_MAGNET_MIN_PX;
+   if(gatePx > ZB_MAGNET_MAX_PX) gatePx = ZB_MAGNET_MAX_PX;
+   double d = MathAbs((double)(cy - dy));
+   if(d > gatePx) return 0.0;   // the hand is clearly off the wick
+   outPx = d;
+   return wick;
+}
+
 // The held stream. ABSOLUTE from the cursor against the band's own level: the edge
 // lands exactly on the hand, so the error never accumulates.
 void ZoneBandDragApply(const int x, const int y)
@@ -255,6 +304,25 @@ void ZoneBandDragApply(const int x, const int y)
     int subW = 0; datetime curT = 0; double cursor = 0.0;
     if(!ChartXYToTimePrice(0, x, y, subW, curT, cursor)) return;
     if(!(cursor > 0.0) || !MathIsValidNumber(cursor)) return;
+    // P-ZB-21: snap the held price to the candle HIGH/LOW (automatic, sticky).
+    // STICKY first: if the edge is already stuck to a wick and the hand is still
+    // within the gate of that wick, keep the wick price regardless of jitter. Only
+    // a hand that clearly leaves it (snapPx == 0) frees the edge to re-snap.
+    if(s_zbSnapPrice > 0.0)
+    {
+       double stuckPx = -1.0;
+       double stuck = ZoneBandSnapPrice(curT, s_zbSnapPrice, s_zbSide, stuckPx);
+       if(stuck > 0.0)
+          cursor = s_zbSnapPrice;   // still on the wick — hold it, ignore the tremor
+       else
+          s_zbSnapPrice = 0.0;      // hand left the wick — release, re-snap below
+    }
+    if(s_zbSnapPrice <= 0.0)
+    {
+       double snapPx = -1.0;
+       double snap = ZoneBandSnapPrice(curT, cursor, s_zbSide, snapPx);
+       if(snap > 0.0) { cursor = snap; s_zbSnapPrice = snap; }
+    }
     // P-ZB-09 (2026-11-16): THE LEVEL IS READ LIVE, every event. The grab froze
     // `s_zbGrabMid`, but the paint draws the band around its CURRENT level - and
     // the level is ATR-fed, so a re-measure mid-gesture moves it under the hand.
@@ -395,6 +463,7 @@ void ZoneBandSettle()
     if(!g_zoneBandDragLive) return;
     g_zoneBandDragLive = false;
     s_zbMoved = false;
+    s_zbSnapPrice = 0.0;           // P-ZB-21: release the wick grip
     CustomPriceDragLockOff();      // the view is the user's again (idempotent)
     g_redrawTHLevelsNeeded = true;
     CustomPriceDragFrame(false);
