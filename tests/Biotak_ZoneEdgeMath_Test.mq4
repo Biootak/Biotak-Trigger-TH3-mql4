@@ -246,36 +246,41 @@ void OnStart()
     ZbAssert("bottom drag leaves the top half fixed (no inversion)",
              Near(ZoneBandLinkedHalf(10.0, +1), 20.0));
 
-    // --- 14. P-ZB-23: INDEPENDENT while dragging, LINKED on release ---
-    // The drag places a PRICE half (off) and does NOT touch any factor, so the
-    // centre level (center + stepSizes[0]*0.5) cannot move under the hand. On
-    // release the factor is derived from that half against the FROZEN base,
-    // and only the hand's own side changes. Test the exact settle arithmetic.
+    // --- 14. P-ZB-24: LINK factor is written LIVE during the drag ---
+    // The drag places a PRICE half (off) AND writes the hand's own factor in the
+    // same frame, so the ladder and the opposite side move WHILE dragging
+    // («سطوح ریل تایم ... همون لحظه درگ»). The painted edge comes from the
+    // offset, so the live factor write cannot move the grabbed edge. Test the
+    // exact live arithmetic and the side safety it must keep.
     {
         double dragOff = 18.0;      // the half the hand placed (on the wick)
         double dragBase = 10.0;     // the base frozen at grab
-        double fDerived = dragOff / dragBase;
-        ZbAssert("settle derives factor from placed half / frozen base",
-                 Near(fDerived, 1.8));
-        // hand took the BOTTOM edge: only the bottom factor moves
+        double fLive = dragOff / dragBase;
+        ZbAssert("live factor = placed half / frozen base", Near(fLive, 1.8));
+        // hand took the BOTTOM edge: only the bottom factor moves, immediately
         StepOverrideFactorSet(1.0);
         StepOverrideFactorBelowSet(1.0);
-        ZoneBandSideFactorSet(-1, fDerived);
-        ZbAssert("bottom settle leaves top factor untouched",
+        ZoneBandSideFactorSet(-1, fLive);
+        ZbAssert("live bottom write leaves top factor untouched",
                  Near(ZoneBandSideFactor(+1), 1.0));
-        ZbAssert("bottom settle sets bottom factor to derived",
+        ZbAssert("live bottom write sets bottom factor at once",
                  Near(ZoneBandSideFactor(-1), 1.8));
-        // the painted bottom half now equals the half the hand placed
-        ZbAssert("bottom settle paints the placed half (no overshoot)",
+        // the ladder's bottom half now equals the half the hand placed
+        ZbAssert("live bottom paints the placed half (no overshoot)",
                  Near(ZoneBandLinkedHalf(dragBase, -1), dragOff));
         // hand took the TOP edge: only the top factor moves
         StepOverrideFactorSet(1.0);
         StepOverrideFactorBelowSet(1.0);
-        ZoneBandSideFactorSet(+1, fDerived);
-        ZbAssert("top settle leaves bottom factor untouched",
+        ZoneBandSideFactorSet(+1, fLive);
+        ZbAssert("live top write leaves bottom factor untouched",
                  Near(ZoneBandSideFactor(-1), 1.0));
-        ZbAssert("top settle paints the placed half (no overshoot)",
+        ZbAssert("live top paints the placed half (no overshoot)",
                  Near(ZoneBandLinkedHalf(dragBase, +1), dragOff));
+        // a still hand (no travel) writes nothing: f stays 1.0
+        StepOverrideFactorSet(1.0);
+        StepOverrideFactorBelowSet(1.0);
+        ZbAssert("no-travel drag writes no factor",
+                 Near(ZoneBandSideFactor(+1), 1.0) && Near(ZoneBandSideFactor(-1), 1.0));
     }
 
     // --- restore the chart's own state ---

@@ -450,6 +450,25 @@ void ZoneBandDragApply(const int x, const int y)
     {
         ZoneBandOffsetSet(+1, off);
         ZoneBandOffsetSet(-1, off);
+        // P-ZB-24 (2026-11-18) — LIVE LINK: write the hand's own factor IN THE
+        // SAME FRAME so the ladder and the opposite side move WHILE dragging
+        // («باید سطوح ریل تایم تغییر بکنه ... همون لحظه درگ»), not on release.
+        // This is safe NOW because the band's edge is painted from the PRICE
+        // offset above (RenderZones: zbUpOff/zbDnOff), NOT from the factor — so
+        // writing the factor cannot move the grabbed edge off the hand. The
+        // centre level is frozen at grab (s_zbGrabMid), so shiftedCenter cannot
+        // feed back into this gesture either. The factor only re-rates the
+        // LADDER (sizes[i] = natural * factor) and the opposite side's half.
+        if(ZoneBandLinkOn() && s_zbDragBase > 0.0 && MathIsValidNumber(s_zbDragBase))
+        {
+            double fLive = off / s_zbDragBase;
+            if(MathIsValidNumber(fLive) && fLive > 0.0)
+            {
+                double fNow = ZoneBandSideFactor(s_zbSide);
+                if(MathAbs(fLive - fNow) > 0.0005)
+                    ZoneBandSideFactorSet(s_zbSide, fLive);
+            }
+        }
     }
     if(moved)
     {
@@ -467,7 +486,9 @@ void ZoneBandDragApply(const int x, const int y)
                               " off=" + DoubleToString(off, GetCachedDigits()) +
                               " up=" + DoubleToString(ZoneBandUpOffset(), GetCachedDigits()) +
                               " dn=" + DoubleToString(ZoneBandDownOffset(), GetCachedDigits()) +
-                              " sym=1 independent=1" +
+                              " sym=1 live=1" +
+                              " f=" + DoubleToString(StepOverrideFactor(), 5) +
+                              " fb=" + DoubleToString(StepOverrideFactorBelow(), 5) +
                               " lvl=" + DoubleToString(levelNow, GetCachedDigits()) +
                               " live=" + DoubleToString(levelLive, GetCachedDigits()) +
                               " snap=" + DoubleToString(s_zbSnapPrice, GetCachedDigits()) +
@@ -508,23 +529,10 @@ void ZoneBandSettle()
     s_zbSnapBar   = -1;
     CustomPriceDragLockOff();      // the view is the user's again (idempotent)
 
-    // P-ZB-23 — LINK UPON APPLY: the drag placed the edge INDEPENDENTLY (a price
-    // half, `s_zbDragOff`). Now derive the hand's own factor from that half against
-    // the frozen base, so the ladder and the opposite side catch up in ONE frame.
-    // Only the grabbed side's factor moves (P-ZB-22); the other side is untouched.
-    // A no-op drag (off/base never set) changes nothing.
-    double fDerived = 0.0;
-    if(ZoneBandLinkOn() && s_zbDragOff > 0.0 && s_zbDragBase > 0.0 &&
-       MathIsValidNumber(s_zbDragOff) && MathIsValidNumber(s_zbDragBase))
-    {
-        fDerived = s_zbDragOff / s_zbDragBase;
-        if(MathIsValidNumber(fDerived) && fDerived > 0.0)
-        {
-            double fNow = ZoneBandSideFactor(s_zbSide);
-            if(MathAbs(fDerived - fNow) > 0.0005)
-                ZoneBandSideFactorSet(s_zbSide, fDerived);
-        }
-    }
+    // P-ZB-24: the LINK factor is now written LIVE inside ZoneBandDragApply, so
+    // the ladder and the opposite side already moved during the gesture. Release
+    // only clears the gesture's scratch state — no deferred write, no second
+    // repaint cause. A no-op drag wrote nothing and changes nothing.
     s_zbDragOff  = 0.0;
     s_zbDragBase = 0.0;
 
@@ -538,7 +546,7 @@ void ZoneBandSettle()
                       " dn=" + DoubleToString(ZoneBandDownOffset(), GetCachedDigits()) +
                       " f=" + DoubleToString(StepOverrideFactor(), 5) +
                       " fb=" + DoubleToString(StepOverrideFactorBelow(), 5) +
-                      " derived=" + DoubleToString(fDerived, 5));
+                      " live=1");
     #endif
 }
 

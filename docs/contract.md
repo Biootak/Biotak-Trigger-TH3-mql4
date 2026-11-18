@@ -1018,7 +1018,7 @@ One function over the ceiling stays whole and never grows.
   («همون لحظه بزرگ و کوچیک دیده نمیشه», the P-UI-52 trap with a new seat). Inverses
   killed (§6.14): `mutation_gate.py P-S1-SIDE-a P-S1-SIDE-b P-S1-SIDE-c P-ZB-08
   P-ZB-09 P-ZB-10 P-ZB-11 P-ZB-12 P-ZB-13 P-ZB-13b P-ZB-14b P-ZB-14b-mig P-ZB-15 P-ZB-15b P-ZB-16 P-ZB-16b
-  P-ZB-19 P-ZB-19b P-ZB-20a P-ZB-20b P-ZB-22a P-ZB-22b P-ZB-23a P-ZB-23b P-ZB-23c` — 25/25 KILLED, tree
+  P-ZB-19 P-ZB-19b P-ZB-20a P-ZB-20b P-ZB-22a P-ZB-22b P-ZB-23c P-ZB-24a P-ZB-24b` — 25/25 KILLED, tree
   byte-identical (2026-11-17). P-ZB-16 (2026-11-17): under LINK ON the drag's RULER
   freezes at grab. The centre band's level is `centerPrice + stepSizes[0]*0.5`
   (LevelPipe_A:242-244,260) and `stepSizes` ride the factor the drag writes, so the
@@ -1071,5 +1071,12 @@ One function over the ceiling stays whole and never grows.
   release `ZoneBandSettle` derives only the hand's own factor from `dragOff/dragBase`,
   so the ladder and the opposite side catch up in one settled frame. This is the
   architecture the user asked for: independent where needed, dependency applied when
-  the edit is done. LINK STEP now ships ON by default (ZL=0 from an older build
-  migrates ON once under stamp ZLM).
+  the edit is done. P-ZB-24 (2026-11-18): the user then required the levels to move
+  IN REAL TIME during the drag («باید سطوح ریل تایم تغییر بکنه ... همون لحظه درگ»),
+  not after release. The LINK factor is now written LIVE inside ZoneBandDragApply
+  (`fLive = off / frozen base`, hand's own side only); ZoneBandSettle only clears
+  scratch state. This is safe because the painted edge comes from the PRICE offset
+  (RenderZones zbUpOff/zbDnOff), not the factor, and the centre level is frozen at
+  grab — so the live factor re-rates the LADDER and the opposite side without ever
+  moving the grabbed edge off the hand. LINK STEP ships ON by default (ZL=0 from an
+  older build migrates ON once under stamp ZLM).

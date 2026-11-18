@@ -13111,17 +13111,19 @@ function main() {
       // factor. Writing both made a bottom-edge pull scale the top too, move the
       // centre and bring the bottom edge back up («پایین میکشم بالا میره»).
       {
-        // P-ZB-23: the DRAG is independent — it writes the PRICE half only and
-        // NEVER a factor (a factor mid-drag moves shiftedCenter and the edge runs
-        // away from the hand). The factor is derived ON RELEASE in ZoneBandSettle.
-        const drag23 = bodyOf(zeLines, 'void ZoneBandDragApply(');
-        if (!drag23 || !/s_zbDragOff\s*=\s*off/.test(drag23.text))
-          broken.push('the drag no longer places an independent PRICE half — the edge cannot land exactly on the wick (P-ZB-23)');
-        if (drag23 && /ZoneBandSideFactorSet/.test(drag23.text))
-          broken.push('the drag writes a LINK factor mid-gesture — shiftedCenter moves and the edge runs off the hand (P-ZB-23)');
-        const settle23 = bodyOf(zeLines, 'void ZoneBandSettle(');
-        if (!settle23 || !/ZoneBandSideFactorSet\(s_zbSide,\s*fDerived\)/.test(settle23.text))
-          broken.push('the release no longer derives the LINK factor from the placed half — the ladder/opposite side never catch up (P-ZB-23)');
+        // P-ZB-24: the edge is placed as an independent PRICE half AND the LINK
+        // factor is written LIVE in the same frame — the ladder and the opposite
+        // side move WHILE dragging («سطوح ریل تایم ... همون لحظه درگ»). This is
+        // safe because the painted edge comes from the offset (RenderZones), not
+        // the factor, and the centre level is frozen at grab. Release only clears.
+        const drag24 = bodyOf(zeLines, 'void ZoneBandDragApply(');
+        if (!drag24 || !/s_zbDragOff\s*=\s*off/.test(drag24.text))
+          broken.push('the drag no longer places an independent PRICE half — the edge cannot land exactly on the wick (P-ZB-24)');
+        if (!drag24 || !/ZoneBandSideFactorSet\(s_zbSide,\s*fLive\)/.test(drag24.text))
+          broken.push('the drag no longer writes the LINK factor live — the ladder/opposite side wait until release (P-ZB-24)');
+        const settle24 = bodyOf(zeLines, 'void ZoneBandSettle(');
+        if (settle24 && /ZoneBandSideFactorSet/.test(settle24.text))
+          broken.push('the release still derives the LINK factor — the write is deferred, not live (P-ZB-24)');
         const owner = bodyOf(linesOf(path.join(BIOTAK, 'ZoneBand_Owner.mqh')), 'void ZoneBandSideFactorSet(');
         if (!owner || !/if\(side > 0\) StepOverrideFactorSet\(f\);/.test(owner.text) ||
             !/else\s+StepOverrideFactorBelowSet\(f\);/.test(owner.text))
