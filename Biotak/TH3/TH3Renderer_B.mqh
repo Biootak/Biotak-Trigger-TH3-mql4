@@ -1286,7 +1286,17 @@ void DrawABCDPattern(string mainObjName, datetime tA, double pA, datetime tB, do
     // 33% and the chart threw a band twice that. Now the drawn band IS the
     // percentage of the step, both halves come from one number, and the label
     // states the height it draws.
-    double zoneHalfWidth = baseUnit * zoneHeightPercent * 0.5;
+    // P-TH3-BAND-03 (2026-11-19) — THE TH3 BAND IS THE B BOX, NOT 33% OF THE STEP.
+    // MEASURED 2026-11-19 GBPUSD,M5 (screenshot 09:20): the B box was 2.8p (P) while
+    // every TH3 zone band drew 5.5 x 33% = 1.8p — two different bands on one chart,
+    // which is the report «اندازه باکس های th3 tools چرا اندازه زون باکس B نیست».
+    // The level family's own law is the answer: a 100% band IS P (contract.md:1039,
+    // ZoneBand_Owner:170), and the box draws exactly that band. So when the box is
+    // set its height IS the band — the percent row cannot shrink it below the box.
+    // 0 = OFF keeps the percent law unchanged (the shipped 33% look).
+    double zoneHalfWidth = (baseSize > 0.0)
+                           ? (baseSize * 0.5)
+                           : (baseUnit * zoneHeightPercent * 0.5);
     // P-TH3-ZONE-04: how many zone objects this pass BUILT. The census below
     // prints it, so a report can tell «drawn once» from «rebuilt every tick».
     int zoneBornThisPass = 0;

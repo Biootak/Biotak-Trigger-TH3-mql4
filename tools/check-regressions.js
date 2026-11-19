@@ -13287,7 +13287,15 @@ function main() {
         if (!rBody || !/if\s*\(\s*baseSize\s*>\s*0\.0\s*\)\s*\{\s*baseUnit\s*=\s*2\.0\s*\*\s*baseSize;/.test(rBody.text))
           broken.push('the TH3 rungs do not take the B box as baseUnit — the box is a band = P, so the step must be S=2P, not 4P (P-TH3-BAND-01)');
       }
-      // P-ZB-26 (2026-11-18): the band-edge MAGNET IS REMOVED. It fought the
+      // P-TH3-BAND-03 (2026-11-19): WHEN THE B BOX IS SET, THE TH3 BAND IS THE BOX.
+      // A 100% band IS P (contract.md:1039, ZoneBand_Owner:170) and the box draws
+      // exactly that band (TH3Tool_Band:109), so the percent row must not shrink
+      // the band below the box. MEASURED GBPUSD,M5 09:20: box 2.8p vs band 1.8p.
+      {
+        const r3 = linesOf(path.join(BIOTAK, 'TH3', 'TH3Renderer_B.mqh')).join('\n');
+        if (!/baseSize\s*>\s*0\.0\s*\)\s*\?\s*\(baseSize\s*\*\s*0\.5\)/.test(r3))
+          broken.push('the TH3 zone band still uses the percent row even when the B box is set — two different bands on one chart (P-TH3-BAND-03)');
+      }      // P-ZB-26 (2026-11-18): the band-edge MAGNET IS REMOVED. It fought the
       // hand (snap/sticky/frozen-bar) and the user asked to cut it entirely
       // («این مگنت خیلی مشکل داره برش دار کلا»). The edge now follows the cursor
       // exactly; no snap function, no sticky grip, no snap state may remain.
