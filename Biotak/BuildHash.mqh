@@ -12,13 +12,13 @@
 //|                                                                   |
 //| same tree -> same hash ; any edit -> a different hash              |
 //|                                                                   |
-//| files=485 hash=f974b835df7403d4
+//| files=485 hash=f2477d83b3b032fb
 //+------------------------------------------------------------------+
 #ifndef TH3_BUILD_HASH_MQH
 #define TH3_BUILD_HASH_MQH
 
-#define TH3_SRC_HASH   "f974b835df7403d4"   // full identity, printed in the log
-#define TH3_SRC_SHORT  "f974b835"           // the 8-char stamp the panel chip shows
+#define TH3_SRC_HASH   "f2477d83b3b032fb"   // full identity, printed in the log
+#define TH3_SRC_SHORT  "f2477d83"           // the 8-char stamp the panel chip shows
 #define TH3_SRC_FILES  485                // files covered by the hash
 
 #endif // TH3_BUILD_HASH_MQH

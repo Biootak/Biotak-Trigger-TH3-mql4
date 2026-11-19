@@ -259,17 +259,55 @@ void HandsetMarkersRide()
 // terminal delivers on the PRESS — the measured twin transport — answers nothing
 // and the real release still decides.
 //==============================================================================
+// P-UI-228 (2026-11-19): THE REVEAL HIT TEST IS THE CIRCLE'S OWN RECT, NOT THE
+// LINE'S PRICE BAND. Reported: «بعضی وقتا هرچی کلیک میکنم اون دایره سبز میمونه».
+// The line is never painted (P-UI-98p), so `CustomPriceGrabAt` answers TRUE for
+// the WHOLE chart width inside ~10 px of the line's price. A click far from the
+// circle but on that invisible row was read as "on the marker" and the drop
+// owner returned without parking it — the "sometimes" was just where the click
+// landed vertically. The circle is painted at the chart's horizontal middle
+// with its own raster half (HandsetHandleAt, GlobalVariables.mqh:242), so the
+// reveal asks THAT rect: the same seat the paint writes, never a second grid
+// (Touch rule 7). The drag's own claim still uses the full price band — only
+// this reveal latch is narrowed.
+bool CustomPriceMarkerHit(const int x, const int y)
+{
+    if(!g_customPriceLineCreated) return false;
+    int w = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS, 0);
+    int h = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS, 0);
+    double pmax = ChartGetDouble(0, CHART_PRICE_MAX);
+    double pmin = ChartGetDouble(0, CHART_PRICE_MIN);
+    if(w <= 0 || h <= 0 || !(pmax > pmin)) return false;
+    double price = ObjectGetDouble(0, g_customPriceHorizontalLineName, OBJPROP_PRICE, 0);
+    if(!(price > 0.0) || !MathIsValidNumber(price)) return false;
+    int cy = (int)(((pmax - price) / (pmax - pmin)) * (double)h);
+    int cx = w / 2;                       // HandsetHandleAt's own X
+    int half = CP_HANDLE_HALF;            // the 19 px raster's own half
+    return (MathAbs(x - cx) <= half && MathAbs(y - cy) <= half);
+}
+
 bool HandsetMarkerRevealAt(const int x, const int y)
 {
-    if(g_customPriceLineCreated && CustomPriceGrabAt(x, y))
+    if(g_customPriceLineCreated)
     {
-        if(!g_cpHandleShown)
+        // TWO questions, not one (P-UI-228):
+        //   * the circle is UP -> only a click on the circle's OWN rect keeps it;
+        //     a click elsewhere parks it, even when it lands on the invisible
+        //     line's price band (that band is the "sometimes it stays" bug).
+        //   * the circle is PARKED -> the line's price band is the only affordance
+        //     left (P-UI-98p), so a click on that row reveals it again.
+        bool onCircle = CustomPriceMarkerHit(x, y);
+        bool keep = g_cpHandleShown ? onCircle : CustomPriceGrabAt(x, y);
+        if(keep)
         {
-            g_cpHandleShown = true;
-            CustomPriceMarkerSync();
-            ThrottledChartRedraw();
+            if(!g_cpHandleShown)
+            {
+                g_cpHandleShown = true;
+                CustomPriceMarkerSync();
+                ThrottledChartRedraw();
+            }
+            return true;   // the placement's own click: nothing is dropped
         }
-        return true;   // the placement's own row: the click belongs to it
     }
     string row = "";
     if(Step1HandleUnderCursor(x, y, row))
@@ -297,7 +335,15 @@ void HandsetRevealDropOnForeignClick(const int x, const int y)
     // edge, and `shown` is false exactly then. The two hit tests are the price.
     if(HandsetMarkerRevealAt(x, y)) return;           // a marker's own click: nothing is dropped
     if(!g_cpHandleShown && !g_s1HandleShown) return;  // nothing revealed: nothing to drop
-    if(g_cpLineArmed) g_cpHandleShown = false;        // P-UI-225: a SET line keeps its ONLY face
+    // P-UI-227 (2026-11-18): THE GREEN CIRCLE IS A PURE REVEAL LATCH. The user's
+    // order: «وقتی بیرون از ناحیه کلیک میکنم یعنی دیگه بهش نیازی ندارم و باید دایره
+    // سبز بره و وقتی روش کلیک کردم دوباره بیاد». A click OUTSIDE the line means
+    // "I do not need it" — park it unconditionally, ARMED or SET. P-UI-225 had it
+    // park only when armed, so a SET line's circle stayed for ever. The line is
+    // never painted (P-UI-98p), so hiding the face must NOT change the armed/set
+    // state: a click on the parked row still re-arms (CustomPriceRearmClickAt),
+    // and HandsetMarkerRevealAt shows the circle again on that same click.
+    g_cpHandleShown = false;
     g_s1HandleShown = false;
     HandsetMarkersRide();   // one ride parks the green dot and both red circles
     ThrottledChartRedraw();

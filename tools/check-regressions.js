@@ -11518,8 +11518,17 @@ function main() {
           broken.push(`${t.tag}: the SET commit parks the green circle — the placement is left with no face to click`);
       }
       const drop = bodyOf(t.cp, 'void HandsetRevealDropOnForeignClick(');
-      if (!drop || !/if\(g_cpLineArmed\) g_cpHandleShown = false;/.test(drop.text))
-        broken.push(`${t.tag}: a chart click clears the SET line's only face again — nothing is left to aim at`);
+      if (!drop || !/^\s*g_cpHandleShown = false;\s*\r?\n\s*g_s1HandleShown = false;/m.test(drop.text))
+        broken.push(`${t.tag}: P-UI-227 a chart click outside the line does NOT park the green circle — the user said "no longer needed"`);
+      // P-UI-228 (2026-11-19): while the circle is SHOWN, only its OWN rect keeps
+      // it — not the invisible line's whole-width price band. The parked state
+      // still reveals from that band. One owner, both trees.
+      const reveal = bodyOf(t.cp, 'bool HandsetMarkerRevealAt(');
+      if (!reveal || !/g_cpHandleShown\s*\?\s*onCircle\s*:\s*CustomPriceGrabAt\(/.test(reveal.text))
+        broken.push(`${t.tag}: P-UI-228 the reveal uses the line's price band while the circle is shown — a click far from the circle never parks it ("sometimes it stays")`);
+      const hit = bodyOf(t.cp, 'bool CustomPriceMarkerHit(');
+      if (!hit || !/CHART_WIDTH_IN_PIXELS/.test(hit.text) || !/CP_HANDLE_HALF/.test(hit.text))
+        broken.push(`${t.tag}: P-UI-228 the marker hit test is not the circle's own rect at the chart's middle`);
       // 3 — the re-arm click is SPENT: the armed SET branch reads the stamp.
       const rcode = codeOf(t.rout);
       const setAt = rcode.indexOf('g_cpSetPending = sparam;');
@@ -11549,7 +11558,7 @@ function main() {
     if (broken.length)
       failures.push('P-UI-225: ' + broken.join('; ') + ' (EventHandlers_CustomPrice/_Objects/_Router MT4, EventHandlers.mqh MT5)');
     else
-      console.log('[PASS] P-UI-225 a SET handset is ONE click from armed on both trees: the re-arm carries no double test, SET keeps its green circle, the click that frees the line cannot set it back (350 ms stamp), and a SET rung-1 row wakes the same way');
+      console.log('[PASS] P-UI-225/227 a SET handset is ONE click from armed on both trees: the re-arm carries no double test, SET keeps its green circle when committed, a chart click OUTSIDE parks the circle unconditionally (P-UI-227), the click that frees the line cannot set it back (350 ms stamp), and a SET rung-1 row wakes the same way');
   }
 
   // P-DEL-BULK (2026-11-01, user: «اندیکاتور هنگ میکنه چرا چارت و غیره ببین کجا نشتی
@@ -13142,6 +13151,13 @@ function main() {
         const own = bodyOf(linesOf(path.join(BIOTAK, 'BaseKnot_Base.mqh')), 'bool BaseKnotGestureOwnsMouse(');
         if (!own || !/s_bkDragId\s*!=\s*""/.test(own.text))
           broken.push('BaseKnotGestureOwnsMouse no longer covers the native box drag — the way a box is actually moved (P-ZB-27)');
+      }
+      // P-ZB-28 (2026-11-19): the band edge is a CUSTOM-PRICE-ONLY surface. The
+      // single gate in ZoneBandArmed answers claim, hover and gesture together.
+      {
+        const armed = bodyOf(zeLines, 'bool ZoneBandArmed(');
+        if (!armed || !/g_thStartPointType\s*!=\s*TH_START_POINT_CUSTOM_PRICE/.test(armed.text))
+          broken.push('the band edge answers outside custom-price mode — the dot is a handle with no ladder to move (P-ZB-28)');
       }
       // P-ZB-26 (2026-11-18): the band-edge MAGNET IS REMOVED. It fought the
       // hand (snap/sticky/frozen-bar) and the user asked to cut it entirely

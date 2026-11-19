@@ -1,4 +1,4 @@
-﻿// EventHandlers_ZoneEdge.mqh - P-ZB-01 (2026-11-16), reshaped by P-ZB-04..06.
+// EventHandlers_ZoneEdge.mqh - P-ZB-01 (2026-11-16), reshaped by P-ZB-04..06.
 //
 // THE ZONE BAND IS THE USER'S, AND THE HAND IS THE CONTROL.
 //
@@ -112,6 +112,16 @@ void ZoneBandDrop()
 // turned off all have none, and the hit test needs no second visibility opinion.
 bool ZoneBandArmed()
 {
+    // P-UI-226: the placement lock freezes the band edge AND its blue dot. Both
+    // the claim (ZoneBandEdgeUnderCursor) and the hover (ZoneBandHoverSync) already
+    // ask this one gate, so a single refusal here keeps the two surfaces in step.
+    if(g_customPriceLocked) return false;
+    // P-ZB-28 (2026-11-19): THE BAND EDGE IS A CUSTOM-PRICE-ONLY SURFACE. The user's
+    // order: «این لبه زون وقتی فعال باشه که خط کاستوم پرایس فعال باشه اوکی». The band
+    // family is drawn from the custom price anchor, so outside that mode the dot is a
+    // handle with no ladder to move — a control the user can grab that does nothing.
+    // One gate here answers all three readers (claim, hover, gesture); no second test.
+    if(g_thStartPointType != TH_START_POINT_CUSTOM_PRICE) return false;
     if(g_zoneBandDragLive) return false;                          // a gesture is already ours
     if(g_s1DragLive || g_customPriceLineDragging) return false;   // a higher claim owns the hand
     // P-ZB-27 (2026-11-18): a BOX gesture (draw session, body/resize lock, or the
@@ -489,11 +499,11 @@ void ZoneBandParkAll()
 // the nearest-wins term (`ZoneBandEdgeNearerThan`), which is how a band edge inside
 // the line's tolerance still reaches this seat.
 //
-// And it is NOT gated on a start-point mode, unlike the custom-price stream: the band
-// family (`Mid_*_Zone_*`, `Above_*`, `Below_*`) exists in every mode, so a
-// `TH_START_POINT_CUSTOM_PRICE` gate would have made the user's own band a privilege of
-// one mode - «در یک حالت کار می‌کند، در حالت دیگر نه» - which is the report a feature
-// must never earn.
+// P-ZB-28 (2026-11-19): the band IS gated on the custom-price mode now, at its ONE
+// owner (ZoneBandArmed). The user's order: «این لبه زون وقتی فعال باشه که خط کاستوم
+// پرایس فعال باشه اوکی». Outside that mode the dot would be a handle with no ladder
+// to move, so the claim, the hover and this gesture all stand down together.
+
 //
 // COST: one int parse and two bool comparisons per mouse move; the seat walk happens
 // only on a press edge or while the hand is held / hovering a band. A still mouse
