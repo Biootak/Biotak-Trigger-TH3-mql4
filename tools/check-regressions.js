@@ -13262,6 +13262,23 @@ function main() {
         if (!rb || !/s_zbPressArmed\s*=\s*false/.test(rb.text))
           broken.push('a native tool create does not cancel the named press (P-UI-232)');
       }
+      // P-UI-234 (2026-11-19): THE HAND LOCK. MT4 carries a SELECTED object with
+      // EVERY later drag anywhere on the chart (P-UI-45/P-BK-26), and the band
+      // family hangs from the custom price line's anchor — so an ARMED line that
+      // sat SELECTABLE was dragged by a native tool's stroke and the ZONE EDGE
+      // moved with it. The line is never published SELECTABLE: no foreign press
+      // can reach it, our own carry writes OBJPROP_PRICE itself.
+      {
+        const cpTxt = linesOf(path.join(BIOTAK, 'EventHandlers_CustomPrice.mqh')).join('\n');
+        if (/OBJPROP_SELECTABLE,\s*g_cpLineArmed/.test(cpTxt))
+          broken.push('the custom price line is published SELECTABLE while armed — a native tool stroke drags it and the band edge follows (P-UI-234)');
+        const arm = bodyOf(linesOf(path.join(BIOTAK, 'EventHandlers_CustomPrice.mqh')), 'void CustomPriceLineOwnArm(');
+        if (!arm || !/OBJPROP_SELECTABLE, false\)/.test(arm.text))
+          broken.push('the line-arm owner does not hold SELECTABLE false — the terminal can grab the line (P-UI-234)');
+        const gest234 = bodyOf(linesOf(path.join(BIOTAK, 'EventHandlers_Router_Gesture.mqh')), 'void RoutCustomPriceGesture(');
+        if (!gest234 || /g_customPriceHorizontalLineName,\s*OBJPROP_SELECTED,\s*true/.test(gest234.text))
+          broken.push('the line claim still SELECTS the line — MT4 then carries it through every later drag (P-UI-234)');
+      }
       // P-ZB-26 (2026-11-18): the band-edge MAGNET IS REMOVED. It fought the
       // hand (snap/sticky/frozen-bar) and the user asked to cut it entirely
       // («این مگنت خیلی مشکل داره برش دار کلا»). The edge now follows the cursor

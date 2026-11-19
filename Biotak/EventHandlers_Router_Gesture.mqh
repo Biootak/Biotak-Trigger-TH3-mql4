@@ -291,8 +291,19 @@ void RoutCustomPriceGesture(const int id, const long &lparam, const double &dpar
                     // deferred latch. Written ONLY when the terminal did not
                     // already select it - a property write on an object MT4 is
                     // dragging cancels that drag (P-BK-15).
-                    if(!terminalGrab)
-                        ObjectSetInteger(0, g_customPriceHorizontalLineName, OBJPROP_SELECTED, true);
+                    // P-UI-234 (2026-11-19): THE SELECTION IS GONE FROM THIS PATH.
+                    //
+                    // The old code selected the line here so MT4 would carry it —
+                    // that carry was the interference: a SELECTED object is dragged
+                    // by EVERY later gesture anywhere on the chart (P-UI-45/P-BK-26),
+                    // and the band family hangs from this line, so a native tool's
+                    // stroke moved the zone edge too. The line is now published
+                    // SELECTABLE = false by its one owner (CustomPriceLineOwnArm),
+                    // so MT4 cannot pick it up at all, and the movement below is
+                    // OURS: the carry writes OBJPROP_PRICE itself, absolute from the
+                    // cursor. Nothing is owed at the release any more.
+                    // `g_customPriceNativeDrag` stays: the release still drains a
+                    // selection a PREVIOUS build or a saved profile left behind.
                     g_customPriceNativeDrag = true;   // owed clear at this gesture's button-up
                     // P-UI-53: and the GESTURE owns the view from here to the
                     // release - the chart behind the line must not pan under it.
@@ -344,7 +355,8 @@ void RoutCustomPriceGesture(const int id, const long &lparam, const double &dpar
                 // that number, on the FLUSHED channel (never Print: P-DRAW-126).
                 #ifndef BUILD_LITE
                 if(pressEdge)
-                    DrawStripDiagEmit("[hs] press y=" + IntegerToString((int)dparam) +
+                {
+                    string hsLine = "[hs] press y=" + IntegerToString((int)dparam) +
                                       " onCustom=" + IntegerToString(onCustomLine ? 1 : 0) +
                                       " s1on=" + IntegerToString(s1OnRow ? 1 : 0) +
                                       " s1claim=" + IntegerToString(s1Claimed ? 1 : 0) +
@@ -354,7 +366,13 @@ void RoutCustomPriceGesture(const int id, const long &lparam, const double &dpar
                                       " fdraw=" + IntegerToString(TickDeadlinePending(s_cpForeignDrawUntil) ? 1 : 0) +
                                       " terminal=" + IntegerToString(terminalGrab ? 1 : 0) +
                                       " pixel=" + IntegerToString(pixelHit ? 1 : 0) +
-                                      " take=" + IntegerToString(g_customPriceLineDragging ? 1 : 0));
+                                      " take=" + IntegerToString(g_customPriceLineDragging ? 1 : 0);
+                    DrawStripDiagEmit(hsLine);
+                    // P-UI-233-W: the same line on the ALWAYS-LIVE channel. The diag
+                    // channel is a NOP in a shipped build (P-PERF-181), so every
+                    // previous hunt for this press read nothing at all.
+                    ZBWitness(hsLine + ZBStateTag());
+                }
                 #endif
             }
             if(g_customPriceLineDragging)

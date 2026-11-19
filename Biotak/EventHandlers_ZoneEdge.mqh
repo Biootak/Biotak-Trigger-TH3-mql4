@@ -158,6 +158,7 @@ bool GestureToolOwnsMouse()
 static bool   s_zbPressArmed = false;   // a press named a band edge, not yet claimed
 static int    s_zbPressX = 0;
 static int    s_zbPressY = 0;
+static uint   s_zbPressMs = 0;          // P-UI-233-W: the press's own clock (dt= in the trace)
 static bool   s_zbMoved   = false;   // the hand TRAVELLED (so the release settles, never flips)
 static double s_zbGrabMid = 0.0;     // the LEVEL the grabbed band hangs from (not the mid of its edges)
 static double s_zbGrabEdge= 0.0;     // the edge the hand took hold of
@@ -643,6 +644,115 @@ void ZoneBandParkAll()
 // COST: one int parse and two bool comparisons per mouse move; the seat walk happens
 // only on a press edge or while the hand is held / hovering a band. A still mouse
 // emits no move event at all, so a resting chart pays nothing.
+// ══════════════════════════════════════════════════════════════════════════
+// P-UI-233-W (2026-11-19) — THE WHOLE STROKE, BECAUSE EVERY FLAG READ 0 AND
+// THE HAND STILL MOVED THE EDGE.
+//
+// Reported: «الان موس کلیک کردم دارم اندازه میزنم اون لبه زون هم داره حرکت
+// میکنه». The previous rounds asked "which tool flag fired" and all of them
+// were 0 — because MT4's own CROSSHAIR RULER (click, HOLD, drag, release)
+// creates no object, selects nothing and raises none of the flags `[zb] press`
+// prints. MT4 answers nothing about an armed tool (P-UI-142), so the one
+// measurable difference is the EVENT STREAM itself: P-UI-143 measured that a
+// stroke the TERMINAL owns reports `state=0` on its moves while the physical
+// button is down. This trace prints that pair (event `st=` beside `phys=`)
+// together with every create/click/drag/selection, for a bounded 4 s after a
+// press that lands on the band edge or the custom price line. One
+// reproduction then says whether the terminal owned the stroke or the hand
+// was ours — no second guess.
+//
+// DIAGNOSTIC ONLY: it claims nothing, writes nothing and changes no
+// behaviour. It is bounded by the press itself (the window opens on a press
+// near one of the two surfaces), coalesces moves inside one state to 30 ms,
+// and never runs on a tick or a frame.
+static uint s_zbTrUntil  = 0;
+static uint s_zbTrLast   = 0;
+static int  s_zbTrLastSt = -1;
+
+void ZBTraceArm()
+{
+   s_zbTrUntil  = GetTickCount() + 4000;
+   s_zbTrLast   = 0;
+   s_zbTrLastSt = -1;
+}
+bool ZBTraceLive()
+{
+   return (s_zbTrUntil != 0 && TickDeadlinePending(s_zbTrUntil));
+}
+// P-UI-73's ONE physical-button probe (Util_A), printed beside the event's own
+// state bit: the PAIR is the measurement, never either half alone.
+string ZBPhysTag()
+{
+   return " phys=" + IntegerToString(UILeftButtonDown() ? 1 : 0);
+}
+int ZBPxGap(const double a, const double b)
+{
+   if(!(a > 0.0) || !(b > 0.0) || !MathIsValidNumber(a) || !MathIsValidNumber(b)) return -1;
+   int h = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS, 0);
+   double span = WindowPriceMax() - WindowPriceMin();
+   if(h <= 0 || !(span > 0.0)) return -1;
+   return (int)MathRound(MathAbs(a - b) / span * (double)h);
+}
+// P-UI-233-W: THE TWO CANDIDATES IN ONE LINE. The report has two possible owners
+// and no previous round could tell them apart:
+//   * OURS — `g_zoneBandDragLive` / `g_customPriceLineDragging` are 1 and the
+//     price/offset moved because OUR carry wrote it;
+//   * MT4'S — both are 0, and the price still moved: the terminal is carrying a
+//     SELECTED object (P-UI-45/P-BK-26), i.e. the line was left selected and every
+//     foreign gesture — a crosshair measure, a pan, a native tool — drags it, and
+//     the band that hangs from it moves with it. That case is invisible to every
+//     flag the old witness printed, which is why `cpn=1` on all six presses and
+//     `own=0 grab=0 native=0` could coexist with a moving edge.
+// `sel=` is the line's own OBJPROP_SELECTED, `px=` its price, `up/dn/f/fb` the
+// band's two offsets and two factors. A price or offset that changes while every
+// live flag is 0 is the terminal's hand, not ours.
+string ZBStateTag()
+{
+   int sel = -1;
+   double px = 0.0;
+   if(ObjectFind(0, g_customPriceHorizontalLineName) >= 0)
+   {
+      sel = (bool)ObjectGetInteger(0, g_customPriceHorizontalLineName, OBJPROP_SELECTED) ? 1 : 0;
+      px  = ObjectGetDouble(0, g_customPriceHorizontalLineName, OBJPROP_PRICE, 0);
+   }
+   return " sel=" + IntegerToString(sel) +
+          " px=" + DoubleToString(px, GetCachedDigits()) +
+          " up=" + DoubleToString(ZoneBandUpOffset(), GetCachedDigits()) +
+          " dn=" + DoubleToString(ZoneBandDownOffset(), GetCachedDigits()) +
+          " f=" + DoubleToString(StepOverrideFactor(), 5) +
+          " fb=" + DoubleToString(StepOverrideFactorBelow(), 5);
+}
+// Called FIRST in the router, before any surface consumes the event: a tool
+// that returns early must not hide the stroke from the witness.
+void ZBTraceEv(const int id, const long &lparam, const double &dparam, const string &sparam)
+{
+   if(!ZBTraceLive()) return;
+   uint now = GetTickCount();
+   string extra = "";
+   if(id == CHARTEVENT_MOUSE_MOVE)
+   {
+      int st = (int)StringToInteger(sparam);
+      extra = " st=" + IntegerToString(st);
+      if(st == s_zbTrLastSt && (now - s_zbTrLast) < 30) return;   // one state, one beat
+      s_zbTrLastSt = st;
+   }
+   else
+   {
+      // An EDGE is never coalesced: the ORDER of a create against the press is
+      // exactly the fact P-UI-231/232 could not get. `type` names the kind.
+      extra = " type=" + IntegerToString((int)ObjectGetInteger(0, sparam, OBJPROP_TYPE));
+      s_zbTrLastSt = -1;
+   }
+   s_zbTrLast = now;
+   ZBWitness("[ev] id=" + IntegerToString(id) + " t=" + IntegerToString((int)now) +
+             " xy=" + IntegerToString((int)lparam) + "," + IntegerToString((int)dparam) +
+             extra + " nm=\"" + sparam + "\"" + ZBPhysTag() +
+             " band=" + IntegerToString(g_zoneBandDragLive ? 1 : 0) +
+             " arm=" + IntegerToString(s_zbPressArmed ? 1 : 0) +
+             " cpd=" + IntegerToString(g_customPriceLineDragging ? 1 : 0) +
+             ZBStateTag());
+}
+
 void RoutZoneBandGesture(const int id, const long &lparam, const double &dparam, const string &sparam)
 {
     if(id != CHARTEVENT_MOUSE_MOVE) return;
@@ -655,6 +765,18 @@ void RoutZoneBandGesture(const int id, const long &lparam, const double &dparam,
 
     if(down)
     {
+        // P-UI-233-W: the stroke trace opens only when the press is ON one of the
+        // two surfaces the report names. A press anywhere else pays one hit test
+        // and opens nothing (no 4 s of move lines for ordinary chart work).
+        if(pressEdge)
+        {
+            s_zbPressMs = GetTickCount();
+            double eT = 0.0, lT = 0.0, bT = 0.0, oT = 0.0;
+            int    sT = 0, dT = 0, lsT = 0;
+            bool nearBand = ZoneBandEdgeUnderCursor(x, y, eT, lT, sT, bT, dT, lsT, oT);
+            bool nearLine = (g_customPriceLineCreated && CustomPriceGrabAt(x, y));
+            if(nearBand || nearLine) ZBTraceArm();
+        }
         // A release that never reached us leaves the gesture live; a new press edge is
         // the proof it is over, so it ends here.
         if(pressEdge && g_zoneBandDragLive) ZoneBandDrop();
@@ -667,12 +789,20 @@ void RoutZoneBandGesture(const int id, const long &lparam, const double &dparam,
            (MathAbs(x - s_zbPressX) + MathAbs(y - s_zbPressY) > ZB_CLICK_SLOP))
         {
             s_zbPressArmed = false;
-            if(ZoneBandArmed() && ZoneBandClaim(s_zbPressX, s_zbPressY))
+            bool armedNow = ZoneBandArmed();
+            if(armedNow && ZoneBandClaim(s_zbPressX, s_zbPressY))
             {
                 ZoneBandDragApply(x, y);            // apply the travel that earned the claim
-                ZBWitness("[zb] CLAIM x=" + IntegerToString(s_zbPressX) + " y=" + IntegerToString(s_zbPressY));
+                ZBWitness("[zb] CLAIM x=" + IntegerToString(s_zbPressX) + " y=" + IntegerToString(s_zbPressY) +
+                          " dt=" + IntegerToString((int)(GetTickCount() - s_zbPressMs)) + ZBPhysTag());
                 return;
             }
+            // P-UI-233-W: a travel that earned no claim must say WHICH gate said
+            // no. `armed=0` is one of the flags; a hit test that missed is another.
+            ZBWitness("[zb] REFUSE x=" + IntegerToString(s_zbPressX) + " y=" + IntegerToString(s_zbPressY) +
+                      " dt=" + IntegerToString((int)(GetTickCount() - s_zbPressMs)) +
+                      " armed=" + IntegerToString(armedNow ? 1 : 0) +
+                      " own=" + IntegerToString(GestureToolOwnsMouse() ? 1 : 0) + ZBPhysTag());
         }
         if(!pressEdge) return;
         if(ZoneBandSeatCount() <= 0) return;
