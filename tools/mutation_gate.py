@@ -7964,6 +7964,16 @@ MUTATIONS = [
         "expect": "[FAIL] P-ZB-08..19",
     },
     {
+        "id": "P-UI-231a",
+        "gate": "regression",
+        "rule": "P-UI-231 a native tool create rolls the band back to its pre-grab numbers",
+        "what": "the create branch stops rolling the band back — a Text/Label click leaves the band edge moved",
+        "file": "Biotak/EventHandlers_Router.mqh",
+        "find": "           ZoneBandRollbackGrab();\n",
+        "replace": "           // MUTATION: the band is not rolled back on a native tool create\n",
+        "expect": "[FAIL] P-ZB-08..19",
+    },
+    {
         "id": "P-ZB-26a",
         "gate": "regression",
         "rule": "the band-edge drag has a FINE travel threshold (4 px)",

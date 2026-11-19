@@ -1,5 +1,44 @@
 // EventHandlers_ZoneEdge.mqh - P-ZB-01 (2026-11-16), reshaped by P-ZB-04..06.
 //
+// P-UI-230-W (2026-11-19): a witness that NO build switch can compile away.
+// `DrawStripDiagEmit` is a NOP in a shipped build (P-PERF-181), so a hunt that
+// needs the DEBUG_BUILD flip can never observe a production click. This writer
+// owns its own file, opened with FILE_SHARE_READ and flushed per line (P-LOG-3),
+// exactly like the flushed diag channel — but always live. One handle, one line
+// per press edge, bounded by the press itself (never per tick or per frame).
+void ZBWitness(const string line)
+{
+   static int h = INVALID_HANDLE;
+   if(h == INVALID_HANDLE)
+      h = FileOpen("biotak_zb_" + Symbol() + "_" + IntegerToString(ChartID()) + ".txt",
+                   FILE_WRITE | FILE_TXT | FILE_ANSI | FILE_SHARE_READ);
+   if(h == INVALID_HANDLE) return;
+   FileWrite(h, line);
+   FileFlush(h);
+}
+// P-UI-230-W: how many MT4 objects are SELECTED right now? A native drag marks
+// its object SELECTED on the press, BEFORE the OBJECT_DRAG event arrives — the
+// only signal that exists at this moment. One bounded walk of the chart on the
+// press edge only (never per tick/frame); answers the "what is the hand on"
+// question without a second guess.
+string ZBSelectedProbe()
+{
+   int n = 0, first = -1;
+   string name = "";
+   for(int i = ObjectsTotal(0, 0, -1) - 1; i >= 0; i--)
+   {
+      name = ObjectName(0, i, 0, 0);
+      if(name == "") continue;
+      if((bool)ObjectGetInteger(0, name, OBJPROP_SELECTED))
+      {
+         n++;
+         if(first < 0) first = i;
+      }
+   }
+   string fn = (first >= 0 ? ObjectName(0, first, 0, 0) : "");
+   return " seln=" + IntegerToString(n) + " selfirst=\"" + fn + "\"";
+}
+
 // P-UI-230 (2026-11-19) — ONE ANSWER: DOES ANOTHER TOOL OWN THIS PRESS?
 // Reported: «موقع که کلیک میکنم و میخوام اندازه بزنم اون میدزده». A press that
 // STARTS or SIZES another drawing (leg / ray / path / TH3 / box / native tool) was
@@ -27,6 +66,12 @@ bool GestureToolOwnsMouse()
     // the same owner the view-lock reconcile asks (BiotakPanels_Build:1222),
     // never a second guess. `ViewOwned` ⊇ `SessionActive`, so this covers both.
     if(HRayViewOwned() || PathViewOwned()) return true;
+    // P-UI-230c: THE FINISHING PRESS. `PathGestureLive` also covers the commit
+    // stamp (s_pathCommitMs) — the click that ENDS an armed path closes its
+    // session in the router BEFORE the band asks, so SessionActive/ViewOwned
+    // are already false while that press still belongs to the path. Without
+    // this term the band claims the very release the user spent on the tool.
+    if(PathGestureLive()) return true;
 #ifndef BUILD_LITE
     if(TH3SessionActive() || TH3BaseMarkArmed()) return true;
     if(TH3BaseMarkViewOwned() || TH3BaseBandDragViewOwned()) return true;
@@ -113,6 +158,12 @@ static int    s_zbGrabLStep = 0;     // ...and its rung - the pair names the ban
 static double s_zbGrabBase= 0.0;     // the base half the paint measured that band from
 static int    s_zbDownX   = 0;
 static int    s_zbDownY   = 0;
+// P-UI-231 (2026-11-19): the pre-grab snapshot for a native-tool rollback.
+static bool   s_zbRollbackLive = false;
+static double s_zbRollbackUp   = 0.0;
+static double s_zbRollbackDn   = 0.0;
+static double s_zbRollbackFA   = 0.0;
+static double s_zbRollbackFB   = 0.0;
 // P-ZB-23 (2026-11-18): INDEPENDENT WHILE DRAGGING, LINKED ON RELEASE.
 // `s_zbDragOff` is the price half the hand actually placed (the edge lands on it
 // EXACTLY, independent of any factor). `s_zbDragBase` is the FROZEN base at grab,
@@ -131,8 +182,33 @@ void ZoneBandDrop()
     if(!g_zoneBandDragLive) return;
     g_zoneBandDragLive = false;
     s_zbMoved = false;
+    s_zbRollbackLive = false;   // a normal drop commits — no rollback owed
     CustomPriceDragLockOff();
     ZoneBandDotPark();
+}
+
+// P-UI-231 (2026-11-19): a native MT4 tool (Text/Label, fib, trend line) creates
+// its object on the PRESS, AFTER our band claim. The arbiter cannot know at press
+// time — the project's own P-UI-144/145 closed the detection road. So when the
+// create proves the hand belonged to the terminal, put EVERY writable number back
+// to the grab snapshot: the two offsets and the two step factors, then repaint.
+// Called from ForeignDrawSeen — the same owner that rolls the custom price line
+// back. One guarded call, zero cost when no band gesture is live.
+void ZoneBandRollbackGrab()
+{
+    if(!g_zoneBandDragLive || !s_zbRollbackLive) return;
+    g_zoneBandDragLive = false;
+    s_zbMoved = false;
+    s_zbRollbackLive = false;
+    ZoneBandOffsetSet(+1, s_zbRollbackUp);
+    ZoneBandOffsetSet(-1, s_zbRollbackDn);
+    StepOverrideFactorSet(s_zbRollbackFA);
+    StepOverrideFactorBelowSet(s_zbRollbackFB);
+    CustomPriceDragLockOff();
+    ZoneBandDotPark();
+    g_redrawTHLevelsNeeded = true;
+    CustomPriceDragFrame(true);
+    ZBWitness("[zb] ROLLBACK native-tool create");
 }
 
 // Every gate that decides whether a band edge may answer a press at all.
@@ -278,6 +354,17 @@ bool ZoneBandClaim(const int x, const int y)
     if(!ZoneBandEdgeUnderCursor(x, y, edge, level, side, baseHalf, bandDir, bandLStep, opposite)) return false;
     if(MathAbs(edge - level) <= 0.0) return false;
     if(!(opposite > 0.0)) return false;
+    // P-UI-231 (2026-11-19): snapshot the WRITABLE state at grab. A native MT4
+    // tool (Text/Label, fib, trend line) creates its object on the PRESS — after
+    // this claim — so the arbiter cannot know at press time. When the create
+    // arrives, ForeignDrawSeen calls ZoneBandRollbackGrab() and these numbers put
+    // the edge, both offsets and both factors back exactly where the hand found
+    // them. The same shape CustomPriceRestoreGrabPrice uses for the line.
+    s_zbRollbackUp   = ZoneBandUpOffset();
+    s_zbRollbackDn   = ZoneBandDownOffset();
+    s_zbRollbackFA   = StepOverrideFactor();
+    s_zbRollbackFB   = StepOverrideFactorBelow();
+    s_zbRollbackLive = true;
     s_zbGrabEdge  = edge;
     s_zbGrabMid   = level;          // the LEVEL, not the mid of the two edges
     s_zbGrabBase  = baseHalf;
@@ -567,36 +654,42 @@ void RoutZoneBandGesture(const int id, const long &lparam, const double &dparam,
         if(BaseKnotGestureOwnsMouse()) return;   // P-ZB-27: a box gesture owns the mouse
         // P-UI-230-W (2026-11-19): WITNESS, not a guess. One flushed line on the
         // press edge names every owner the arbiter asked, so «اندازه میزنم و لبه
-        // هم حرکت میکند» becomes a number instead of an argument. Never Print
-        // (P-DRAW-126: the journal is a RAM buffer).
-#ifndef BUILD_LITE
+        // هم حرکت میکند» becomes a number instead of an argument. ZBWitness owns
+        // its own flushed file — never Print (P-DRAW-126: RAM buffer) and never
+        // DrawStripDiagEmit (NOP in a shipped build, P-PERF-181).
         if(pressEdge)
-            DrawStripDiagEmit("[zb] press x=" + IntegerToString(x) + " y=" + IntegerToString(y) +
-                              " own=" + IntegerToString(GestureToolOwnsMouse() ? 1 : 0) +
-                              " grab=" + IntegerToString(GestureGrabBlocked() ? 1 : 0) +
-                              " native=" + IntegerToString(GestureNativeToolOwns() ? 1 : 0) +
-                              " bk=" + IntegerToString(BaseKnotGestureOwnsMouse() ? 1 : 0) +
-                              " hr=" + IntegerToString(HRaySessionActive() ? 1 : 0) +
-                              " hrv=" + IntegerToString(HRayViewOwned() ? 1 : 0) +
-                              " path=" + IntegerToString(PathSessionActive() ? 1 : 0) +
-                              " pathv=" + IntegerToString(PathViewOwned() ? 1 : 0) +
-                              " th3=" + IntegerToString(TH3SessionActive() ? 1 : 0) +
-                              " mark=" + IntegerToString(TH3BaseMarkArmed() ? 1 : 0) +
-                              " markv=" + IntegerToString(TH3BaseMarkViewOwned() ? 1 : 0) +
-                              " bandv=" + IntegerToString(TH3BaseBandDragViewOwned() ? 1 : 0) +
-                              " leg=" + IntegerToString(LegMeasureSessionActive() ? 1 : 0) +
-                              " legv=" + IntegerToString(LegMeasureViewOwned() ? 1 : 0) +
-                              " seats=" + IntegerToString(ZoneBandSeatCount()));
+        {
+            string w = "[zb] press x=" + IntegerToString(x) + " y=" + IntegerToString(y) +
+                       " own=" + IntegerToString(GestureToolOwnsMouse() ? 1 : 0) +
+                       " grab=" + IntegerToString(GestureGrabBlocked() ? 1 : 0) +
+                       " native=" + IntegerToString(GestureNativeToolOwns() ? 1 : 0) +
+                       " bk=" + IntegerToString(BaseKnotGestureOwnsMouse() ? 1 : 0) +
+                       " hr=" + IntegerToString(HRaySessionActive() ? 1 : 0) +
+                       " hrv=" + IntegerToString(HRayViewOwned() ? 1 : 0) +
+                       " path=" + IntegerToString(PathSessionActive() ? 1 : 0) +
+                       " pathv=" + IntegerToString(PathViewOwned() ? 1 : 0) +
+                       " pathg=" + IntegerToString(PathGestureLive() ? 1 : 0) +
+                       " cpd=" + IntegerToString(g_customPriceLineDragging ? 1 : 0) +
+                       " cpn=" + IntegerToString(g_customPriceNativeDrag ? 1 : 0) +
+                       " cpsel=" + IntegerToString(g_customPriceLineCreated &&
+                           ObjectGetInteger(0, g_customPriceHorizontalLineName, OBJPROP_SELECTED) ? 1 : 0) +
+                       " seats=" + IntegerToString(ZoneBandSeatCount());
+#ifndef BUILD_LITE
+            w += " th3=" + IntegerToString(TH3SessionActive() ? 1 : 0) +
+                  " mark=" + IntegerToString(TH3BaseMarkArmed() ? 1 : 0) +
+                  " markv=" + IntegerToString(TH3BaseMarkViewOwned() ? 1 : 0) +
+                  " bandv=" + IntegerToString(TH3BaseBandDragViewOwned() ? 1 : 0) +
+                  " leg=" + IntegerToString(LegMeasureSessionActive() ? 1 : 0) +
+                  " legv=" + IntegerToString(LegMeasureViewOwned() ? 1 : 0);
 #endif
+            w += ZBSelectedProbe();
+            ZBWitness(w);
+        }
         if(GestureToolOwnsMouse()) return;       // P-UI-230: another tool's draw/size press
         if(UIPointerOverSurface(x, y)) return;
         if(ZoneBandClaim(x, y))
-        {
-            #ifndef BUILD_LITE
-            DrawStripDiagEmit("[zb] claim x=" + IntegerToString(x) + " y=" + IntegerToString(y) +
-                              " seats=" + IntegerToString(ZoneBandSeatCount()));
-            #endif
-        }
+            ZBWitness("[zb] CLAIM x=" + IntegerToString(x) + " y=" + IntegerToString(y) +
+                      " seats=" + IntegerToString(ZoneBandSeatCount()));
         return;
     }
     if(g_zoneBandDragLive) { ZoneBandSettle(); return; }

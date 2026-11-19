@@ -34,7 +34,7 @@
 // `[W][PERF]`/`[W][UI]` lines do NOT ride this flag (`Logger.mqh:381`: the WARN gate is
 // always active), so every measurement this project relies on survives the flip.
 // Re-enable for a hunt, never for a release.
-//#define DEBUG_BUILD   // P-ZB-19 hunt (2026-11-17) was disarmed 2026-11-18 (P-PERF-178); uncomment for a hunt, never for a release
+//#define DEBUG_BUILD   // P-UI-230-W hunt (2026-11-19) disarmed; the witness now owns a direct flushed channel (P-LOG-3)
 
 //                                                                   
 

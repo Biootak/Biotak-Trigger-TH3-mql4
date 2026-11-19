@@ -13192,7 +13192,8 @@ function main() {
         // ViewOwned latches are supersets, so either spelling covers a session.
         const ownsRay = (t) => new RegExp(t + '(SessionActive|ViewOwned)\\(\\)').test(owns ? owns.text : '');
         if (!owns || !/GestureGrabBlocked\(\)/.test(owns.text) ||
-            !ownsRay('HRay') || !ownsRay('Path') || !ownsRay('LegMeasure'))
+            !ownsRay('HRay') || !ownsRay('Path') || !ownsRay('LegMeasure') ||
+            !/PathGestureLive\(\)/.test(owns.text))
           broken.push('GestureToolOwnsMouse does not cover the draw/size sessions — a press can still be stolen (P-UI-230)');
         if (owns &&
             (!/GestureNativeToolOwns\(\)/.test(owns.text) ||
@@ -13214,6 +13215,20 @@ function main() {
           broken.push('MT5 custom price line claim does not yield the press to another tool (P-UI-230)');
         if (!gest || !/!toolOwnsPress\s*&&\s*!s1Claimed\s*&&\s*g_cpLineArmed/.test(gest.text))
           broken.push('the custom price line claim does not yield the press to another tool (P-UI-230)');
+      }
+      // P-UI-231 (2026-11-19): a native MT4 tool creates on the PRESS, after our
+      // band claim. The create is the proof — roll every writable number back to
+      // the grab snapshot (offsets + both step factors), as the line already does.
+      {
+        const rb = bodyOf(zeLines, 'void ZoneBandRollbackGrab(');
+        if (!rb || !/ZoneBandOffsetSet\(\+1,\s*s_zbRollbackUp\)/.test(rb.text) ||
+            !/ZoneBandOffsetSet\(-1,\s*s_zbRollbackDn\)/.test(rb.text) ||
+            !/StepOverrideFactorSet\(s_zbRollbackFA\)/.test(rb.text) ||
+            !/StepOverrideFactorBelowSet\(s_zbRollbackFB\)/.test(rb.text))
+          broken.push('the band-edge rollback does not restore every writable number — a native tool create leaves the band moved (P-UI-231)');
+        const router = bodyOf(linesOf(path.join(BIOTAK, 'EventHandlers_Router.mqh')), 'void OnChartEventHandler(');
+        if (!router || !/ZoneBandRollbackGrab\(\)/.test(router.text))
+          broken.push('the create branch does not roll the band back — a native tool create leaves the band moved (P-UI-231)');
       }
       // P-ZB-26 (2026-11-18): the band-edge MAGNET IS REMOVED. It fought the
       // hand (snap/sticky/frozen-bar) and the user asked to cut it entirely

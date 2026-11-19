@@ -193,6 +193,13 @@ void OnChartEventHandler(const int id, const long &lparam, const double &dparam,
            uint crB = GetTickCount();
            if(crTrace) DrawStripDiagEmit("[P-COPY] st=seen");
            ForeignDrawSeen(sparam);
+           // P-UI-231 (2026-11-19): a native MT4 tool (Text/Label, fib, trend line)
+           // creates its object on the press — AFTER our band edge claimed it. The
+           // create is the proof the hand belonged to the terminal; put the band
+           // back to its pre-grab numbers. Same rollback the line gets in
+           // ForeignDrawSeen. Called HERE (Router stands after ZoneEdge) because
+           // MQL4 resolves calls top-down and Objects is included before it.
+           ZoneBandRollbackGrab();
            uint crC = GetTickCount();
            if(crB > crA) s_crStyle = (crB - crA > s_crStyle ? crB - crA : s_crStyle);
            if(crC > crB) s_crSeen = (crC - crB > s_crSeen ? crC - crB : s_crSeen);
