@@ -13116,11 +13116,16 @@ function main() {
       // P-ZB-23: the drag NEVER writes a factor (that moved shiftedCenter and
       // made the edge run off the hand). Both LINK modes share the price-half
       // write; the factor is derived only at settle. See the P-ZB-23 block below.
-      // P-ZB-15: SYMMETRIC — the held number goes to BOTH edges, so the band
-      // resizes as one picture. This stays in both LINK modes.
-      if (!/ZoneBandOffsetSet\(\+1,\s*off\)/.test(dTxt) ||
-          !/ZoneBandOffsetSet\(-1,\s*off\)/.test(dTxt))
-        broken.push('the OFF path no longer writes BOTH edges — the band stays lopsided after a drag (P-ZB-15)');
+      // P-ZB-15 / P-UI-237: SYMMETRIC — the held number goes to BOTH edges, so
+      // the band resizes as one picture. Since P-UI-237 that write happens at the
+      // RELEASE (the gesture only holds the number), so the check follows it there.
+      {
+        const settle15 = bodyOf(zeLines, 'void ZoneBandSettle(');
+        const sTxt15 = settle15 ? settle15.text : '';
+        if (!/ZoneBandOffsetSet\(\+1,\s*off\)/.test(sTxt15) ||
+            !/ZoneBandOffsetSet\(-1,\s*off\)/.test(sTxt15))
+          broken.push('the release no longer writes BOTH edges — the band stays lopsided after a drag (P-ZB-15)');
+      }
       const hit = bodyOf(zeLines, 'bool ZoneBandEdgeUnderCursor(');
       if (!hit) broken.push('ZoneBandEdgeUnderCursor() is gone — the press has no hit test');
       else if (!/seat\.dir\s*!=\s*0/.test(hit.text))
@@ -13140,23 +13145,31 @@ function main() {
       // factor. Writing both made a bottom-edge pull scale the top too, move the
       // centre and bring the bottom edge back up («پایین میکشم بالا میره»).
       {
-        // P-ZB-24: the edge is placed as an independent PRICE half AND the LINK
-        // factor is written LIVE in the same frame — the ladder and the opposite
-        // side move WHILE dragging («سطوح ریل تایم ... همون لحظه درگ»). This is
-        // safe because the painted edge comes from the offset (RenderZones), not
-        // the factor, and the centre level is frozen at grab. Release only clears.
+        // P-UI-237 (2026-11-19): THE GESTURE HOLDS, THE RELEASE WRITES. The drag
+        // keeps the hand's price half in s_zbPendingOff and writes nothing — that
+        // is what stops a native tool's stroke from moving the band. The LINK
+        // factor is therefore derived at the release, from the SAME held half, and
+        // written to BOTH sides so the ladder stays symmetric (P-ZB-25).
         const drag24 = bodyOf(zeLines, 'void ZoneBandDragApply(');
         if (!drag24 || !/s_zbDragOff\s*=\s*off/.test(drag24.text))
           broken.push('the drag no longer places an independent PRICE half — the edge cannot follow the hand precisely (P-ZB-24)');
-        // P-ZB-25: the SAME live factor goes to BOTH sides, so the bands stay
-        // symmetric (همه یکدست). Writing only the grabbed side made the upper
-        // band bigger than the lower (fA=2, fB=1 → 2:1).
-        if (!drag24 || !/StepOverrideFactorSet\(fLive\)/.test(drag24.text) ||
-            !/StepOverrideFactorBelowSet\(fLive\)/.test(drag24.text))
-          broken.push('the live LINK factor is not written to BOTH sides — the bands are asymmetric (upper bigger than lower) (P-ZB-25)');
-        const settle24 = bodyOf(zeLines, 'void ZoneBandSettle(');
-        if (settle24 && /ZoneBandSideFactorSet/.test(settle24.text))
-          broken.push('the release still derives the LINK factor — the write is deferred, not live (P-ZB-24)');
+        if (drag24 && /ZoneBandOffsetSet\(/.test(drag24.text))
+          broken.push('the drag still writes the band offsets — a native tool stroke moves the edge frame by frame (P-UI-237)');
+        if (drag24 && /StepOverrideFactorSet\(/.test(drag24.text))
+          broken.push('the drag still writes a step factor — a native tool stroke resizes the ladder (P-UI-237)');
+        if (!drag24 || !/s_zbPendingOff\s*=\s*off/.test(drag24.text))
+          broken.push('the drag does not hold the hand\'s number — there is nothing to commit at the release (P-UI-237)');
+        const settle25 = bodyOf(zeLines, 'void ZoneBandSettle(');
+        const sTxt25 = settle25 ? settle25.text : '';
+        // P-UI-237: the release must actually COMMIT the held number, or the band
+        // never moves at all (the gesture deliberately writes nothing).
+        if (!/if\(s_zbPendingLive\s*&&\s*s_zbPendingOff\s*>\s*0\.0/.test(sTxt25))
+          broken.push('the release does not commit the held number — the band never moves (P-UI-237)');
+        if (!/ZoneBandOffsetSet\(\+1,\s*off\)/.test(sTxt25))
+          broken.push('the release does not write the held offset — the band never moves (P-UI-237)');
+        if (!/StepOverrideFactorSet\(fLive\)/.test(sTxt25) ||
+            !/StepOverrideFactorBelowSet\(fLive\)/.test(sTxt25))
+          broken.push('the release does not write the LINK factor to BOTH sides — the bands are asymmetric (upper bigger than lower) (P-ZB-25)');
       }
       // P-ZB-27 (2026-11-18): a BOX gesture owns the mouse — the band must not
       // answer, or moving a box also resizes a band edge under it.
