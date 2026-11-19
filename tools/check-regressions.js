@@ -13178,6 +13178,41 @@ function main() {
         if (!armed || !/g_thStartPointType\s*!=\s*TH_START_POINT_CUSTOM_PRICE/.test(armed.text))
           broken.push('the band edge answers outside custom-price mode — the dot is a handle with no ladder to move (P-ZB-28)');
       }
+      // P-UI-230 (2026-11-19): ONE shared answer — does another tool own this press?
+      // A press that starts/sizes a leg/ray/path/TH3/box/native drawing must not be
+      // stolen by the band edge or the custom price line under the cursor. The
+      // arbiter covers every session; both claim sites ask it on the press edge.
+      {
+        // The arbiter lives in ZoneEdge in MT4 (included before Router_Gesture),
+        // in EventHandlers.mqh in MT5. Both trees: it must cover the sessions
+        // that tree actually has, and both the line and the step-1 claim yield.
+        const owns = bodyOf(zeLines, 'bool GestureToolOwnsMouse(');
+        if (!owns || !/GestureGrabBlocked\(\)/.test(owns.text) ||
+            !/HRaySessionActive\(\)/.test(owns.text) ||
+            !/PathSessionActive\(\)/.test(owns.text) ||
+            !/LegMeasureSessionActive\(\)/.test(owns.text))
+          broken.push('GestureToolOwnsMouse does not cover the draw/size sessions — a press can still be stolen (P-UI-230)');
+        if (owns &&
+            (!/GestureNativeToolOwns\(\)/.test(owns.text) ||
+             !/BaseKnotGestureOwnsMouse\(\)/.test(owns.text) ||
+             !/TH3SessionActive\(\)/.test(owns.text)))
+          broken.push('MT4 GestureToolOwnsMouse misses native/box/TH3 sessions (P-UI-230)');
+        {
+          const armed = bodyOf(zeLines, 'bool ZoneBandArmed(');
+          const rout = bodyOf(zeLines, 'void RoutZoneBandGesture(');
+          if (!armed || !/GestureToolOwnsMouse\(\)/.test(armed.text))
+            broken.push('the band-edge gate does not ask who owns the press (P-UI-230)');
+          if (!rout || !/GestureToolOwnsMouse\(\)/.test(rout.text))
+            broken.push('the band-edge claim does not ask who owns the press (P-UI-230)');
+        }
+        const mt5gest = linesOf(path.resolve(ROOT, '..', 'Biotak-Trigger-TH3-mql5', 'Biotak', 'EventHandlers.mqh')) || [];
+        const gest = bodyOf(linesOf(path.join(BIOTAK, 'EventHandlers_Router_Gesture.mqh')), 'void RoutCustomPriceGesture(');
+        const gest5 = bodyOf(mt5gest, 'void RoutCustomPriceGesture(');
+        if (!gest5 || !/!toolOwnsPress\s*&&\s*!s1Claimed\s*&&\s*g_cpLineArmed/.test(gest5.text))
+          broken.push('MT5 custom price line claim does not yield the press to another tool (P-UI-230)');
+        if (!gest || !/!toolOwnsPress\s*&&\s*!s1Claimed\s*&&\s*g_cpLineArmed/.test(gest.text))
+          broken.push('the custom price line claim does not yield the press to another tool (P-UI-230)');
+      }
       // P-ZB-26 (2026-11-18): the band-edge MAGNET IS REMOVED. It fought the
       // hand (snap/sticky/frozen-bar) and the user asked to cut it entirely
       // («این مگنت خیلی مشکل داره برش دار کلا»). The edge now follows the cursor

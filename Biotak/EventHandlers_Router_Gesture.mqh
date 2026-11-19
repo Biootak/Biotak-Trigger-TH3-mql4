@@ -183,7 +183,10 @@ void RoutCustomPriceGesture(const int id, const long &lparam, const double &dpar
                     g_s1ClickRow = s1Row;
                     g_s1ClickRowY = (int)dparam;
                 }
-                bool s1Claimed = (s1OnRow &&
+                // P-UI-230: the step-1 handle yields the press to another tool's
+                // draw/size gesture too — same ONE answer the line uses below.
+                bool toolOwnsPress = (pressEdge && GestureToolOwnsMouse());
+                bool s1Claimed = (!toolOwnsPress && s1OnRow &&
                                   Step1HandleOwnClaim(s1Row, (int)lparam, (int)dparam));
                 // WHO owns this gesture: MT4 grabbed the line (SELECTABLE + the
                 // terminal's own hit test), OR our press-edge hit test says the
@@ -249,7 +252,12 @@ void RoutCustomPriceGesture(const int id, const long &lparam, const double &dpar
                 // never moves and there is nothing to put back. The CLICK rows above
                 // are deliberately NOT gated by it: a SET line's double-click to
                 // re-arm is not a draw and must keep working.
-                if(!s1Claimed && g_cpLineArmed && !TickDeadlinePending(s_cpForeignDrawUntil) &&
+                // P-UI-230: a press that starts/sizes ANOTHER tool belongs to that
+                // tool, never to this line — «موقع اندازه زدن خط کاستوم هم تکون
+                // میخوره». `toolOwnsPress` was decided at the step-1 claim above;
+                // the ONE shared answer serves both surfaces on the same press.
+                if(!toolOwnsPress && !s1Claimed && g_cpLineArmed &&
+                   !TickDeadlinePending(s_cpForeignDrawUntil) &&
                    ((pressEdge && (terminalGrab || pixelHit)) || (terminalGrab && atLineNow)))
                 {
                     g_customPriceLineDragging = true;

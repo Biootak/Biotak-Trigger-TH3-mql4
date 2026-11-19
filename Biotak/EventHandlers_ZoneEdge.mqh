@@ -1,5 +1,33 @@
 // EventHandlers_ZoneEdge.mqh - P-ZB-01 (2026-11-16), reshaped by P-ZB-04..06.
 //
+// P-UI-230 (2026-11-19) — ONE ANSWER: DOES ANOTHER TOOL OWN THIS PRESS?
+// Reported: «موقع که کلیک میکنم و میخوام اندازه بزنم اون میدزده». A press that
+// STARTS or SIZES another drawing (leg / ray / path / TH3 / box / native tool) was
+// taken by the custom price line or the band edge underneath the cursor, because
+// both claim on pixels alone and neither knew a tool held the hand. The shared
+// arbiter `GestureGrabBlocked` only sees a terminal OBJECT_DRAG — the armed tool
+// has not created anything at the press yet — so it cannot answer this. This is
+// the ONE question, beside the arbiter, that every hand-set claim asks before it
+// takes a press. It lives here (included before Router_Gesture) so both surfaces
+// read the SAME answer; no second copy of the session list anywhere. Cost: a few
+// bool reads on the press edge only, never per tick or per frame.
+bool GestureToolOwnsMouse()
+{
+    // The terminal's own drag heartbeat and a native tool mid-stroke.
+    if(GestureGrabBlocked()) return true;
+    if(GestureNativeToolOwns()) return true;
+    // Every one of OUR armed/sizing sessions. A press that starts a new drawing
+    // (armed) or drags an existing one (live) belongs to that tool, not to the
+    // line or the band under the cursor.
+    if(BaseKnotGestureOwnsMouse()) return true;
+    if(HRaySessionActive() || PathSessionActive()) return true;
+#ifndef BUILD_LITE
+    if(TH3SessionActive() || TH3BaseMarkArmed()) return true;
+    if(LegMeasureSessionActive()) return true;
+#endif
+    return false;
+}
+//
 // THE ZONE BAND IS THE USER'S, AND THE HAND IS THE CONTROL.
 //
 // Asked for: «باند زون میخوام خودم مشخص بکنم از روی چارت ... باید باند زون هم قابل
@@ -129,6 +157,8 @@ bool ZoneBandArmed()
     // or moving a box also resizes a band edge under it («باکس میخوام جابجا کنم
     // این لبه زون هم نااگاه درگ میشه»).
     if(BaseKnotGestureOwnsMouse()) return false;
+    // P-UI-230: any OTHER tool's draw/size press owns the mouse, not this edge.
+    if(GestureToolOwnsMouse()) return false;
     if(IsIndicatorHidden()) return false;
     if(ZoneBandSeatCount() <= 0) return false;
     return true;
@@ -528,6 +558,7 @@ void RoutZoneBandGesture(const int id, const long &lparam, const double &dparam,
         if(ZoneBandSeatCount() <= 0) return;
         if(g_s1DragLive || g_customPriceLineDragging) return;
         if(BaseKnotGestureOwnsMouse()) return;   // P-ZB-27: a box gesture owns the mouse
+        if(GestureToolOwnsMouse()) return;       // P-UI-230: another tool's draw/size press
         if(UIPointerOverSurface(x, y)) return;
         if(ZoneBandClaim(x, y))
         {
