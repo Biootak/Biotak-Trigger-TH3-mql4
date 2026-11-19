@@ -659,6 +659,21 @@ void RoutZoneBandGesture(const int id, const long &lparam, const double &dparam,
         // the proof it is over, so it ends here.
         if(pressEdge && g_zoneBandDragLive) ZoneBandDrop();
         if(g_zoneBandDragLive) { ZoneBandDragApply(x, y); return; }
+        // P-UI-232: a NAMED press becomes a claim on the first real travel —
+        // checked BEFORE the `!pressEdge` return, or no held move ever reaches
+        // the claim below. A native tool create in between cleared the candidate,
+        // so this cannot fire for a Text/Label gesture; a real edge drag can.
+        if(s_zbPressArmed && !pressEdge &&
+           (MathAbs(x - s_zbPressX) + MathAbs(y - s_zbPressY) > ZB_CLICK_SLOP))
+        {
+            s_zbPressArmed = false;
+            if(ZoneBandArmed() && ZoneBandClaim(s_zbPressX, s_zbPressY))
+            {
+                ZoneBandDragApply(x, y);            // apply the travel that earned the claim
+                ZBWitness("[zb] CLAIM x=" + IntegerToString(s_zbPressX) + " y=" + IntegerToString(s_zbPressY));
+                return;
+            }
+        }
         if(!pressEdge) return;
         if(ZoneBandSeatCount() <= 0) return;
         if(g_s1DragLive || g_customPriceLineDragging) return;
@@ -710,26 +725,10 @@ void RoutZoneBandGesture(const int id, const long &lparam, const double &dparam,
         return;
     }
     if(g_zoneBandDragLive) { ZoneBandSettle(); return; }
-    // P-UI-232: a named press becomes a claim ONLY on real travel. A native tool
-    // create in between clears s_zbPressArmed, so no move of that gesture can
-    // grab the edge — this is the temporary lock, released on the real release.
+    // P-UI-232: a release without travel cancels the named press (the claim on
+    // real travel is handled inside the `down` block above, before its return).
     if(s_zbPressArmed && !down)
-    {
-        s_zbPressArmed = false;                 // a release without travel cancels
-        ZoneBandHoverSync(x, y);
-        return;
-    }
-    if(s_zbPressArmed && down &&
-       (MathAbs(x - s_zbPressX) + MathAbs(y - s_zbPressY) > ZB_CLICK_SLOP))
-    {
         s_zbPressArmed = false;
-        if(ZoneBandArmed() && ZoneBandClaim(s_zbPressX, s_zbPressY))
-        {
-            ZoneBandDragApply(x, y);            // apply the travel that earned the claim
-            ZBWitness("[zb] CLAIM x=" + IntegerToString(s_zbPressX) + " y=" + IntegerToString(s_zbPressY));
-            return;
-        }
-    }
     ZoneBandHoverSync(x, y);
 }
 

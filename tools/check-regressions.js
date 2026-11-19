@@ -13238,8 +13238,18 @@ function main() {
         if (!rout || !/s_zbPressArmed\s*=\s*true/.test(rout.text) ||
             !/s_zbPressArmed\s*=\s*false/.test(rout.text) ||
             !/MathAbs\(x - s_zbPressX\)/.test(rout.text) ||
-            !/s_zbPressArmed\s*&&\s*!down/.test(rout.text))
+            !/s_zbPressArmed\s*&&\s*!pressEdge/.test(rout.text))
           broken.push('the band edge claims on the press instead of deferring to real travel — a native tool create cannot cancel it (P-UI-232)');
+        // The claim-on-move MUST stand before the `if(!pressEdge) return;` —
+        // otherwise every held move returns early and the edge can never be edited.
+        if (rout) {
+          const claimAt = rout.text.indexOf('ZoneBandClaim(s_zbPressX');
+          const retAt = rout.text.indexOf('if(!pressEdge) return;');
+          if (claimAt < 0 || (retAt >= 0 && claimAt > retAt))
+            broken.push('the deferred claim sits after the !pressEdge return — the band edge can never be dragged (P-UI-232)');
+          if (rout && /if\(false\s*&&\s*s_zbPressArmed/.test(rout.text))
+            broken.push('the deferred claim gate is disabled — the band edge can never be dragged (P-UI-232)');
+        }
         // The press arm block must END with a return — no claim between naming
         // and returning, or the create arrives too late to cancel the grab.
         if (rout) {

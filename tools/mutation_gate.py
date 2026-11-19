@@ -7984,6 +7984,16 @@ MUTATIONS = [
         "expect": "[FAIL] P-ZB-08..19",
     },
     {
+        "id": "P-UI-232b",
+        "gate": "regression",
+        "rule": "P-UI-232 the deferred claim stands before the !pressEdge return",
+        "what": "the claim sits after the early return — every held move returns and the band edge can never be edited",
+        "file": "Biotak/EventHandlers_ZoneEdge.mqh",
+        "find": "        if(s_zbPressArmed && !pressEdge &&\n           (MathAbs(x - s_zbPressX) + MathAbs(y - s_zbPressY) > ZB_CLICK_SLOP))\n",
+        "replace": "        if(false && s_zbPressArmed && !pressEdge &&   // MUTATION: no deferred claim\n           (MathAbs(x - s_zbPressX) + MathAbs(y - s_zbPressY) > ZB_CLICK_SLOP))\n",
+        "expect": "[FAIL] P-ZB-08..19",
+    },
+    {
         "id": "P-ZB-26a",
         "gate": "regression",
         "rule": "the band-edge drag has a FINE travel threshold (4 px)",
