@@ -13230,6 +13230,28 @@ function main() {
         if (!router || !/ZoneBandRollbackGrab\(\)/.test(router.text))
           broken.push('the create branch does not roll the band back — a native tool create leaves the band moved (P-UI-231)');
       }
+      // P-UI-232 (2026-11-19): the press only NAMES a band edge; the first real
+      // move claims it. A native tool create in between cancels the candidate —
+      // the temporary lock the user asked for, released on the real release.
+      {
+        const rout = bodyOf(zeLines, 'void RoutZoneBandGesture(');
+        if (!rout || !/s_zbPressArmed\s*=\s*true/.test(rout.text) ||
+            !/s_zbPressArmed\s*=\s*false/.test(rout.text) ||
+            !/MathAbs\(x - s_zbPressX\)/.test(rout.text) ||
+            !/s_zbPressArmed\s*&&\s*!down/.test(rout.text))
+          broken.push('the band edge claims on the press instead of deferring to real travel — a native tool create cannot cancel it (P-UI-232)');
+        // The press arm block must END with a return — no claim between naming
+        // and returning, or the create arrives too late to cancel the grab.
+        if (rout) {
+          const armAt = rout.text.indexOf('s_zbPressArmed = true;');
+          const armBlock = armAt >= 0 ? rout.text.slice(armAt, armAt + 320) : '';
+          if (armAt >= 0 && /ZoneBandClaim\(/.test(armBlock))
+            broken.push('the press arm block still claims the band — a native tool create cannot cancel it (P-UI-232)');
+        }
+        const rb = bodyOf(zeLines, 'void ZoneBandRollbackGrab(');
+        if (!rb || !/s_zbPressArmed\s*=\s*false/.test(rb.text))
+          broken.push('a native tool create does not cancel the named press (P-UI-232)');
+      }
       // P-ZB-26 (2026-11-18): the band-edge MAGNET IS REMOVED. It fought the
       // hand (snap/sticky/frozen-bar) and the user asked to cut it entirely
       // («این مگنت خیلی مشکل داره برش دار کلا»). The edge now follows the cursor

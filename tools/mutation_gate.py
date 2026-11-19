@@ -7974,6 +7974,16 @@ MUTATIONS = [
         "expect": "[FAIL] P-ZB-08..19",
     },
     {
+        "id": "P-UI-232a",
+        "gate": "regression",
+        "rule": "P-UI-232 the press only names a band edge; the first real move claims it",
+        "what": "the band claims on the press again — a native tool create arrives too late and the edge moves",
+        "file": "Biotak/EventHandlers_ZoneEdge.mqh",
+        "find": "        s_zbPressArmed = true;\n        s_zbPressX = x;\n",
+        "replace": "        s_zbPressArmed = true;\n        ZoneBandClaim(x, y);   // MUTATION: claim on the press\n        s_zbPressX = x;\n",
+        "expect": "[FAIL] P-ZB-08..19",
+    },
+    {
         "id": "P-ZB-26a",
         "gate": "regression",
         "rule": "the band-edge drag has a FINE travel threshold (4 px)",

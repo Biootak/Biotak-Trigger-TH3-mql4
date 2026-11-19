@@ -149,6 +149,15 @@ bool GestureToolOwnsMouse()
 // The old «دست میخوره جابجا میشه» was the magnet + factor feedback, not this slop.
 #define ZB_CLICK_SLOP 4          // px of travel before a press becomes a drag
 
+// P-UI-232 (2026-11-19): THE PRESS ONLY NAMES, THE MOVE DECIDES. A native MT4
+// tool (Text/Label, fib, trend line) creates on the press — after our old
+// immediate claim — so the edge moved before the create could roll it back.
+// Now the press only records the candidate seat; the FIRST MOVE past the slop
+// claims, and a create in between cancels the candidate (the tool owns it).
+// «موقع ابزار که انتخاب میکنم این لبه زون قفل موقت بشه وقتی رها شد آزاد بشه».
+static bool   s_zbPressArmed = false;   // a press named a band edge, not yet claimed
+static int    s_zbPressX = 0;
+static int    s_zbPressY = 0;
 static bool   s_zbMoved   = false;   // the hand TRAVELLED (so the release settles, never flips)
 static double s_zbGrabMid = 0.0;     // the LEVEL the grabbed band hangs from (not the mid of its edges)
 static double s_zbGrabEdge= 0.0;     // the edge the hand took hold of
@@ -179,6 +188,7 @@ bool ZoneBandDragLive() { return g_zoneBandDragLive; }
 // arrived must not keep the chart's pan locked.
 void ZoneBandDrop()
 {
+    s_zbPressArmed = false;     // P-UI-232: a release ends a named-but-unclaimed press
     if(!g_zoneBandDragLive) return;
     g_zoneBandDragLive = false;
     s_zbMoved = false;
@@ -196,6 +206,7 @@ void ZoneBandDrop()
 // back. One guarded call, zero cost when no band gesture is live.
 void ZoneBandRollbackGrab()
 {
+    s_zbPressArmed = false;     // P-UI-232: the create owns this press — cancel the candidate
     if(!g_zoneBandDragLive || !s_zbRollbackLive) return;
     g_zoneBandDragLive = false;
     s_zbMoved = false;
@@ -687,12 +698,38 @@ void RoutZoneBandGesture(const int id, const long &lparam, const double &dparam,
         }
         if(GestureToolOwnsMouse()) return;       // P-UI-230: another tool's draw/size press
         if(UIPointerOverSurface(x, y)) return;
-        if(ZoneBandClaim(x, y))
-            ZBWitness("[zb] CLAIM x=" + IntegerToString(x) + " y=" + IntegerToString(y) +
-                      " seats=" + IntegerToString(ZoneBandSeatCount()));
+        // P-UI-232: THE PRESS ONLY NAMES. Do not claim here — a native MT4 tool
+        // creates on this very press, after us, and the edge would move before
+        // the create could cancel it. Record the candidate seat; the move below
+        // claims only after real travel, and ZoneBandRollbackGrab clears it when
+        // a create proves the hand belonged to the terminal.
+        s_zbPressArmed = true;
+        s_zbPressX = x;
+        s_zbPressY = y;
+        ZBWitness("[zb] ARM x=" + IntegerToString(x) + " y=" + IntegerToString(y));
         return;
     }
     if(g_zoneBandDragLive) { ZoneBandSettle(); return; }
+    // P-UI-232: a named press becomes a claim ONLY on real travel. A native tool
+    // create in between clears s_zbPressArmed, so no move of that gesture can
+    // grab the edge — this is the temporary lock, released on the real release.
+    if(s_zbPressArmed && !down)
+    {
+        s_zbPressArmed = false;                 // a release without travel cancels
+        ZoneBandHoverSync(x, y);
+        return;
+    }
+    if(s_zbPressArmed && down &&
+       (MathAbs(x - s_zbPressX) + MathAbs(y - s_zbPressY) > ZB_CLICK_SLOP))
+    {
+        s_zbPressArmed = false;
+        if(ZoneBandArmed() && ZoneBandClaim(s_zbPressX, s_zbPressY))
+        {
+            ZoneBandDragApply(x, y);            // apply the travel that earned the claim
+            ZBWitness("[zb] CLAIM x=" + IntegerToString(s_zbPressX) + " y=" + IntegerToString(s_zbPressY));
+            return;
+        }
+    }
     ZoneBandHoverSync(x, y);
 }
 
