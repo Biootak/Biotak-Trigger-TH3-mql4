@@ -13262,6 +13262,20 @@ function main() {
         if (!rb || !/s_zbPressArmed\s*=\s*false/.test(rb.text))
           broken.push('a native tool create does not cancel the named press (P-UI-232)');
       }
+      // P-UI-238 (2026-11-19): THE LINE IS NEVER SELECTABLE. MEASURED
+      // (biotak_zb_*.txt 06:16): the band's arbiter refused the press (own=1
+      // native=1) and the line's price still moved — MT4 carried the SELECTED
+      // line through the tool's stroke, and the band family hangs from that
+      // line's anchor. Our own drag writes OBJPROP_PRICE itself, so MT4's carry
+      // is never needed.
+      {
+        const cp238 = linesOf(path.join(BIOTAK, 'EventHandlers_CustomPrice.mqh')).join('\n');
+        if (/OBJPROP_SELECTABLE,\s*g_cpLineArmed/.test(cp238))
+          broken.push('the custom price line is published SELECTABLE while armed — MT4 carries it through any later drag, so a native tool stroke moves the line and the band edge (P-UI-238)');
+        const arm238 = bodyOf(linesOf(path.join(BIOTAK, 'EventHandlers_CustomPrice.mqh')), 'void CustomPriceLineOwnArm(');
+        if (!arm238 || !/bool want = false;/.test(arm238.text))
+          broken.push('the line-arm owner does not hold SELECTABLE false — MT4 can grab the line again (P-UI-238)');
+      }
       // P-ZB-26 (2026-11-18): the band-edge MAGNET IS REMOVED. It fought the
       // hand (snap/sticky/frozen-bar) and the user asked to cut it entirely
       // («این مگنت خیلی مشکل داره برش دار کلا»). The edge now follows the cursor

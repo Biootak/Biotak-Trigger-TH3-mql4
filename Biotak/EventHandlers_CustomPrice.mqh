@@ -63,7 +63,10 @@ bool CreateCustomPriceLine(double price, int digits,
     // drags (this IS the movement, P-UI-48), a set line is inert so no gesture
     // of any other object can steal it. The transitions go through the ONE
     // owner (CustomPriceLineOwnArm); this writer only re-asserts the state.
-    ObjectSetInteger(0, g_customPriceHorizontalLineName, OBJPROP_SELECTABLE, g_cpLineArmed);
+    // P-UI-238 (2026-11-19): NEVER SELECTABLE. See the law at CustomPriceLineOwnArm —
+    // a SELECTABLE line is carried by MT4 through any later drag, and the band
+    // family hangs from this line's anchor.
+    ObjectSetInteger(0, g_customPriceHorizontalLineName, OBJPROP_SELECTABLE, false);
     // P-UI-98p: the line is NEVER painted - the green circle is the placement
     // (user order: «خط ابی کاستوم پرایس لازم نیست همین دایره سبز کفایت
     // میکنه»). The object stays (the drag math, the grab test and the ladder
@@ -393,15 +396,34 @@ void CustomPriceLineOwnArm(const bool armed)
     // at each of those three places. (`want`, not `armed`: the parameter is const
     // by this function's own signature, and a lock is a REFUSAL, not a rewrite of
     // what the caller asked for.)
-    bool want = (armed && !g_customPriceLocked);
-    g_cpLineArmed = want;
+    // P-UI-238 (2026-11-19): SELECTABLE IS NEVER TRUE — MT4 MUST NOT CARRY THIS LINE.
+    //
+    // MEASURED (biotak_zb_*.txt 06:16, the run that finally had data):
+    //   [zb] press x=1006 y=474 own=1 native=1 ...   <- the arbiter REFUSED the band
+    //   ... and px went 1.31408 -> 1.31420 anyway.
+    // The band did not claim. MT4 moved the LINE, because the line was SELECTABLE
+    // and MT4 carries a selected object with ANY later drag. The band family is
+    // drawn from this line's anchor, so the ZONE EDGE moved with it: one cause,
+    // two reported surfaces.
+    //
+    // Our own drag never needs MT4's carry — the claim sets
+    // g_customPriceLineDragging and the carry writes OBJPROP_PRICE itself,
+    // absolute from the cursor. So the line is never published SELECTABLE: a
+    // native tool's stroke cannot reach it, and nothing can drag it but our hand.
+    //
+    // P-UI-235 tried to make MT4's selection the discriminator and required it in
+    // the claim — but the line is masked (OBJ_NO_PERIODS, P-UI-98p), MT4 never
+    // selects a masked object, so the claim could never fire and the line became
+    // immovable. That is why the discriminator is gone and the lock is structural.
+    bool want = false;   // P-UI-238: SELECTABLE is never published true
+    g_cpLineArmed = armed && !g_customPriceLocked;
     g_cpSetPending = "";
     g_cpSetPendingMs = 0;
     if(!g_customPriceLineCreated) return;
     if(g_customPriceLineDragging || g_customPriceNativeDrag) return;
     if((bool)ObjectGetInteger(0, g_customPriceHorizontalLineName, OBJPROP_SELECTABLE) != want)
         ObjectSetInteger(0, g_customPriceHorizontalLineName, OBJPROP_SELECTABLE, want);
-    if(!want) ClearCustomPriceSelection();
+    ClearCustomPriceSelection();
     // P-UI-98p: the mask is re-asserted, never lifted - the line is never
     // painted (see the creator), the green circle is the placement.
     if(ObjectFind(0, g_customPriceHorizontalLineName) >= 0 &&
