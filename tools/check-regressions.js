@@ -13280,12 +13280,12 @@ function main() {
       // The level ladder's own law (ZoneBand_Owner:206-212, LevelPipe_A:629-631)
       // says a 100% band's FULL width is P = interval/2, so neighbouring levels
       // sit 2P apart. The B box draws exactly that band (TH3Tool_Band:114,241),
-      // so when it is set it IS P and the TH3 rungs must USE it as baseUnit —
+      // so when it is set it IS P and the TH3 step must be S=2P (baseUnit = 2 x baseSize) —
       // not merely report it as a second opinion. 0 = OFF keeps the wave law.
       {
         const rBody = bodyOf(linesOf(path.join(BIOTAK, 'TH3', 'TH3Renderer_B.mqh')), 'void DrawABCDPattern(');
-        if (!rBody || !/if\s*\(\s*baseSize\s*>\s*0\.0\s*\)\s*\{\s*baseUnit\s*=\s*baseSize;/.test(rBody.text))
-          broken.push('the TH3 rungs do not take the B box as baseUnit — the box is a band = P, so it must drive the ladder, not just the caption (P-TH3-BAND-01)');
+        if (!rBody || !/if\s*\(\s*baseSize\s*>\s*0\.0\s*\)\s*\{\s*baseUnit\s*=\s*2\.0\s*\*\s*baseSize;/.test(rBody.text))
+          broken.push('the TH3 rungs do not take the B box as baseUnit — the box is a band = P, so the step must be S=2P, not 4P (P-TH3-BAND-01)');
       }
       // P-ZB-26 (2026-11-18): the band-edge MAGNET IS REMOVED. It fought the
       // hand (snap/sticky/frozen-bar) and the user asked to cut it entirely

@@ -540,16 +540,19 @@ void DrawABCDPattern(string mainObjName, datetime tA, double pA, datetime tB, do
                    ? StringFormat("TH rung up %s", TH3TfName(ownerTF))
                    : "TH rung");
     }
-    // P-TH3-BAND-01 (2026-11-19) — THE BOX IS THE BAND, AND THE BAND IS P.
-    // The level ladder's own law (ZoneBand_Owner:206-212, LevelPipe_A:629-631):
-    // a 100% band's FULL width is P = interval/2, so neighbouring levels sit
-    // 2P apart. The B box draws exactly that band (TH3Tool_Band:114,241), so
-    // when it is set it IS P — the TH3 rungs must use it, not merely report it
-    // as a second opinion (the old TH3LockedStep diagnostic at :591).
-    // 0 = OFF: the wave/rung law above stands unchanged.
+    // P-TH3-BAND-01 (2026-11-19) — THE BOX IS THE BAND; THE STEP IS 2 BANDS = S.
+    // The level ladder's own law (contract.md:1039-1042, ZoneBand_Owner:206-212,
+    // LevelPipe_A:629-631, EventHandlers_Calc:210, Util_A:606): the status label's
+    // "S:" is stepSizes[0] = structureValue = TH, and a 100% band is P = S/2.
+    // The B box draws exactly that band (TH3Tool_Band:109,114), so its height IS
+    // P and the TH3 step the user wants is S = 2P = 2 x the box: baseUnit = 2P.
+    // MEASURED 2026-11-19 GBPUSD,M5: level step S=5.5p, TH3 step was 3.6p;
+    // with the box = band P, baseUnit = 2 x box gives the 5.5p level step.
+    // 0 = OFF keeps the wave/rung law above.
     if(baseSize > 0.0) {
-        baseUnit = baseSize;
-        seedHow = StringFormat("B box = band P %.1fp", baseSize / pip0);
+        baseUnit = 2.0 * baseSize;
+        seedHow = StringFormat("B box = band P %.1fp -> step S=2P %.1fp",
+                               baseSize / pip0, baseUnit / pip0);
     }
     bool atrBasis = (baseUnit > 0);
     if(!atrBasis) baseUnit = (CD_Distance > 0 ? CD_Distance : AB_Distance) * (frequency / 100.0);
