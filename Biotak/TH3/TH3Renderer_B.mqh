@@ -540,6 +540,17 @@ void DrawABCDPattern(string mainObjName, datetime tA, double pA, datetime tB, do
                    ? StringFormat("TH rung up %s", TH3TfName(ownerTF))
                    : "TH rung");
     }
+    // P-TH3-BAND-01 (2026-11-19) — THE BOX IS THE BAND, AND THE BAND IS P.
+    // The level ladder's own law (ZoneBand_Owner:206-212, LevelPipe_A:629-631):
+    // a 100% band's FULL width is P = interval/2, so neighbouring levels sit
+    // 2P apart. The B box draws exactly that band (TH3Tool_Band:114,241), so
+    // when it is set it IS P — the TH3 rungs must use it, not merely report it
+    // as a second opinion (the old TH3LockedStep diagnostic at :591).
+    // 0 = OFF: the wave/rung law above stands unchanged.
+    if(baseSize > 0.0) {
+        baseUnit = baseSize;
+        seedHow = StringFormat("B box = band P %.1fp", baseSize / pip0);
+    }
     bool atrBasis = (baseUnit > 0);
     if(!atrBasis) baseUnit = (CD_Distance > 0 ? CD_Distance : AB_Distance) * (frequency / 100.0);
     // P-TH3-STEP-31: what the MARKET did at the third rung, in pips and in
