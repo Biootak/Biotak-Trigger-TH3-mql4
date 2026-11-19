@@ -788,6 +788,16 @@ void UpdateCustomPriceTooltip()
 // then touch nothing, P-BK-15) from a frozen one (it does not - we carry it).
 static double s_ownGrabPrice = 0.0;
 static double s_ownLastWrite = 0.0;
+// P-UI-236 (2026-11-19): THE PENDING PRICE — the gesture's answer, held until the
+// release. The line is masked (OBJ_NO_PERIODS, P-UI-98p) so MT4 never selects it
+// and no press-time discriminator exists; the protection is therefore that the
+// gesture writes NOTHING: the carry tracks this number and moves the green circle,
+// and the line + ladder are written once at the release. A native tool's stroke
+// over the line can then never move it, because there is no write to undo.
+static double s_ownPendingPrice = 0.0;
+bool CustomPriceGesturePending(double &out) { out = s_ownPendingPrice; return (s_ownPendingPrice > 0.0); }
+void CustomPriceGesturePendingSet(const double price) { s_ownPendingPrice = (price > 0.0) ? price : 0.0; }
+void CustomPriceGesturePendingClear() { s_ownPendingPrice = 0.0; }
 
 //--- P-COPY-STORM (2026-11-01): THE ONE READ THE CREATE WITNESS ASKS FOR, OWNED
 //--- HERE because `s_ownGrabPrice` is this file's.

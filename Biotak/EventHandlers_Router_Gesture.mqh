@@ -256,28 +256,28 @@ void RoutCustomPriceGesture(const int id, const long &lparam, const double &dpar
                 // tool, never to this line — «موقع اندازه زدن خط کاستوم هم تکون
                 // میخوره». `toolOwnsPress` was decided at the step-1 claim above;
                 // the ONE shared answer serves both surfaces on the same press.
-                // P-UI-235 (2026-11-19): THE PRESS BELONGS TO THE LINE ONLY WHEN
-                // THE TERMINAL SAYS SO.
+                // P-UI-236 (2026-11-19): THE CLAIM IS PIXEL-ONLY AGAIN — AND THE
+                // LINE IS NOT WRITTEN UNTIL THE RELEASE.
                 //
-                // MEASURED (biotak_zb_*.txt 06:16, the run that finally had data):
-                //   * a press that starts a NATIVE TOOL's drawing:
-                //       terminal=0 sel=0 pixel=0  -> the line must NOT be claimed
-                //   * a press that really grabs the line:
-                //       terminal=1                -> the line IS the gesture
-                // MT4 withholds the selection from an object when its own tool owns
-                // the press — that is the ONE press-time answer the terminal gives,
-                // and `pixelHit` alone cannot see it (both presses land on the same
-                // pixels). The old claim took `pixelHit` on its own, so a Text/Label
-                // or fib stroke that began over the line carried it — and the band
-                // family hangs from this line, so the ZONE EDGE moved with it.
+                // P-UI-235 required `terminalGrab` as the discriminator. MEASURED
+                // (this build, the report «نمیتونم تکون بدم خط کاستوم پرایس رو»):
+                // the line is born `OBJPROP_TIMEFRAMES = OBJ_NO_PERIODS` (P-UI-98p —
+                // it is never painted, the green circle is its whole face), and MT4
+                // NEVER selects a masked object. So `terminalGrab` is 0 on every
+                // press, the claim could never fire, and the line became immovable.
+                // The discriminator P-UI-235 believed in does not exist on this
+                // terminal — the same lesson as `phys=0` in the witness.
                 //
-                // `terminalGrab` is therefore REQUIRED, not an alternative. The
-                // pixel test stays as the second opinion for the past-edge case
-                // (a selection that outlives into a foreign drag, P-UI-96): there
-                // the cursor must still be really on the line.
-                if(!toolOwnsPress && !s1Claimed && g_cpLineArmed && terminalGrab &&
+                // So the press is claimed on PIXELS again (the only signal there is),
+                // and the protection moves to where it is provable: the gesture
+                // never writes the line. The carry below tracks a PENDING price and
+                // moves the green circle only; the line and the ladder are written
+                // ONCE at the release, and only if no foreign create arrived. A
+                // native tool's stroke therefore cannot move the line or the band
+                // edge even for one frame — there is nothing to roll back.
+                if(!toolOwnsPress && !s1Claimed && g_cpLineArmed &&
                    !TickDeadlinePending(s_cpForeignDrawUntil) &&
-                   (pressEdge || atLineNow))
+                   ((pressEdge && pixelHit) || (terminalGrab && atLineNow)))
                 {
                     g_customPriceLineDragging = true;
                     g_customPriceDragOwn = true;
@@ -286,6 +286,7 @@ void RoutCustomPriceGesture(const int id, const long &lparam, const double &dpar
                     g_cpHandleShown = true;
                     CustomPriceMarkerSync();
                     s_ownLastWrite = 0.0;
+                    CustomPriceGesturePendingClear();   // P-UI-236: a new gesture owns a fresh pending
                     s_ownGrabPrice = ObjectGetDouble(0, g_customPriceHorizontalLineName, OBJPROP_PRICE, 0);
                     // P-UI-55: the press latch - ONE conversion per gesture, and only
                     // to define the base our own carry moves FROM.
@@ -427,21 +428,27 @@ void RoutCustomPriceGesture(const int id, const long &lparam, const double &dpar
                 if(g_customPriceDragOwn && !pressEdge && pastSlop && !s_drawNotGrab &&
                    currentLinePrice > 0 && s_ownGrabCursorPrice > 0)
                 {
-                    double refPrice = (s_ownLastWrite > 0.0) ? s_ownLastWrite : s_ownGrabPrice;
-                    if(MathAbs(currentLinePrice - refPrice) < _Point * 0.5)
+                    // P-UI-236 (2026-11-19): THE CARRY WRITES NOTHING.
+                    //
+                    // The old branch wrote `OBJPROP_PRICE` on every held event, so a
+                    // native tool's stroke that had claimed this press dragged the
+                    // line (and the band family hanging from it) frame by frame, and
+                    // the rollback could only arrive after the damage. The gesture
+                    // now tracks a PENDING price and moves the GREEN CIRCLE only —
+                    // the line and the ladder are written once, at the release.
+                    // Nothing to roll back, because nothing was written.
+                    int subW = 0; datetime curT = 0; double cursorPrice = 0.0;
+                    if(ChartXYToTimePrice(0, (int)lparam, cursorY, subW, curT, cursorPrice) &&
+                       cursorPrice > 0)
                     {
-                        int subW = 0; datetime curT = 0; double cursorPrice = 0.0;
-                        if(ChartXYToTimePrice(0, (int)lparam, cursorY, subW, curT, cursorPrice) &&
-                           cursorPrice > 0)
+                        double wishPrice = s_ownGrabPrice + (cursorPrice - s_ownGrabCursorPrice);
+                        if(wishPrice > 0 && MathAbs(wishPrice - currentLinePrice) > _Point * 0.5)
                         {
-                            double wishPrice = s_ownGrabPrice + (cursorPrice - s_ownGrabCursorPrice);
-                            if(wishPrice > 0 && MathAbs(wishPrice - currentLinePrice) > _Point * 0.5)
-                            {
-                                ObjectSetDouble(0, g_customPriceHorizontalLineName, OBJPROP_PRICE, wishPrice);
-                                s_ownLastWrite = wishPrice;
-                                currentLinePrice = wishPrice;
-                                CustomPriceMarkerSync();   // P-UI-98d: the dot rides the carry too
-                            }
+                            CustomPriceGesturePendingSet(wishPrice);
+                            s_ownLastWrite = wishPrice;
+                            // the circle is the placement's whole face (P-UI-98p):
+                            // it follows the hand, the line waits for the release.
+                            HandsetHandleAt(g_cpMarkerName, wishPrice, CP_HANDLE_RES);
                         }
                     }
                 }
@@ -450,7 +457,12 @@ void RoutCustomPriceGesture(const int id, const long &lparam, const double &dpar
                 // ladder drawn where the line is not - and only the FRAME is budgeted
                 // (one owner, shared with the native-drag channel). A refused frame is
                 // owed; the release and the next tick both pick the flag up.
-                if(currentLinePrice > 0 && CustomPriceDragAnchorSet(currentLinePrice))
+                // P-UI-236 (2026-11-19): NO ANCHOR WRITE MID-GESTURE EITHER. The
+                // anchor is what the ladder is drawn from, so writing it here moved
+                // every level while the hand was still down — the same damage the
+                // line write caused, one level up. The pending price carries the
+                // gesture; the release commits it once (below).
+                if(g_customPriceDragOwn && CustomPriceDragFrameOwed())
                     CustomPriceDragFrame(false);
             }
         }
@@ -556,10 +568,27 @@ void RoutCustomPriceGesture(const int id, const long &lparam, const double &dpar
                 }
                 else
                 {
-                bool movedByGesture = (s_ownLastWrite > 0.0) ||
+                // P-UI-236 (2026-11-19): THE RELEASE IS THE ONLY WRITER.
+                //
+                // The gesture wrote nothing while the hand was down (the carry
+                // tracked a pending price and moved the green circle). Here — and
+                // only here — the pending number becomes the line, the anchor and
+                // the ladder, in one pass. A native tool's stroke never reaches
+                // this branch with a pending price, because `s_drawNotGrab` is set
+                // by the create and the rollback above answers instead.
+                double pendingPrice = 0.0;
+                bool hasPending = CustomPriceGesturePending(pendingPrice);
+                bool movedByGesture = hasPending ||
+                                      (s_ownLastWrite > 0.0) ||
                                       MathAbs(g_customTHStartPrice - s_ownGrabPrice) > _Point * 0.5 ||
                                       (settledPrice > 0.0 &&
                                        MathAbs(settledPrice - s_ownGrabPrice) > _Point * 0.5);
+                if(hasPending)
+                {
+                    ObjectSetDouble(0, g_customPriceHorizontalLineName, OBJPROP_PRICE, pendingPrice);
+                    settledPrice = pendingPrice;
+                }
+                CustomPriceGesturePendingClear();
                 if(movedByGesture)
                 {
                     CustomPriceDragAnchorSet(settledPrice);

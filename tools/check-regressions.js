@@ -13262,22 +13262,41 @@ function main() {
         if (!rb || !/s_zbPressArmed\s*=\s*false/.test(rb.text))
           broken.push('a native tool create does not cancel the named press (P-UI-232)');
       }
-      // P-UI-235 (2026-11-19): THE PRESS BELONGS TO THE LINE ONLY WHEN THE
-      // TERMINAL SAYS SO. MEASURED (biotak_zb_*.txt 06:16): a tool-armed press
-      // reports terminal=0/sel=0 while a real grab reports terminal=1 — MT4
-      // withholds the selection when its own tool owns the press. `pixelHit`
-      // alone cannot see that (both land on the same pixels), and a claim that
-      // took it carried the line — and the band family hanging from it — through
-      // a Text/Label or fib stroke.
+      // P-UI-236 (2026-11-19): THE GESTURE WRITES NOTHING; THE RELEASE IS THE ONLY
+      // WRITER. The line is masked (OBJ_NO_PERIODS, P-UI-98p) so MT4 never selects
+      // it and no press-time discriminator exists (P-UI-235 required one and made
+      // the line immovable). The protection is that the CARRY tracks a PENDING
+      // price and moves only the green circle: a native tool's stroke over the
+      // line cannot move it or the band edge, because there is no write to undo.
+      // The RELEASE is allowed to write — that is where the pending price commits.
       {
-        const gest235 = bodyOf(linesOf(path.join(BIOTAK, 'EventHandlers_Router_Gesture.mqh')), 'void RoutCustomPriceGesture(');
-        if (!gest235 || !/g_cpLineArmed\s*&&\s*terminalGrab\s*&&/.test(gest235.text))
-          broken.push('the line claim does not require the terminal to have selected the line — a native tool stroke over it carries the line and the band edge (P-UI-235)');
-        if (gest235 && /\(pressEdge\s*&&\s*\(terminalGrab\s*\|\|\s*pixelHit\)\)/.test(gest235.text))
-          broken.push('the line claim still accepts a pixel hit without the terminal selection — a native tool stroke carries it (P-UI-235)');
-        const cp235 = linesOf(path.join(BIOTAK, 'EventHandlers_CustomPrice.mqh')).join('\n');
-        if (!/OBJPROP_SELECTABLE,\s*g_cpLineArmed/.test(cp235))
-          broken.push('the line is never published SELECTABLE while armed — MT4 then cannot answer "is this press the line\'s", so every press reads as a tool press (P-UI-235)');
+        const gest236 = bodyOf(linesOf(path.join(BIOTAK, 'EventHandlers_Router_Gesture.mqh')), 'void RoutCustomPriceGesture(');
+        if (!gest236)
+          broken.push('RoutCustomPriceGesture() is gone — the line has no gesture stream (P-UI-236)');
+        else {
+          // The CARRY block only: from the drag-own test to its closing brace.
+          const carryAt = gest236.text.indexOf('g_customPriceDragOwn && !pressEdge && pastSlop');
+          const carry = carryAt >= 0 ? gest236.text.slice(carryAt, carryAt + 1400) : '';
+          if (!carry)
+            broken.push('the carry block is gone — the line has no held movement (P-UI-236)');
+          else {
+            if (!/CustomPriceGesturePendingSet\(/.test(carry))
+              broken.push('the carry does not track a pending price — it writes the line mid-gesture (P-UI-236)');
+            if (/ObjectSetDouble\(0,\s*g_customPriceHorizontalLineName,\s*OBJPROP_PRICE/.test(carry))
+              broken.push('the carry writes OBJPROP_PRICE mid-gesture — a native tool stroke drags the line and the band edge (P-UI-236)');
+            if (!/HandsetHandleAt\(g_cpMarkerName/.test(carry))
+              broken.push('the carry does not move the green circle — the drag has no visible feedback (P-UI-236)');
+          }
+          if (!/CustomPriceGesturePending\(pendingPrice\)/.test(gest236.text))
+            broken.push('the release does not commit the pending price — the line never moves (P-UI-236)');
+          if (!/g_cpLineArmed\s*&&/.test(gest236.text) || !/pixelHit/.test(gest236.text))
+            broken.push('the claim no longer answers a pixel press — the line cannot be grabbed (P-UI-236)');
+          // The claim must accept a PIXEL press on its own. A claim that requires
+          // terminalGrab cannot fire at all: the line is masked (OBJ_NO_PERIODS),
+          // and MT4 never selects a masked object.
+          if (!/\(pressEdge\s*&&\s*pixelHit\)/.test(gest236.text))
+            broken.push('the claim does not accept a pixel press on its own — the masked line can never be selected, so it can never be dragged (P-UI-236)');
+        }
       }
       // P-ZB-26 (2026-11-18): the band-edge MAGNET IS REMOVED. It fought the
       // hand (snap/sticky/frozen-bar) and the user asked to cut it entirely
