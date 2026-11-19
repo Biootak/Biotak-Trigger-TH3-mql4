@@ -20,10 +20,17 @@ bool GestureToolOwnsMouse()
     // (armed) or drags an existing one (live) belongs to that tool, not to the
     // line or the band under the cursor.
     if(BaseKnotGestureOwnsMouse()) return true;
-    if(HRaySessionActive() || PathSessionActive()) return true;
+    // P-UI-230b (2026-11-19): AN ARMED SESSION IS NOT THE WHOLE STORY. Sizing a
+    // COMMITTED drawing (a leg's handle, a ray's dot, a path's vertex, a TH3
+    // band's anchor) sets the tool's `ViewOwned` latch while its `SessionActive`
+    // is already false — exactly «دارم اندازه میزنم و لبه هم حرکت میکند». Ask
+    // the same owner the view-lock reconcile asks (BiotakPanels_Build:1222),
+    // never a second guess. `ViewOwned` ⊇ `SessionActive`, so this covers both.
+    if(HRayViewOwned() || PathViewOwned()) return true;
 #ifndef BUILD_LITE
     if(TH3SessionActive() || TH3BaseMarkArmed()) return true;
-    if(LegMeasureSessionActive()) return true;
+    if(TH3BaseMarkViewOwned() || TH3BaseBandDragViewOwned()) return true;
+    if(LegMeasureViewOwned()) return true;
 #endif
     return false;
 }
@@ -558,6 +565,29 @@ void RoutZoneBandGesture(const int id, const long &lparam, const double &dparam,
         if(ZoneBandSeatCount() <= 0) return;
         if(g_s1DragLive || g_customPriceLineDragging) return;
         if(BaseKnotGestureOwnsMouse()) return;   // P-ZB-27: a box gesture owns the mouse
+        // P-UI-230-W (2026-11-19): WITNESS, not a guess. One flushed line on the
+        // press edge names every owner the arbiter asked, so «اندازه میزنم و لبه
+        // هم حرکت میکند» becomes a number instead of an argument. Never Print
+        // (P-DRAW-126: the journal is a RAM buffer).
+#ifndef BUILD_LITE
+        if(pressEdge)
+            DrawStripDiagEmit("[zb] press x=" + IntegerToString(x) + " y=" + IntegerToString(y) +
+                              " own=" + IntegerToString(GestureToolOwnsMouse() ? 1 : 0) +
+                              " grab=" + IntegerToString(GestureGrabBlocked() ? 1 : 0) +
+                              " native=" + IntegerToString(GestureNativeToolOwns() ? 1 : 0) +
+                              " bk=" + IntegerToString(BaseKnotGestureOwnsMouse() ? 1 : 0) +
+                              " hr=" + IntegerToString(HRaySessionActive() ? 1 : 0) +
+                              " hrv=" + IntegerToString(HRayViewOwned() ? 1 : 0) +
+                              " path=" + IntegerToString(PathSessionActive() ? 1 : 0) +
+                              " pathv=" + IntegerToString(PathViewOwned() ? 1 : 0) +
+                              " th3=" + IntegerToString(TH3SessionActive() ? 1 : 0) +
+                              " mark=" + IntegerToString(TH3BaseMarkArmed() ? 1 : 0) +
+                              " markv=" + IntegerToString(TH3BaseMarkViewOwned() ? 1 : 0) +
+                              " bandv=" + IntegerToString(TH3BaseBandDragViewOwned() ? 1 : 0) +
+                              " leg=" + IntegerToString(LegMeasureSessionActive() ? 1 : 0) +
+                              " legv=" + IntegerToString(LegMeasureViewOwned() ? 1 : 0) +
+                              " seats=" + IntegerToString(ZoneBandSeatCount()));
+#endif
         if(GestureToolOwnsMouse()) return;       // P-UI-230: another tool's draw/size press
         if(UIPointerOverSurface(x, y)) return;
         if(ZoneBandClaim(x, y))

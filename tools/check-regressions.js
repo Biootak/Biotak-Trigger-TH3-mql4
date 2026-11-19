@@ -13187,10 +13187,12 @@ function main() {
         // in EventHandlers.mqh in MT5. Both trees: it must cover the sessions
         // that tree actually has, and both the line and the step-1 claim yield.
         const owns = bodyOf(zeLines, 'bool GestureToolOwnsMouse(');
+        // A sizing gesture of a COMMITTED drawing sets ViewOwned while
+        // SessionActive is already false — the exact reported case. The
+        // ViewOwned latches are supersets, so either spelling covers a session.
+        const ownsRay = (t) => new RegExp(t + '(SessionActive|ViewOwned)\\(\\)').test(owns ? owns.text : '');
         if (!owns || !/GestureGrabBlocked\(\)/.test(owns.text) ||
-            !/HRaySessionActive\(\)/.test(owns.text) ||
-            !/PathSessionActive\(\)/.test(owns.text) ||
-            !/LegMeasureSessionActive\(\)/.test(owns.text))
+            !ownsRay('HRay') || !ownsRay('Path') || !ownsRay('LegMeasure'))
           broken.push('GestureToolOwnsMouse does not cover the draw/size sessions — a press can still be stolen (P-UI-230)');
         if (owns &&
             (!/GestureNativeToolOwns\(\)/.test(owns.text) ||
