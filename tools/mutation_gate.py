@@ -6643,6 +6643,16 @@ MUTATIONS = [
         "expect": "P-UI-228",
     },
     {
+        "id": "P-UI-229a",
+        "gate": "regression",
+        "rule": "P-UI-229 a LOCKED placement stays inert across every arm door",
+        "what": "a fresh placement arms raw again — a locked line comes back draggable after on/off",
+        "file": "Biotak/EventHandlers_CustomPrice.mqh",
+        "find": "    CustomPriceLineOwnArm(true);\n    g_s1LinesArmed = true;",
+        "replace": "    g_cpLineArmed = true;   // MUTATION: raw arm bypasses the lock\n    g_s1LinesArmed = true;",
+        "expect": "P-UI-225",
+    },
+    {
         "id": "P-UI-225b",
         "gate": "regression",
         "rule": "SET keeps the green circle (P-UI-98m) - the only face of an unpainted line",

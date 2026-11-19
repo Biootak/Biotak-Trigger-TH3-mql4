@@ -312,6 +312,14 @@ string PnlFracKeyShared(const int item) { return "BIOMENU_PNL_" + IntegerToStrin
 void InitializeUISupport()
 {
    RuntimeSettingsLoadOverrides();
+   // P-UI-229 (2026-11-19): RECONCILE the custom-price armed state with the
+   // lock that was just loaded from OV_ (CPL). OnInitHandler created the line
+   // BEFORE this kit ran, so a persisted lock was not yet known when the line
+   // was published SELECTABLE — «خط کاستوم لاک کردم و روشن و خاموش کردم دوباره
+   // میشه حرکتش داد». The armed owner re-asserts the lock's refusal and drops
+   // SELECTABLE; passing the current armed state keeps an unlocked/SET line
+   // exactly as it was. One call, only on attach, never per frame.
+   CustomPriceLineOwnArm(g_cpLineArmed);
    // P-UI-194f (2026-10-31) — THE SYNC THAT UNDID THE LOAD IT FOLLOWED.
    //
    // `SyncTHFlagsFromMode();` stood here with the comment "OV-loaded flags must match

@@ -41,7 +41,9 @@ void CleanupCustomPriceObjects(bool resetGlobalVars = false, bool forceDelete = 
         // price would resurrect a red handle over a mode that owns no ladder.
         g_s1MarkAbovePrice = 0.0;
         g_s1MarkBelowPrice = 0.0;
-        g_cpLineArmed = true;
+        // P-UI-229: through the ONE owner — a LOCKED placement stays inert across
+        // a teardown/TF-switch too; the old raw write re-armed a locked line.
+        CustomPriceLineOwnArm(true);
         g_s1LinesArmed = true;
         // P-UI-98g: the reveal latch is the placement's too — the next placement
         // is born armed-but-hidden, and nothing of this one may leak into it.

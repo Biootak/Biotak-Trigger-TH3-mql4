@@ -57,6 +57,8 @@ bool CreateCustomPriceLine(double price, int digits,
     ObjectSetInteger(0, g_customPriceHorizontalLineName, OBJPROP_COLOR, GetCustomPriceRenderColor());
     ObjectSetInteger(0, g_customPriceHorizontalLineName, OBJPROP_STYLE, STYLE_SOLID);
     ObjectSetInteger(0, g_customPriceHorizontalLineName, OBJPROP_WIDTH, inpCustomPriceLevelWidth);
+    // P-UI-229 (2026-11-19): reconcile armed state with the persisted lock BEFORE publishing SELECTABLE. OnInitHandler creates the line before the OV_ load (InitializeBiotakKit runs later), so a persisted lock was unknown at create time and the line came back draggable. The lock belongs to the placement (P-UI-101); the creator is the one door every restore passes.
+    if(g_customPriceLocked) g_cpLineArmed = false;
     // P-UI-98d: SELECTABLE follows the ARMED/SET state now — an armed line
     // drags (this IS the movement, P-UI-48), a set line is inert so no gesture
     // of any other object can steal it. The transitions go through the ONE
@@ -358,7 +360,8 @@ void HandsetRevealDropOnForeignClick(const int x, const int y)
 // both activation paths, so the two can never disagree about what "fresh" means.
 void HandsetPlacementArm()
 {
-    g_cpLineArmed  = true;
+    // P-UI-229: a LOCKED placement stays inert — arm through the ONE owner.
+    CustomPriceLineOwnArm(true);
     g_s1LinesArmed = true;
     g_cpSetPending = "";   g_cpSetPendingMs = 0;
     g_s1SetPending = "";   g_s1SetPendingMs = 0;

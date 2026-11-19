@@ -11554,11 +11554,30 @@ function main() {
       // A stale tooltip is the same lie in the one place the user reads it.
       if (/Custom price \(set\) - double-click/.test(codeOf(t.cp)))
         broken.push(`${t.tag}: the green circle still says "double-click" — the affordance text contradicts the contract`);
+      // P-UI-229 (2026-11-19): a LOCKED placement stays inert across EVERY arm door.
+      // No raw `g_cpLineArmed = true` may survive — every arm goes through the owner
+      // whose `want = armed && !locked` enforces the lock. The creator re-asserts it
+      // before publishing SELECTABLE (the re-attach case, lock loaded after create),
+      // and the kit reconciles after the OV_ load.
+      {
+        const deinit = t.tag === 'MT4'
+          ? (linesOf(path.join(BIOTAK, 'EventHandlers_Deinit.mqh')) || [])
+          : [];
+        const allArm = [t.cp, t.rout, t.obj, deinit].map(codeOf).join('\n');
+        if (/g_cpLineArmed\s*=\s*true/.test(allArm))
+          broken.push(`${t.tag}: P-UI-229 a raw arm write bypasses the lock — a locked line comes back draggable`);
+        const place = bodyOf(t.cp, 'void HandsetPlacementArm(');
+        if (!place || !/CustomPriceLineOwnArm\(true\)/.test(place.text))
+          broken.push(`${t.tag}: P-UI-229 a fresh placement arms raw — a locked placement wakes draggable`);
+        const create = bodyOf(t.cp, 'bool CreateCustomPriceLine(');
+        if (!create || !/if\(g_customPriceLocked\)\s*g_cpLineArmed\s*=\s*false/.test(create.text))
+          broken.push(`${t.tag}: P-UI-229 the creator publishes SELECTABLE without reconciling the loaded lock`);
+      }
     }
     if (broken.length)
       failures.push('P-UI-225: ' + broken.join('; ') + ' (EventHandlers_CustomPrice/_Objects/_Router MT4, EventHandlers.mqh MT5)');
     else
-      console.log('[PASS] P-UI-225/227 a SET handset is ONE click from armed on both trees: the re-arm carries no double test, SET keeps its green circle when committed, a chart click OUTSIDE parks the circle unconditionally (P-UI-227), the click that frees the line cannot set it back (350 ms stamp), and a SET rung-1 row wakes the same way');
+      console.log('[PASS] P-UI-225/227/229 a SET handset is ONE click from armed on both trees: the re-arm carries no double test, SET keeps its green circle when committed, a chart click OUTSIDE parks the circle (P-UI-227), a LOCKED placement stays inert across every arm door (P-UI-229), and a SET rung-1 row wakes the same way');
   }
 
   // P-DEL-BULK (2026-11-01, user: «اندیکاتور هنگ میکنه چرا چارت و غیره ببین کجا نشتی

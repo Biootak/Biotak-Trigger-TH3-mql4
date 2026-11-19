@@ -855,7 +855,9 @@ void OnChartEventHandler(const int id, const long &lparam, const double &dparam,
             StepOverrideFactorReset();
             // P-UI-98d: the hand-set lines wake ARMED again and their markers go
             // (the redraw below re-creates what the fresh state wants).
-            g_cpLineArmed = true;
+            // P-UI-229: through the ONE owner — a LOCKED placement stays inert
+            // across a Q reset too; the old raw write re-armed a locked line.
+            CustomPriceLineOwnArm(true);
             g_s1LinesArmed = true;
             g_s1MarkAbovePrice = 0.0;
             g_s1MarkBelowPrice = 0.0;
