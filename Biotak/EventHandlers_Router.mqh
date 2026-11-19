@@ -80,12 +80,6 @@ void P4CopyBurstDone(const string last)
 
 void OnChartEventHandler(const int id, const long &lparam, const double &dparam, const string &sparam)
 {
-    // P-UI-233-W (2026-11-19): THE STROKE WITNESS RUNS FIRST. A surface that
-    // returns early (BaseKnot, ray, path) must not hide the stroke from the trace —
-    // the question «who owned this press» is answered by the whole event stream,
-    // and a trace placed after any `return` would be blind to exactly the tools
-    // that return. One static read per event when no trace window is open.
-    ZBTraceEv(id, lparam, dparam, sparam);
     // BKCORNER-TOAST: the note's clock stops while the cursor is on it. One int
     // compare per event; the callee returns on one flag when no toast is up.
 #ifndef BUILD_LITE

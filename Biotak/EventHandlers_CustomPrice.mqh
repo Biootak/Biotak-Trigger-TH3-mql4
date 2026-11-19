@@ -63,21 +63,6 @@ bool CreateCustomPriceLine(double price, int digits,
     // drags (this IS the movement, P-UI-48), a set line is inert so no gesture
     // of any other object can steal it. The transitions go through the ONE
     // owner (CustomPriceLineOwnArm); this writer only re-asserts the state.
-    // P-UI-235 (2026-11-19): SELECTABLE FOLLOWS ARMED AGAIN — it is the DISCRIMINATOR.
-    //
-    // MEASURED (biotak_zb_*.txt, 2026-11-19 06:16): a press that starts a NATIVE
-    // TOOL's drawing reports `terminal=0 sel=0` even though the line was armed and
-    // selectable — MT4 does NOT hand a tool-armed press to a chart object. A press
-    // that really grabs the line makes MT4 select it (`terminal=1`). That pair is
-    // the ONE press-time signal MT4 gives, and it is the terminal's own answer to
-    // "is this press the line's or the tool's".
-    //
-    // P-UI-234 published SELECTABLE=false to stop the terminal carrying the line,
-    // and that also killed this signal: with SELECTABLE false MT4 can never select
-    // it, so every press looked like a tool press. The carry is now gated on the
-    // selection itself (the claim asks `terminalGrab`), so the line is only ever
-    // carried when the terminal says the press is its own — and the selection is
-    // dropped at the release by the one owner (ClearCustomPriceSelection).
     ObjectSetInteger(0, g_customPriceHorizontalLineName, OBJPROP_SELECTABLE, g_cpLineArmed);
     // P-UI-98p: the line is NEVER painted - the green circle is the placement
     // (user order: «خط ابی کاستوم پرایس لازم نیست همین دایره سبز کفایت
@@ -414,14 +399,6 @@ void CustomPriceLineOwnArm(const bool armed)
     g_cpSetPendingMs = 0;
     if(!g_customPriceLineCreated) return;
     if(g_customPriceLineDragging || g_customPriceNativeDrag) return;
-    // P-UI-235 (2026-11-19): THE LINE-ARM OWNER RE-ASSERTS THE ARMED STATE.
-    //
-    // P-UI-234 held SELECTABLE false here to stop the terminal carrying the line.
-    // MEASURED (biotak_zb_*.txt 06:16) that also removed the ONE press-time
-    // discriminator MT4 offers: a tool-armed press reports `terminal=0 sel=0`
-    // while a real grab reports `terminal=1`. The claim now asks exactly that
-    // (Router_Gesture), so the line is carried only when the terminal itself says
-    // the press is the line's — a native tool's stroke can never reach it.
     if((bool)ObjectGetInteger(0, g_customPriceHorizontalLineName, OBJPROP_SELECTABLE) != want)
         ObjectSetInteger(0, g_customPriceHorizontalLineName, OBJPROP_SELECTABLE, want);
     if(!want) ClearCustomPriceSelection();
@@ -788,16 +765,6 @@ void UpdateCustomPriceTooltip()
 // then touch nothing, P-BK-15) from a frozen one (it does not - we carry it).
 static double s_ownGrabPrice = 0.0;
 static double s_ownLastWrite = 0.0;
-// P-UI-236 (2026-11-19): THE PENDING PRICE — the gesture's answer, held until the
-// release. The line is masked (OBJ_NO_PERIODS, P-UI-98p) so MT4 never selects it
-// and no press-time discriminator exists; the protection is therefore that the
-// gesture writes NOTHING: the carry tracks this number and moves the green circle,
-// and the line + ladder are written once at the release. A native tool's stroke
-// over the line can then never move it, because there is no write to undo.
-static double s_ownPendingPrice = 0.0;
-bool CustomPriceGesturePending(double &out) { out = s_ownPendingPrice; return (s_ownPendingPrice > 0.0); }
-void CustomPriceGesturePendingSet(const double price) { s_ownPendingPrice = (price > 0.0) ? price : 0.0; }
-void CustomPriceGesturePendingClear() { s_ownPendingPrice = 0.0; }
 
 //--- P-COPY-STORM (2026-11-01): THE ONE READ THE CREATE WITNESS ASKS FOR, OWNED
 //--- HERE because `s_ownGrabPrice` is this file's.

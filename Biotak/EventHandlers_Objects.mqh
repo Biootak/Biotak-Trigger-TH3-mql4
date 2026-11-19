@@ -584,11 +584,6 @@ void CustomPriceRestoreGrabPrice()
 {
     if(!g_customPriceLineCreated) return;
     if(!(s_ownGrabPrice > 0.0) || !MathIsValidNumber(s_ownGrabPrice)) return;
-    // P-UI-236 (2026-11-19): the gesture never wrote the line, so a draw's
-    // rollback only has to drop the PENDING number — the object is already where
-    // the grab found it. The restore below stays as the net for a build that
-    // wrote before this rule existed (a saved profile, a stale ex4).
-    CustomPriceGesturePendingClear();
     HandLinesRestorePrice(g_customPriceHorizontalLineName, s_ownGrabPrice);
     g_customTHStartPrice = s_ownGrabPrice;
     CustomPriceDragAnchorSet(s_ownGrabPrice);

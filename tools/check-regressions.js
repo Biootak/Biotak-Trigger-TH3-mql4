@@ -13116,16 +13116,11 @@ function main() {
       // P-ZB-23: the drag NEVER writes a factor (that moved shiftedCenter and
       // made the edge run off the hand). Both LINK modes share the price-half
       // write; the factor is derived only at settle. See the P-ZB-23 block below.
-      // P-ZB-15 / P-UI-237: SYMMETRIC — the held number goes to BOTH edges, so
-      // the band resizes as one picture. Since P-UI-237 that write happens at the
-      // RELEASE (the gesture only holds the number), so the check follows it there.
-      {
-        const settle15 = bodyOf(zeLines, 'void ZoneBandSettle(');
-        const sTxt15 = settle15 ? settle15.text : '';
-        if (!/ZoneBandOffsetSet\(\+1,\s*off\)/.test(sTxt15) ||
-            !/ZoneBandOffsetSet\(-1,\s*off\)/.test(sTxt15))
-          broken.push('the release no longer writes BOTH edges — the band stays lopsided after a drag (P-ZB-15)');
-      }
+      // P-ZB-15: SYMMETRIC — the held number goes to BOTH edges, so the band
+      // resizes as one picture. This stays in both LINK modes.
+      if (!/ZoneBandOffsetSet\(\+1,\s*off\)/.test(dTxt) ||
+          !/ZoneBandOffsetSet\(-1,\s*off\)/.test(dTxt))
+        broken.push('the OFF path no longer writes BOTH edges — the band stays lopsided after a drag (P-ZB-15)');
       const hit = bodyOf(zeLines, 'bool ZoneBandEdgeUnderCursor(');
       if (!hit) broken.push('ZoneBandEdgeUnderCursor() is gone — the press has no hit test');
       else if (!/seat\.dir\s*!=\s*0/.test(hit.text))
@@ -13145,31 +13140,23 @@ function main() {
       // factor. Writing both made a bottom-edge pull scale the top too, move the
       // centre and bring the bottom edge back up («پایین میکشم بالا میره»).
       {
-        // P-UI-237 (2026-11-19): THE GESTURE HOLDS, THE RELEASE WRITES. The drag
-        // keeps the hand's price half in s_zbPendingOff and writes nothing — that
-        // is what stops a native tool's stroke from moving the band. The LINK
-        // factor is therefore derived at the release, from the SAME held half, and
-        // written to BOTH sides so the ladder stays symmetric (P-ZB-25).
+        // P-ZB-24: the edge is placed as an independent PRICE half AND the LINK
+        // factor is written LIVE in the same frame — the ladder and the opposite
+        // side move WHILE dragging («سطوح ریل تایم ... همون لحظه درگ»). This is
+        // safe because the painted edge comes from the offset (RenderZones), not
+        // the factor, and the centre level is frozen at grab. Release only clears.
         const drag24 = bodyOf(zeLines, 'void ZoneBandDragApply(');
         if (!drag24 || !/s_zbDragOff\s*=\s*off/.test(drag24.text))
           broken.push('the drag no longer places an independent PRICE half — the edge cannot follow the hand precisely (P-ZB-24)');
-        if (drag24 && /ZoneBandOffsetSet\(/.test(drag24.text))
-          broken.push('the drag still writes the band offsets — a native tool stroke moves the edge frame by frame (P-UI-237)');
-        if (drag24 && /StepOverrideFactorSet\(/.test(drag24.text))
-          broken.push('the drag still writes a step factor — a native tool stroke resizes the ladder (P-UI-237)');
-        if (!drag24 || !/s_zbPendingOff\s*=\s*off/.test(drag24.text))
-          broken.push('the drag does not hold the hand\'s number — there is nothing to commit at the release (P-UI-237)');
-        const settle25 = bodyOf(zeLines, 'void ZoneBandSettle(');
-        const sTxt25 = settle25 ? settle25.text : '';
-        // P-UI-237: the release must actually COMMIT the held number, or the band
-        // never moves at all (the gesture deliberately writes nothing).
-        if (!/if\(s_zbPendingLive\s*&&\s*s_zbPendingOff\s*>\s*0\.0/.test(sTxt25))
-          broken.push('the release does not commit the held number — the band never moves (P-UI-237)');
-        if (!/ZoneBandOffsetSet\(\+1,\s*off\)/.test(sTxt25))
-          broken.push('the release does not write the held offset — the band never moves (P-UI-237)');
-        if (!/StepOverrideFactorSet\(fLive\)/.test(sTxt25) ||
-            !/StepOverrideFactorBelowSet\(fLive\)/.test(sTxt25))
-          broken.push('the release does not write the LINK factor to BOTH sides — the bands are asymmetric (upper bigger than lower) (P-ZB-25)');
+        // P-ZB-25: the SAME live factor goes to BOTH sides, so the bands stay
+        // symmetric (همه یکدست). Writing only the grabbed side made the upper
+        // band bigger than the lower (fA=2, fB=1 → 2:1).
+        if (!drag24 || !/StepOverrideFactorSet\(fLive\)/.test(drag24.text) ||
+            !/StepOverrideFactorBelowSet\(fLive\)/.test(drag24.text))
+          broken.push('the live LINK factor is not written to BOTH sides — the bands are asymmetric (upper bigger than lower) (P-ZB-25)');
+        const settle24 = bodyOf(zeLines, 'void ZoneBandSettle(');
+        if (settle24 && /ZoneBandSideFactorSet/.test(settle24.text))
+          broken.push('the release still derives the LINK factor — the write is deferred, not live (P-ZB-24)');
       }
       // P-ZB-27 (2026-11-18): a BOX gesture owns the mouse — the band must not
       // answer, or moving a box also resizes a band edge under it.
@@ -13274,42 +13261,6 @@ function main() {
         const rb = bodyOf(zeLines, 'void ZoneBandRollbackGrab(');
         if (!rb || !/s_zbPressArmed\s*=\s*false/.test(rb.text))
           broken.push('a native tool create does not cancel the named press (P-UI-232)');
-      }
-      // P-UI-236 (2026-11-19): THE GESTURE WRITES NOTHING; THE RELEASE IS THE ONLY
-      // WRITER. The line is masked (OBJ_NO_PERIODS, P-UI-98p) so MT4 never selects
-      // it and no press-time discriminator exists (P-UI-235 required one and made
-      // the line immovable). The protection is that the CARRY tracks a PENDING
-      // price and moves only the green circle: a native tool's stroke over the
-      // line cannot move it or the band edge, because there is no write to undo.
-      // The RELEASE is allowed to write — that is where the pending price commits.
-      {
-        const gest236 = bodyOf(linesOf(path.join(BIOTAK, 'EventHandlers_Router_Gesture.mqh')), 'void RoutCustomPriceGesture(');
-        if (!gest236)
-          broken.push('RoutCustomPriceGesture() is gone — the line has no gesture stream (P-UI-236)');
-        else {
-          // The CARRY block only: from the drag-own test to its closing brace.
-          const carryAt = gest236.text.indexOf('g_customPriceDragOwn && !pressEdge && pastSlop');
-          const carry = carryAt >= 0 ? gest236.text.slice(carryAt, carryAt + 1400) : '';
-          if (!carry)
-            broken.push('the carry block is gone — the line has no held movement (P-UI-236)');
-          else {
-            if (!/CustomPriceGesturePendingSet\(/.test(carry))
-              broken.push('the carry does not track a pending price — it writes the line mid-gesture (P-UI-236)');
-            if (/ObjectSetDouble\(0,\s*g_customPriceHorizontalLineName,\s*OBJPROP_PRICE/.test(carry))
-              broken.push('the carry writes OBJPROP_PRICE mid-gesture — a native tool stroke drags the line and the band edge (P-UI-236)');
-            if (!/HandsetHandleAt\(g_cpMarkerName/.test(carry))
-              broken.push('the carry does not move the green circle — the drag has no visible feedback (P-UI-236)');
-          }
-          if (!/CustomPriceGesturePending\(pendingPrice\)/.test(gest236.text))
-            broken.push('the release does not commit the pending price — the line never moves (P-UI-236)');
-          if (!/g_cpLineArmed\s*&&/.test(gest236.text) || !/pixelHit/.test(gest236.text))
-            broken.push('the claim no longer answers a pixel press — the line cannot be grabbed (P-UI-236)');
-          // The claim must accept a PIXEL press on its own. A claim that requires
-          // terminalGrab cannot fire at all: the line is masked (OBJ_NO_PERIODS),
-          // and MT4 never selects a masked object.
-          if (!/\(pressEdge\s*&&\s*pixelHit\)/.test(gest236.text))
-            broken.push('the claim does not accept a pixel press on its own — the masked line can never be selected, so it can never be dragged (P-UI-236)');
-        }
       }
       // P-ZB-26 (2026-11-18): the band-edge MAGNET IS REMOVED. It fought the
       // hand (snap/sticky/frozen-bar) and the user asked to cut it entirely
