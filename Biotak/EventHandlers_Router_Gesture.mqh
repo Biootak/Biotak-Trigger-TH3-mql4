@@ -256,9 +256,28 @@ void RoutCustomPriceGesture(const int id, const long &lparam, const double &dpar
                 // tool, never to this line — «موقع اندازه زدن خط کاستوم هم تکون
                 // میخوره». `toolOwnsPress` was decided at the step-1 claim above;
                 // the ONE shared answer serves both surfaces on the same press.
-                if(!toolOwnsPress && !s1Claimed && g_cpLineArmed &&
+                // P-UI-235 (2026-11-19): THE PRESS BELONGS TO THE LINE ONLY WHEN
+                // THE TERMINAL SAYS SO.
+                //
+                // MEASURED (biotak_zb_*.txt 06:16, the run that finally had data):
+                //   * a press that starts a NATIVE TOOL's drawing:
+                //       terminal=0 sel=0 pixel=0  -> the line must NOT be claimed
+                //   * a press that really grabs the line:
+                //       terminal=1                -> the line IS the gesture
+                // MT4 withholds the selection from an object when its own tool owns
+                // the press — that is the ONE press-time answer the terminal gives,
+                // and `pixelHit` alone cannot see it (both presses land on the same
+                // pixels). The old claim took `pixelHit` on its own, so a Text/Label
+                // or fib stroke that began over the line carried it — and the band
+                // family hangs from this line, so the ZONE EDGE moved with it.
+                //
+                // `terminalGrab` is therefore REQUIRED, not an alternative. The
+                // pixel test stays as the second opinion for the past-edge case
+                // (a selection that outlives into a foreign drag, P-UI-96): there
+                // the cursor must still be really on the line.
+                if(!toolOwnsPress && !s1Claimed && g_cpLineArmed && terminalGrab &&
                    !TickDeadlinePending(s_cpForeignDrawUntil) &&
-                   ((pressEdge && (terminalGrab || pixelHit)) || (terminalGrab && atLineNow)))
+                   (pressEdge || atLineNow))
                 {
                     g_customPriceLineDragging = true;
                     g_customPriceDragOwn = true;

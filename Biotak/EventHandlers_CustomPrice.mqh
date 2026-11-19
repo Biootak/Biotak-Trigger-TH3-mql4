@@ -63,9 +63,22 @@ bool CreateCustomPriceLine(double price, int digits,
     // drags (this IS the movement, P-UI-48), a set line is inert so no gesture
     // of any other object can steal it. The transitions go through the ONE
     // owner (CustomPriceLineOwnArm); this writer only re-asserts the state.
-    // P-UI-234 (2026-11-19): SELECTABLE IS NEVER PUBLISHED HERE. See the law at
-    // CustomPriceLineOwnArm — the line is selectable only inside OUR live gesture.
-    ObjectSetInteger(0, g_customPriceHorizontalLineName, OBJPROP_SELECTABLE, false);
+    // P-UI-235 (2026-11-19): SELECTABLE FOLLOWS ARMED AGAIN — it is the DISCRIMINATOR.
+    //
+    // MEASURED (biotak_zb_*.txt, 2026-11-19 06:16): a press that starts a NATIVE
+    // TOOL's drawing reports `terminal=0 sel=0` even though the line was armed and
+    // selectable — MT4 does NOT hand a tool-armed press to a chart object. A press
+    // that really grabs the line makes MT4 select it (`terminal=1`). That pair is
+    // the ONE press-time signal MT4 gives, and it is the terminal's own answer to
+    // "is this press the line's or the tool's".
+    //
+    // P-UI-234 published SELECTABLE=false to stop the terminal carrying the line,
+    // and that also killed this signal: with SELECTABLE false MT4 can never select
+    // it, so every press looked like a tool press. The carry is now gated on the
+    // selection itself (the claim asks `terminalGrab`), so the line is only ever
+    // carried when the terminal says the press is its own — and the selection is
+    // dropped at the release by the one owner (ClearCustomPriceSelection).
+    ObjectSetInteger(0, g_customPriceHorizontalLineName, OBJPROP_SELECTABLE, g_cpLineArmed);
     // P-UI-98p: the line is NEVER painted - the green circle is the placement
     // (user order: «خط ابی کاستوم پرایس لازم نیست همین دایره سبز کفایت
     // میکنه»). The object stays (the drag math, the grab test and the ladder
@@ -401,29 +414,16 @@ void CustomPriceLineOwnArm(const bool armed)
     g_cpSetPendingMs = 0;
     if(!g_customPriceLineCreated) return;
     if(g_customPriceLineDragging || g_customPriceNativeDrag) return;
-    // P-UI-234 (2026-11-19): THE HAND LOCK — one owner, one rule.
+    // P-UI-235 (2026-11-19): THE LINE-ARM OWNER RE-ASSERTS THE ARMED STATE.
     //
-    // MEASURED ROOT CAUSE of «وقتی روی خط کاستوم پرایس یا لبه زون اندازه می‌زنم
-    // اون هم همراهش میاد»: MT4 carries a SELECTED object with EVERY later drag
-    // anywhere on the chart (P-UI-45/P-BK-26). The line was published
-    // SELECTABLE = g_cpLineArmed, so an ARMED line sat selectable at all times —
-    // and the moment a native tool (Text/Label, fib, trend line) started its
-    // stroke over it, MT4 selected the line on that press and dragged it along.
-    // The band family is drawn from this line's anchor, so the ZONE EDGE moved
-    // with it: one cause, two reported surfaces.
-    //
-    // The fix is structural, not detectable — MT4 answers nothing about an armed
-    // tool (P-UI-142/144/145 closed that road). SELECTABLE is therefore FALSE
-    // ALWAYS: a press we do not own can never reach the line, so no foreign
-    // stroke can carry it and the band cannot follow. Our own drag never needed
-    // MT4's native carry — the claim below does the movement itself
-    // (ObjectSetDouble on OBJPROP_PRICE), so the line is locked against the
-    // terminal from the first pixel to the release and opens only to our hand.
-    //
-    // `g_cpLineArmed` keeps its meaning (may this line be dragged at all); it is
-    // no longer the SELECTABLE publish. Cost: one bool write per state change.
-    if((bool)ObjectGetInteger(0, g_customPriceHorizontalLineName, OBJPROP_SELECTABLE))
-        ObjectSetInteger(0, g_customPriceHorizontalLineName, OBJPROP_SELECTABLE, false);
+    // P-UI-234 held SELECTABLE false here to stop the terminal carrying the line.
+    // MEASURED (biotak_zb_*.txt 06:16) that also removed the ONE press-time
+    // discriminator MT4 offers: a tool-armed press reports `terminal=0 sel=0`
+    // while a real grab reports `terminal=1`. The claim now asks exactly that
+    // (Router_Gesture), so the line is carried only when the terminal itself says
+    // the press is the line's — a native tool's stroke can never reach it.
+    if((bool)ObjectGetInteger(0, g_customPriceHorizontalLineName, OBJPROP_SELECTABLE) != want)
+        ObjectSetInteger(0, g_customPriceHorizontalLineName, OBJPROP_SELECTABLE, want);
     if(!want) ClearCustomPriceSelection();
     // P-UI-98p: the mask is re-asserted, never lifted - the line is never
     // painted (see the creator), the green circle is the placement.
