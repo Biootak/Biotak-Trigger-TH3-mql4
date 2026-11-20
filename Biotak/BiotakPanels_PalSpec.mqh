@@ -205,7 +205,7 @@ void PnlSpecBuild(const int item)
       PnlSpecAdd(4, PNL_K_SEC, -1, 0, "", "", "THE CHIP", 1);
       PnlSpecAdd(4, PNL_K_LEGACY, 0, 1, "tag");
    }
-   else if(item == 5)   // TH3 TOOL (violet) — 9 settings / 13 display rows
+   else if(item == 5)   // TH3 TOOL (violet) — 10 settings / 16 display rows
     {
        PnlSpecAdd(5, PNL_K_SEC, -1, 0, "", "", "ENGINE", 3);
        PnlSpecAdd(5, PNL_K_LEGACY, 0, 1, "power");
@@ -221,6 +221,12 @@ void PnlSpecBuild(const int item)
        PnlSpecAdd(5, PNL_K_LEGACY, 7, 1, "tag");
        PnlSpecAdd(5, PNL_K_SEC, -1, 0, "", "", "BASE", 1);
        PnlSpecAdd(5, PNL_K_LEGACY, 8, 1, "sigma");
+       // P-TH3-BAND-09 (2026-11-20): the B box's OHLC magnet gets its own band
+       // and its own switch, because it is the one thing on this card the HAND
+       // feels rather than sees: an edge that lands on a candle's own High/Low/
+       // Open/Close instead of the pixel the mouse let go of.
+       PnlSpecAdd(5, PNL_K_SEC, -1, 0, "", "", "MAGNET", 1);
+       PnlSpecAdd(5, PNL_K_LEGACY, 9, 1, "crosshair");
     }
    else if(item == 6)   // HTF CANDLES — 13 settings / 14 display rows
    {                    // the 4 colours fold into ONE .cset row

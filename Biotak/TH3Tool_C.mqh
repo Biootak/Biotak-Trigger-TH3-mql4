@@ -926,17 +926,22 @@ void OnABCDMouseEvent(int id, long lparam, double dparam, string sparam) {
         // not ours (the band has no fill); the chart keeps it. The release
         // edge below (the s_bandDragLockHeld branch) hands the view back on
         // the first move with no button-down.
-        if(!TH3SessionActive() && !TH3BaseMarkArmed()) {
-            if(leftButtonDown && !s_bandPressDown) {
-                s_bandPressDown = true;
-                if(!s_bandDragLockHeld
-                   && TH3BaseBandPressHit((int)lparam, (int)dparam)) {
-                    s_bandDragLive = true;
-                    s_bandDragName = TH3_BASE_EDITOR;
-                    s_bandDragMs = GetTickCount();
-                    s_bandDragLockHeld = true;
-                    ChartViewLockAcquire();
-                }
+        if(leftButtonDown && !s_bandPressDown) {
+            s_bandPressDown = true;
+            // P-TH3-BAND-09 (2026-11-20): the press edge is the ONLY moment the
+            // band's own prices are still the hand's previous state — the terminal
+            // starts writing the dragged object on the next step. UNCONDITIONAL,
+            // so a press this branch does not own can never leave a stale baseline
+            // for a later drag to be measured against.
+            TH3BaseBandPressSnapshot();
+            if(!TH3SessionActive() && !TH3BaseMarkArmed()
+               && !s_bandDragLockHeld
+               && TH3BaseBandPressHit((int)lparam, (int)dparam)) {
+                s_bandDragLive = true;
+                s_bandDragName = TH3_BASE_EDITOR;
+                s_bandDragMs = GetTickCount();
+                s_bandDragLockHeld = true;
+                ChartViewLockAcquire();
             }
         }
         // The button mirror is UNCONDITIONAL: arming/cancelling B while the

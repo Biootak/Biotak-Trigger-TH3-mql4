@@ -5,6 +5,12 @@
 #ifndef TH3_TOOL_BAND_MQH
 #define TH3_TOOL_BAND_MQH
 
+// P-TH3-BAND-09 (2026-11-20): the OHLC magnet is this unit's own dependency —
+// the include lives HERE so a harness that pulls TH3Tool_Band in through
+// TH3Tool.mqh still compiles without knowing about the magnet (guarded, so the
+// entry's own include above it costs nothing).
+#include "MagnetSnap.mqh"
+
 //+------------------------------------------------------------------+
 //| P-TH3-PB-UI (2026-09-21) — MARK THE BASE IN TWO CLICKS (key B).  |
 //| Typing the number is exact but slow, and the retired press-drag   |
@@ -52,6 +58,155 @@ bool     s_bandDragLockHeld = false;  // raw lock held by THIS gesture
 // («چرا پشت قفل نیست اسکرولش»: aiming at the band's anchors at working zoom,
 // a press that misses by a hair starts the chart scrolling under the hand).
 bool     s_bandPressDown   = false;   // left button seen down on the move stream
+
+//+------------------------------------------------------------------+
+//| P-TH3-BAND-09 (2026-11-20) — THE B BOX'S OHLC MAGNET.            |
+//|                                                                  |
+//| The report: an edge the hand lets go of must land on the candle   |
+//| it was aimed at — that bar's own High, Low, Open or Close — and   |
+//| the switch for it lives in the BOX'S OWN panel (TH3 Tool card,    |
+//| row 9), ON by default («پیش‌فرض فعال باشه»). It is the SAME       |
+//| magnet switch the knot's Shift-drag already reads (inpEnableMagnet)|
+//| — one magnet, one reach, one switch, so no two surfaces disagree. |
+//|                                                                  |
+//| THREE FACTS SHAPE THIS CODE, and each one was a way to get it      |
+//| wrong:                                                            |
+//|                                                                  |
+//| 1. WHICH EDGE MOVED IS A SNAPSHOT QUESTION. A native band drag    |
+//|    publishes nothing until it is over, so the press edge (the     |
+//|    MOUSE_MOVE stream, left button down) remembers the band's two  |
+//|    prices BEFORE the terminal touches them; the release compares. |
+//|    A whole-body move shifts BOTH anchors by the SAME delta and is |
+//|    a MOVE, not a resize — snapping it would bend the height the   |
+//|    hand never touched.                                            |
+//| 2. THE RELEASE IS THE ONLY WRITE WINDOW. `CHARTEVENT_OBJECT_DRAG` |
+//|    is the mouse-UP (P-TH3-BAND-07, measured), so writing the band |
+//|    there cannot cancel a drag that is already finished. A write   |
+//|    DURING the drag (the custom press-drag path) is safe for the   |
+//|    opposite reason: that path owns the write itself.              |
+//| 3. THE REACH IS PIXELS, NOT PIPS (MagnetSnap.mqh, P-BK-64). The   |
+//|    hand aims at a wick it can SEE; a pip gate narrower than the   |
+//|    eye never fires and a wider one jumps candles.                 |
+//|                                                                  |
+//| The card's switch says WHETHER; the shared MAGNET SENS (card 8)   |
+//| says HOW FAR, converted by the one owner — two surfaces, one      |
+//| number, so they can never disagree.                              |
+//+------------------------------------------------------------------+
+
+// A press remembered the band's anchors, so the release can name the edge the
+// hand actually moved. Cleared by the settle itself (one press, one settle).
+bool     s_bandPressSnap = false;
+double   s_bandPressP1   = 0.0;   // anchor 0's price at that press
+double   s_bandPressP2   = 0.0;   // anchor 1's price at that press
+
+// Take the snapshot at the press EDGE (left button down, before the terminal
+// has moved anything). A missing band answers "no snapshot" rather than zeros,
+// so a press that never had a box cannot magnet anything later.
+void TH3BaseBandPressSnapshot()
+{
+   if(ObjectFind(0, TH3_BASE_EDITOR) < 0) { s_bandPressSnap = false; return; }
+   double p1 = ObjectGetDouble(0, TH3_BASE_EDITOR, OBJPROP_PRICE, 0);
+   double p2 = ObjectGetDouble(0, TH3_BASE_EDITOR, OBJPROP_PRICE, 1);
+   s_bandPressSnap = (p1 > 0.0 && p2 > 0.0);
+   s_bandPressP1 = p1;
+   s_bandPressP2 = p2;
+}
+
+// THE REUSABLE EDGE SNAP — every door that places or moves a TH3 edge asks this
+// one function (the base mark's two clicks, its press-drag, and the band's
+// resize). Idempotent: a price already on an OHLC inside the reach comes back
+// unchanged, so a caller may ask it as often as it likes.
+double TH3BaseMagnetPrice(const datetime t, const double price)
+{
+   if(!inpEnableMagnet || t <= 0 || price <= 0.0) return price;
+   double distPx = -1.0;
+   int which = -1;
+   double out = MagnetSnapPriceAt(t, price, g_magnetSensitivityPips,
+                                  MAGNET_SNAP_OHLC, distPx, which);
+   if(which < 0) return price;   // nothing in reach: the hand's own price stands
+   // A price already ON an OHLC inside the reach is the answer, not a write:
+   // the live drag asks this on every move, and a witness per event would be a
+   // file line per mouse step (P-DRAW-126's cost, one layer down).
+   if(out == price) return price;
+   // ...and a witness is rate-bounded the way the ladder's own live line is
+   // (P-TH3-BAND-07): a hand at ~100 events/s must not write 100 flushed lines.
+   static uint s_magWitMs = 0;
+   uint now = GetTickCount();
+   if(s_magWitMs != 0 && now >= s_magWitMs && now - s_magWitMs < 500) return out;
+   s_magWitMs = now;
+   TH3BaseLadderWitness("[P-TH3-BAND-09] magnet which=" + IntegerToString(which) +
+                        " px=" + DoubleToString(distPx, 1) +
+                        " from=" + DoubleToString(price, GetCachedDigits()) +
+                        " to=" + DoubleToString(out, GetCachedDigits()));
+   return out;
+}
+
+// The BAND's own resize: name the moved edge from the press snapshot, snap THAT
+// price, write the band back with its own times. Returns true when the magnet
+// moved an anchor, so the caller can let the number follow even through its own
+// half-pip dust gate.
+bool TH3BaseBandMagnetSettle()
+{
+   if(!s_bandPressSnap) return false;   // no press was seen: the old behaviour stands
+   s_bandPressSnap = false;
+   if(!inpEnableMagnet) return false;       // the card's switch is the switch
+   if(ObjectFind(0, TH3_BASE_EDITOR) < 0) return false;
+   datetime t1 = (datetime)ObjectGetInteger(0, TH3_BASE_EDITOR, OBJPROP_TIME, 0);
+   datetime t2 = (datetime)ObjectGetInteger(0, TH3_BASE_EDITOR, OBJPROP_TIME, 1);
+   double a = ObjectGetDouble(0, TH3_BASE_EDITOR, OBJPROP_PRICE, 0);
+   double b = ObjectGetDouble(0, TH3_BASE_EDITOR, OBJPROP_PRICE, 1);
+   if(t1 <= 0 || t2 <= 0 || a <= 0.0 || b <= 0.0) return false;
+   double pip = GetCachedPipSize();
+   if(pip <= 0.0) pip = Point;
+   double tol = 0.5 * pip;              // the same half-pip dust the number uses
+   bool aMoved = (MathAbs(a - s_bandPressP1) > tol);
+   bool bMoved = (MathAbs(b - s_bandPressP2) > tol);
+   if(!aMoved && !bMoved) return false;                 // a click, or a drag that came home
+   if(aMoved && bMoved)
+   {
+      double dA = a - s_bandPressP1;
+      double dB = b - s_bandPressP2;
+      if(MathAbs(dA - dB) <= tol) return false;         // the whole box moved: not a resize
+      // an outline grab that bent the frame: the LARGER travel is the hand's edge
+      if(MathAbs(dA) >= MathAbs(dB)) bMoved = false;
+      else                           aMoved = false;
+   }
+   double distPx = -1.0;
+   int which = -1;
+   double snapped = 0.0;
+   if(aMoved)
+   {
+      // anchor 0 always wears the TOP after TH3BaseEditorShow, and a corner drag
+      // moves that corner's OWN time — so the bar asked is the corner's bar.
+      snapped = MagnetSnapPriceAt(t1, a, g_magnetSensitivityPips,
+                                  MAGNET_SNAP_OHLC, distPx, which);
+      if(which < 0) return false;
+      a = snapped;
+   }
+   else
+   {
+      snapped = MagnetSnapPriceAt(t2, b, g_magnetSensitivityPips,
+                                  MAGNET_SNAP_OHLC, distPx, which);
+      if(which < 0) return false;
+      b = snapped;
+   }
+   double top = MathMax(a, b), bot = MathMin(a, b);
+   // A snap may never collapse the box: two edges on one price is not a base.
+   if(TH3BasePipsFromPrices(top, bot, pip) < 1.0) return false;
+   TH3BaseEditorShow(t1, top, t2, bot);
+   // READ-BACK, the DIAG-131 shape: the write is the claim, the OBJECT is the
+   // proof — a snap that reports a price the box does not wear is the defect.
+   double ra = ObjectGetDouble(0, TH3_BASE_EDITOR, OBJPROP_PRICE, 0);
+   double rb = ObjectGetDouble(0, TH3_BASE_EDITOR, OBJPROP_PRICE, 1);
+   int dg = GetCachedDigits();
+   TH3BaseLadderWitness("[P-TH3-BAND-09] settle side=" + (aMoved ? "top" : "bot") +
+                        " which=" + IntegerToString(which) +
+                        " px=" + DoubleToString(distPx, 1) +
+                        " to=" + DoubleToString(snapped, dg) +
+                        " box=" + DoubleToString(TH3BasePipsFromPrices(ra, rb, pip), 1) + "p" +
+                        " read=" + DoubleToString(ra, dg) + "/" + DoubleToString(rb, dg));
+   return true;
+}
 
 bool TH3BaseMarkArmed() { return s_th3BaseMarkArmed; }
 
@@ -106,7 +261,16 @@ void TH3BaseMarkCommit(const datetime t1, const double p1,
 {
     double pip = GetCachedPipSize();
     if(pip <= 0) pip = Point;
-    double bpips = TH3BasePipsFromPrices(p1, p2, pip);
+    // P-TH3-BAND-09: BOTH edges are snapped by the one owner, and only here —
+    // every door into a commit (the two clicks, the press-drag release) lands on
+    // this line, so no door can behave differently from its twin.
+    double m1 = TH3BaseMagnetPrice(t1, p1);
+    double m2 = TH3BaseMagnetPrice(t2, p2);
+    double bpips = TH3BasePipsFromPrices(m1, m2, pip);
+    // A magnet may not destroy a base the hand DID draw: two edges on one candle
+    // can both land on its Close, and refusing the commit would lose the mark
+    // (Touch rule 4: degrade to the previous look, never to nothing).
+    if(bpips < 1.0) { m1 = p1; m2 = p2; bpips = TH3BasePipsFromPrices(m1, m2, pip); }
     if(bpips < 1.0) {
         Print("TH3: base mark ignored - edges less than 1 pip apart, click again.");
         return;   // stay armed on the SAME first edge
@@ -118,7 +282,7 @@ void TH3BaseMarkCommit(const datetime t1, const double p1,
     s_bmPrevT = 0; s_bmPrevP = 0.0;
     ObjectDelete(0, TH3_BASE_MARK_1);
     RuntimeSettingsSaveOverridesThrottled();   // OV_PBP now
-    TH3BaseEditorShow(t1, p1, t2, p2);
+    TH3BaseEditorShow(t1, m1, t2, m2);
     UpdateAllTH3Objects();   // re-steps every pattern (ends in a repaint)
     Print("TH3: base marked - ", DoubleToString(bpips, 1), " pips (BASE PIPS saved).");
 }
@@ -128,6 +292,10 @@ void TH3BaseMarkCommit(const datetime t1, const double p1,
 void TH3BaseMarkPinEdge1(datetime ct, double cp)
 {
     if(inpTH3AutoPivots) TH3PivotSnap(ct, cp);
+    // P-TH3-BAND-09: the magnet is the LAST word, and it is idempotent — a pivot
+    // snap already lands on a candle's own extreme, so this only ever moves an
+    // edge the pivot rule did not claim.
+    cp = TH3BaseMagnetPrice(ct, cp);
     s_th3BaseMarkT1 = ct; s_th3BaseMarkP1 = cp;
     s_th3BaseMarkHas1 = true;
     if(!ObjectMove(0, TH3_BASE_MARK_1, 0, ct, cp)) {
@@ -168,6 +336,10 @@ void TH3BaseMarkDragMove(const int mx, const int my)
     s_bmDragMoved = true;
     if(ct == s_bmPrevT && cp == s_bmPrevP) return;   // dust gate: move only on change
     s_bmPrevT = ct; s_bmPrevP = cp;
+    // P-TH3-BAND-09: the preview band snaps LIVE. This path owns its own write
+    // (no native drag to cancel), so the edge can land on the candle while the
+    // hand still holds it — and the release settles on the same price.
+    cp = TH3BaseMagnetPrice(ct, cp);
     TH3BaseEditorShow(s_th3BaseMarkT1, s_th3BaseMarkP1, ct, cp);
     TH3BaseLadderRender();   // P-TH3-BAND-04: the ladder grows under the hand, not after the release
     ThrottledChartRedraw();
@@ -299,6 +471,18 @@ void TH3BaseEditorOnDrag()
     }
     double a = ObjectGetDouble(0, TH3_BASE_EDITOR, OBJPROP_PRICE, 0);
     double b = ObjectGetDouble(0, TH3_BASE_EDITOR, OBJPROP_PRICE, 1);
+    // P-TH3-BAND-09 (2026-11-20): THE MAGNET SETTLES HERE, because THIS event is
+    // the mouse-UP (P-TH3-BAND-07, measured) — the one moment the native drag is
+    // finished and the band can be written without cancelling it. It names the
+    // edge from the press snapshot, so a whole-body move is never bent. Placed
+    // BEFORE the ladder render: the rungs must read the SETTLED anchors, not the
+    // pixels the hand let go of.
+    bool magnetSettled = TH3BaseBandMagnetSettle();
+    if(magnetSettled)
+    {
+        a = ObjectGetDouble(0, TH3_BASE_EDITOR, OBJPROP_PRICE, 0);
+        b = ObjectGetDouble(0, TH3_BASE_EDITOR, OBJPROP_PRICE, 1);
+    }
     // P-TH3-BAND-04: the ladder follows the LIVE anchors, before the dust gate
     // below — a half-pip resize is still a resize, and the render reads the band
     // itself (its own memo keeps a still frame at zero writes).
@@ -307,7 +491,9 @@ void TH3BaseEditorOnDrag()
     if(pip <= 0) pip = Point;
     double bpips = TH3BasePipsFromPrices(a, b, pip);
     if(bpips <= 0) return;
-    if(MathAbs(bpips - g_th3BaseRangePips) < 0.5) return;   // dust
+    // A magnet that moved an anchor OWES the number even through the dust gate:
+    // the box now wears an OHLC the saved pips do not describe.
+    if(!magnetSettled && MathAbs(bpips - g_th3BaseRangePips) < 0.5) return;   // dust
     g_th3BaseRangePips = bpips;
     RuntimeSettingsSaveOverridesThrottled();   // OV_PBP now
     UpdateAllTH3Objects();

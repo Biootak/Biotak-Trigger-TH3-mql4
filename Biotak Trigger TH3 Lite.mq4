@@ -48,6 +48,10 @@
 #include "Biotak\GlobalVariables.mqh"
 
 #include "Biotak\UtilityFunctions.mqh"
+// P-TH3-BAND-09: the OHLC magnet's ONE owner — shared, so both trees see the
+// same reach and the same four prices (Lite paints no TH3 band, but the file is
+// the one home and a second tree must never own a second copy).
+#include "Biotak\MagnetSnap.mqh"
 
 // Base / Knot Measurement Tool (Lite: no ring menu to arm it, but committed
 // boxes keep their drag/delete/badge behavior via EventHandlers).

@@ -1129,3 +1129,25 @@ One function over the ceiling stays whole and never grows.
   `TH3BaseLadderSweep` clears the clock with the family. A still box costs one
   compare per beat; the caption returns with the next change of the box it
   describes. Inverse: `P-TH3-BAND-08` (dropping that call fails the gate).
+- **2026-11-20 addition (gated in `check-regressions.js`).** P-TH3-BAND-09: THE B
+  BOX'S EDGE LANDS ON THE CANDLE IT WAS AIMED AT. The report: «مگنت برای باکس b
+  توی پنلش باشه که فعال بشه یا غیر فعال و پیش‌فرض فعال باشه و مگنت درست پیاده‌سازی
+  کن برای های و لو کلوز و اپن های کندل». The rule is the shipped magnet rule, one
+  owner: an edge the hand lets go of snaps to the NEAREST of the aimed bar's four
+  PRINTED prices — High, Low, Open, Close — inside a PIXEL reach
+  (`MagnetSnap.mqh`, the P-BK-64 law: a pip gate narrower than the eye reads as a
+  dead magnet; the reach is the user's `MAGNET SENS` through the chart's own
+  price→Y projection, clamped to [8,26] px). The release is the only write window
+  (`CHARTEVENT_OBJECT_DRAG` IS the mouse-UP, P-TH3-BAND-07), and it names the
+  moved edge from the PRESS snapshot (`TH3BaseBandPressSnapshot`), so a
+  whole-body move — both anchors travelling the same delta — is refused and the
+  height the hand never touched is never bent. The two-click base mark and its
+  press-drag ask the SAME `TH3BaseMagnetPrice`, so a new surface gets the magnet
+  by calling it, never by copying the loop. The switch is the box's own panel row
+  (TH3 Tool card, row 9, ON by default) and it is the SAME `inpEnableMagnet` the
+  knot's Shift-drag reads — one magnet, one switch, one reach. A snap that would
+  collapse the box degrades to the hand's prices (Touch rule 4), never to a
+  refused mark. Witness (flushed, never `Print`): `[P-TH3-BAND-09] magnet which=
+  px= from= to=` per real snap and `[P-TH3-BAND-09] settle side= which= px= to=
+  box= read=…/…` with the OBJECT's own read-back (the DIAG-131 shape).
+  Inverses: `P-TH3-BAND-09a/b/c/d`.

@@ -44,6 +44,9 @@
 #include "Biotak\GlobalVariables.mqh"
 
 #include "Biotak\UtilityFunctions.mqh"
+// P-TH3-BAND-09: the OHLC magnet's ONE owner (the B box's edge, the base mark
+// and the ABCD anchors all ask it). Shared, so it sits above every consumer.
+#include "Biotak\MagnetSnap.mqh"
 
 // Base / Knot Measurement Tool (two-click base box + Entry/SL/TP).
 // Included here (before EventHandlers/menu) so both Full and Lite compile:

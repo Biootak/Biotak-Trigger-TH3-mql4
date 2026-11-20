@@ -181,6 +181,7 @@ double PnlDefValSet(const int item,const int row)
                if(row==4) return (int)FactoryDefault(FF_TH3_STYLE);
                if(row==7) return (FactoryDefault(FF_TH3_SHOW_LABELS)>0.5)?1.0:0.0;
                if(row==8) return FactoryDefault(FF_TH3_PIVOT_BASE);   // P-TH3-PB-MAN (0 = OFF, the pattern TF's own ATR)
+               if(row==9) return FactoryDefault(FF_ENABLE_MAGNET);    // P-TH3-BAND-09 (the B box's OHLC magnet, ON — one magnet, one switch)
                return 3;
        case 6: if(row==0) return 0.0;                   // HTF off by default
               if(row==1)
@@ -463,6 +464,7 @@ double PnlCurrentSet(const int item,const int row)
                if(row==4) return (int)g_th3Style;
                if(row==7) return g_showTH3Labels?1.0:0.0;
                if(row==8) return g_th3BaseRangePips;   // P-TH3-PB-MAN (0 = OFF, the pattern TF's own ATR)
+               if(row==9) return g_enableMagnet?1.0:0.0;  // P-TH3-BAND-09 (the B box's OHLC magnet)
                return 0;
        case 6: if(row==0) return PnlMuteGatedValue(g_UI.showHTF);   // P-UI-194g: the F mute hides the overlay, so this row answers it too
                if(row==1) return HTFOptionFromPeriod(g_HTFPeriod);
@@ -879,6 +881,11 @@ int PnlApplySet(const int item,const int row,const double v)
          // P-TH3-PB-UI: typing also re-projects the editor band around its
          // own centre (0 deletes it) — the band and the row never disagree.
          else if(row==8)  { g_th3BaseRangePips=MathMax(0.0,v); TH3BaseEditorSync(); flags=REFRESH_TH3; }
+         // P-TH3-BAND-09 (2026-11-20): the B box's OHLC magnet. It paints
+         // NOTHING, so it owes no frame - a REFRESH_TH3 here would re-step every
+         // pattern for a switch that cannot move a pixel. The value persists on
+         // its own (the card-8 SENS row's pattern), which is all this row owns.
+         else if(row==9)  { g_enableMagnet=(v>0.5); RuntimeSettingsSaveOverridesThrottled(); }
          // row 9 (REGIME) retired P-TH3-STEP-19 — regime-invariant step.
          break;
        case 6:   // HTF CANDLES

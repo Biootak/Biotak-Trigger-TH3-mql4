@@ -912,12 +912,12 @@ void PnlSetDef(const int item,const int row,int &kind,string &label,
        if(row==0)       { kind=1; label="ALWAYS SHOWN"; }
     }
     // TH3TOOL-ON (2026-09-19): restored from TH3TOOL-OFF.
-    // P-TH3-PB-MAN (2026-09-21): BASE PIPS is the trailing fallthrough, like
-    // VOL NORM on card 3 — `tools/panel-mt4-sim.py` derives the
-    // fallthrough's row as "how many row branches preceded it", so it MUST be
-    // the LAST branch or the simulator drops a row from the proof. SHOW LABELS
-    // therefore gets its own EXPLICIT branch above (the wiring audit also
-    // needs it: it reads the trailing statement as answering only row 8).
+    // P-TH3-PB-MAN (2026-09-21): BASE PIPS used to be the trailing fallthrough,
+    // like VOL NORM on card 3, because `tools/panel-mt4-sim.py` derives the
+    // fallthrough's row as "how many row branches preceded it". P-TH3-BAND-09
+    // (2026-11-20) appended MAGNET as address 9, so BASE PIPS is now EXPLICIT
+    // (row 8) and the magnet is the trailing branch — it is the LAST address, so
+    // the "last branch answers the last row" rule still holds.
     else if(item==5)   // TH3 TOOL
     {
        if(row==0)       { kind=1; label="ENABLED"; }
@@ -935,8 +935,12 @@ void PnlSetDef(const int item,const int row,int &kind,string &label,
        // before this knob). Same bound the load clamp reads, so the slider can
        // always reproduce what it saved.
        else if(row==8)  { label="BASE PIPS"; minV=0; maxV=2000; step=1; unit="p"; }
-       // row 9 (REGIME Trend|Corr) retired P-TH3-STEP-19: the step is
-       // regime-invariant — nested bases normalise inside the formula.
+       // P-TH3-BAND-09 (2026-11-20): THE B BOX'S OHLC MAGNET — ON by default
+       // («پیشفرض فعال باشه»). It is a SWITCH, not a slider: the reach itself is
+       // the shared MAGNET SENS (card 8's address 3), converted to pixels by the
+       // one owner (MagnetSnap.mqh), and the switch is the same `inpEnableMagnet`
+       // the knot's Shift-drag reads — one magnet, one reach, one switch.
+       else             { kind=1; label="MAGNET"; }
     }
    else if(item==6)   // HTF CANDLES
    {

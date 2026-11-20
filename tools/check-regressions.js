@@ -13723,6 +13723,132 @@ function main() {
       console.log('[PASS] P-TH3-BAND-08 the B box caption rides the box\'s right edge above the frame and leaves after 2 s (arm on a changed frame, wrap-safe sweep on the Full entry\'s timer)');
   }
 
+  // -- P-TH3-BAND-09 (2026-11-20): THE B BOX'S OHLC MAGNET --------------------
+  //
+  // The report: «مگنت برای باکس b توی پنلش باشه که فعال بشه یا غیر فعال و پیش‌فرض
+  // فعال باشه و مگنت درست پیاده‌سازی کن برای های و لو کلوز و اپن های کندل». Every
+  // half of this compiles green while doing NOTHING, so the SEAT is what is
+  // asserted here:
+  //   1. one owner (`MagnetSnap.mqh`) with the four printed prices and a PIXEL
+  //      reach — a pip gate narrower than the eye reads as a dead magnet (P-BK-64),
+  //   2. the release is the band's only write window (OBJECT_DRAG is the mouse-UP,
+  //      P-TH3-BAND-07), and it names the moved edge from the PRESS snapshot so a
+  //      whole-body move is never bent,
+  //   3. the two-click base mark asks the SAME function on both of its doors,
+  //   4. the switch is the box's own panel row (TH3 Tool 9) and it is the SAME
+  //      `inpEnableMagnet` the knot's Shift-drag reads — one magnet, one switch.
+  {
+    const broken = [];
+    const ms = linesOf(path.join(BIOTAK, 'MagnetSnap.mqh'));
+    if (!ms) {
+      broken.push('Biotak/MagnetSnap.mqh is missing');
+    } else {
+      const t = ms.map(stripComment).join('\n');
+      for (const flag of ['MAGNET_SNAP_HIGH', 'MAGNET_SNAP_LOW', 'MAGNET_SNAP_OPEN', 'MAGNET_SNAP_CLOSE'])
+        if (!t.includes('#define ' + flag))
+          broken.push('the mask lost ' + flag + ' - a magnet that ignores one printed price is the report');
+      if (!t.includes('#define MAGNET_SNAP_OHLC'))
+        broken.push('MAGNET_SNAP_OHLC is gone - the four prices are no longer one mask');
+      for (const fn of ['iHigh (_Symbol, 0, shift)', 'iLow  (_Symbol, 0, shift)',
+                        'iOpen (_Symbol, 0, shift)', 'iClose(_Symbol, 0, shift)'])
+        if (!t.includes(fn))
+          broken.push('the candidate ' + fn.trim() + ' is gone - that price can no longer win a snap');
+      if (!t.includes('#define MAGNET_MIN_PX 8') || !t.includes('#define MAGNET_MAX_PX 26'))
+        broken.push('the pixel reach lost its [8,26] clamp - a zoom can make the magnet unreachable or wild');
+      if (!t.includes('ChartTimePriceToXY(0, 0, t, price, cx, cy)') ||
+          !t.includes('ChartTimePriceToXY(0, 0, t, cand[i], px, py)'))
+        broken.push('the distance is no longer a LIVE price->Y projection - it is a fixed ratio again');
+      if (!t.includes('if(bestPx < 0.0 || bestPx > gatePx) return price;'))
+        broken.push('nothing tests the reach - every price would snap to the nearest OHLC');
+    }
+    const band = linesOf(path.join(BIOTAK, 'TH3Tool_Band.mqh'));
+    if (!band) {
+      broken.push('Biotak/TH3Tool_Band.mqh is missing');
+    } else {
+      const code = band.map(stripComment);
+      const t = code.join('\n');
+      if (!t.includes('double TH3BaseMagnetPrice(const datetime t, const double price)'))
+        broken.push('the reusable edge snap TH3BaseMagnetPrice is gone - every caller would grow its own copy');
+      if (!t.includes('MagnetSnapPriceAt(t, price, g_magnetSensitivityPips,'))
+        broken.push('the edge snap no longer asks the shared owner - a second grid is back');
+      if (!t.includes('if(out == price) return price;'))
+        broken.push('an already-snapped price is re-reported - a live drag writes a witness line per mouse step');
+      if (!t.includes('bool TH3BaseBandMagnetSettle()'))
+        broken.push('the band settle is gone - the resize never snaps');
+      if (!t.includes('if(!s_bandPressSnap) return false;'))
+        broken.push('the settle no longer requires a press baseline - it would invent the edge it moved');
+      if (!t.includes('if(MathAbs(dA - dB) <= tol) return false;'))
+        broken.push('a whole-body move is no longer refused - the magnet bends the height the hand never touched');
+      if (!t.includes('TH3BaseEditorShow(t1, top, t2, bot);'))
+        broken.push('the settle never writes the band - the snap exists only in the witness');
+      if (!t.includes('double ra = ObjectGetDouble(0, TH3_BASE_EDITOR, OBJPROP_PRICE, 0);'))
+        broken.push('the read-back is gone - a write the object refused would read as a snap (DIAG-131)');
+      if (!t.includes('double m1 = TH3BaseMagnetPrice(t1, p1);') ||
+          !t.includes('double m2 = TH3BaseMagnetPrice(t2, p2);'))
+        broken.push('the base mark commit no longer snaps both edges through the one owner');
+      if (!t.includes('TH3BaseEditorShow(t1, m1, t2, m2);'))
+        broken.push('the commit writes the hand\'s prices again - the snap is computed and thrown away');
+      if (!t.includes('if(bpips < 1.0) { m1 = p1; m2 = p2;'))
+        broken.push('a snap that collapses the box no longer degrades to the hand\'s prices - the mark is lost');
+      if (!t.includes('cp = TH3BaseMagnetPrice(ct, cp);'))
+        broken.push('the press-drag preview no longer snaps - the box only lands after the release');
+      const settleAt = code.findIndex((l) => l.includes('bool magnetSettled = TH3BaseBandMagnetSettle();'));
+      const dragFn = band.findIndex((l) => l.includes('void TH3BaseEditorOnDrag()'));
+      const dragBody = dragFn >= 0 ? blockAfter(band, dragFn) : null;
+      const dragCode = dragBody ? code.slice(dragBody.from, dragBody.to + 1) : [];
+      const settleIn = dragCode.findIndex((l) => l.includes('bool magnetSettled = TH3BaseBandMagnetSettle();'));
+      const renderIn = dragCode.findIndex((l) => l.trim().startsWith('TH3BaseLadderRender();'));
+      if (settleAt < 0 || settleIn < 0)
+        broken.push('TH3BaseEditorOnDrag never settles - the release does not snap');
+      else if (renderIn >= 0 && renderIn < settleIn)
+        broken.push('the ladder renders before the settle - the rungs describe the pixels the hand let go of');
+    }
+    const cLines = linesOf(path.join(BIOTAK, 'TH3Tool_C.mqh'));
+    if (!cLines) {
+      broken.push('Biotak/TH3Tool_C.mqh is missing');
+    } else {
+      const cCode = cLines.map(stripComment);
+      const hits = [];
+      cCode.forEach((l, i) => { if (l.includes('TH3BaseBandPressSnapshot();')) hits.push(i); });
+      if (hits.length !== 1)
+        broken.push('the press baseline is taken from ' + hits.length + ' seat(s) - one press, one baseline');
+      else {
+        const pressAt = cCode.findIndex((l) => l.includes('if(leftButtonDown && !s_bandPressDown)'));
+        if (pressAt < 0 || hits[0] < pressAt)
+          broken.push('the baseline is not taken at the press edge - it would be a stale snapshot');
+      }
+    }
+    const pb = linesOf(path.join(BIOTAK, 'BiotakPanels_PalB.mqh'));
+    if (!pb || !pb.map(stripComment).join('\n').includes('label="MAGNET"'))
+      broken.push('the TH3 Tool card no longer paints a MAGNET row - the switch has no seat');
+    const ap = linesOf(path.join(BIOTAK, 'BiotakPanels_Apply.mqh'));
+    if (!ap) {
+      broken.push('Biotak/BiotakPanels_Apply.mqh is missing');
+    } else {
+      const t = ap.map(stripComment).join('\n');
+      if (!t.includes('else if(row==9)  { g_enableMagnet=(v>0.5);'))
+        broken.push('row 9 no longer writes the magnet switch - the row is painted and dead (P-DRAW-84)');
+      if (!t.includes('if(row==9) return g_enableMagnet?1.0:0.0;'))
+        broken.push('row 9 no longer reads the switch back - the card cannot show ON/OFF');
+      if (!t.includes('if(row==9) return FactoryDefault(FF_ENABLE_MAGNET);'))
+        broken.push('row 9 lost its factory default - "پیش‌فرض فعال" is no longer the shipped state');
+    }
+    const sp = linesOf(path.join(BIOTAK, 'BiotakPanels_PalSpec.mqh'));
+    if (!sp || !sp.map(stripComment).join('\n').includes('PnlSpecAdd(5, PNL_K_LEGACY, 9, 1, "crosshair");'))
+      broken.push('the card spec lost row 9 - the MAGNET row is not laid out');
+    // ONE OWNER: a second magnet switch would let the two surfaces disagree.
+    for (const f of fs.readdirSync(BIOTAK).filter((n) => n.endsWith('.mqh'))) {
+      const src = fs.readFileSync(path.join(BIOTAK, f), 'utf8');
+      if (src.includes('g_th3Magnet'))
+        broken.push('Biotak/' + f + ' declares a second magnet switch (g_th3Magnet) - one magnet, one switch');
+    }
+    if (broken.length)
+      failures.push('P-TH3-BAND-09: ' + broken.join('; ') +
+        ' (MagnetSnap / TH3Tool_Band / TH3Tool_C / the TH3 Tool card) - the B box edge stops landing on the candle it was aimed at');
+    else
+      console.log('[PASS] P-TH3-BAND-09 the B box edge snaps to the aimed bar\'s High/Low/Open/Close in PIXELS, on the release, through one owner and the box\'s own panel switch');
+  }
+
   if (failures.length) {
     for (const f of failures) console.log(`[FAIL] ${f}`);
     console.log('');
