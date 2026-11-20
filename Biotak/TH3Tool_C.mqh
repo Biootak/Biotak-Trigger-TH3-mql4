@@ -942,6 +942,23 @@ void OnABCDMouseEvent(int id, long lparam, double dparam, string sparam) {
         // The button mirror is UNCONDITIONAL: arming/cancelling B while the
         // button is already down must not eat the next press edge.
         if(!leftButtonDown && s_bandPressDown) s_bandPressDown = false;
+        // P-TH3-BAND-07 (2026-11-20) — THE BOX'S LADDER FOLLOWS THE HAND, NOT THE
+        // RELEASE. The report: «این step ها … همون لحظه که باکس ریسایز میکنم
+        // اونها بره و جابجا بشه … الان وقتی که موس رو بر میدارم جابجا میشه».
+        // MEASURED MT4 fact: while the terminal drags an object it does NOT report
+        // CHARTEVENT_OBJECT_DRAG — that event is the mouse-UP — so the ladder's
+        // follow, which hung off that event, could only ever land on the release.
+        // The terminal DOES write the dragged object's own anchors on every step
+        // (that is how it draws it) and the MOVE stream IS delivered while the
+        // button is down (the press edge above proves the press half), so the
+        // follow reads the band HERE. COST: four property reads and four compares
+        // per held move, and only while the left button is down; a move that
+        // changed no anchor stops at the probe, and a move that did is the ONE
+        // pass the release would have paid anyway (the render's own memo keys on
+        // geometry + ink, so a still box costs nothing below it).
+        if(leftButtonDown && !TH3SessionActive() && !TH3BaseMarkArmed()
+           && TH3BaseLadderGeometryMoved())
+            TH3BaseLadderRender();
         // P-TH3-PB-DRAG (2026-09-22): press-drag-release on the move stream.
         // A motionless press/release emits no move (P-LM-13), so pure clicks
         // fall through to the CLICK channel below untouched.

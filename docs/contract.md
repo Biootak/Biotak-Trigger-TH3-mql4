@@ -1092,3 +1092,21 @@ One function over the ceiling stays whole and never grows.
   base= cur=` and `[zb] settle … tgt= seat= err=` (`biotak_zb_<SYMBOL>_<CHARTID>.txt`).
   Inverses: `P-ZB-29a/b/c`.
   LINK STEP ships ON by default (ZL=0 from an older build migrates ON once under ZLM).
+- **2026-11-20 addition (gated in `check-regressions.js`).** P-TH3-BAND-07: THE BOX
+  LADDER FOLLOWS THE HAND, NOT THE RELEASE. The report: «این step ها … همون لحظه که
+  باکس ریسایز میکنم اونها بره و جابجا بشه … الان وقتی که موس رو بر میدارم جابجا
+  میشه». MEASURED MT4 fact: while the terminal drags an object it does NOT report
+  `CHARTEVENT_OBJECT_DRAG` — that event is the mouse-UP — so the follow that hung off
+  it could only land on the release; the terminal DOES write the dragged object's own
+  anchors on every step (that is how it draws it) and `CHARTEVENT_MOUSE_MOVE` IS
+  delivered while the button is down. The ladder therefore reads the band on the MOVE
+  stream (`TH3BaseLadderGeometryMoved`: four reads + four compares, asked only while
+  the left button is down), and the release channel stays as the net for a terminal
+  that sends no move at all. COST, and it is the user's own requirement
+  («با کمترین هزینه و بار اضافی»): a still frame is still zero writes; a held move
+  that changed no anchor stops at the probe; a changed move is the ONE pass the
+  release would have paid, and its six per-rung ink writes are SKIPPED when the ink
+  key is unchanged (`s_th3BxlInk`) — ~110 terminal calls the drag no longer pays, and
+  the output is byte-identical because those objects already wear that ink. A rebuilt
+  family is always re-inked (`familyAlive`), so a healed ladder can never come back
+  bare. Inverse: `P-TH3-BAND-07` (removing the call fails the gate).

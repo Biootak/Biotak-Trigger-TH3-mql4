@@ -8217,6 +8217,16 @@ MUTATIONS = [
         "replace": "    double edgeNow = (s_zbSide > 0) ? (levelNow + halfNow) : (levelNow - halfNow);\r\n",
         "expect": "[FAIL] P-ZB-08..19",
     },
+    {
+        "id": "P-TH3-BAND-07",
+        "gate": "regression",
+        "rule": "the B box's ladder follows the HAND, not the mouse-up (the follow reads the band on the MOVE stream)",
+        "what": "the move-stream follow is removed again - the ladder waits for CHARTEVENT_OBJECT_DRAG, which MT4 sends on the RELEASE (19 logged drags, no object named twice), so the rungs jump only when the hand lets go",
+        "file": "Biotak/TH3Tool_C.mqh",
+        "find": "        if(leftButtonDown && !TH3SessionActive() && !TH3BaseMarkArmed()\n           && TH3BaseLadderGeometryMoved())\n            TH3BaseLadderRender();\n",
+        "replace": "        // MUTATION: the follow waits for the mouse-up again\r\n",
+        "expect": "[FAIL] P-TH3-BAND-07",
+    },
 ]
 
 #--- the register's own entries, so "no mutation yet" is a NUMBER and not a feeling.

@@ -13581,6 +13581,75 @@ function main() {
       console.log('[PASS] P-TH3-BAND-04 the B box is a ladder on its own (render above the no-pattern out, box writers re-render, delete sweeps, F mute carries it)');
   }
 
+  // -- P-TH3-BAND-07 (2026-11-20): THE BOX'S LADDER FOLLOWS THE HAND ---------
+  //
+  // The report: «این step ها … همون لحظه که باکس ریسایز میکنم اونها بره و جابجا
+  // بشه … الان وقتی که موس رو بر میدارم جابجا میشه». MEASURED MT4 fact: a native
+  // drag reports CHARTEVENT_OBJECT_DRAG on the mouse-UP, not while the object
+  // moves, so a follow that hangs off that event can only land on the release.
+  // What is asserted here is the SEAT, because every half of this compiles green
+  // while doing nothing:
+  //   1. the probe exists and the render remembers the anchors it read,
+  //   2. the probe is CALLED from the MOVE stream (not from the drag event, and
+  //      not from anywhere else — a second caller is a second cadence),
+  //   3. the release channel still renders (the net for a terminal that sends no
+  //      move at all),
+  //   4. a pass whose INK did not change skips the six per-rung ink writes, which
+  //      is what makes a drag pay a frame per step instead of ~110 extra calls.
+  {
+    const blLines = linesOf(path.join(BIOTAK, 'TH3Tool_BandLadder.mqh'));
+    const broken = [];
+    if (!blLines) {
+      broken.push('Biotak/TH3Tool_BandLadder.mqh is missing');
+    } else {
+      const blCode = blLines.map(stripComment);
+      const blTxt = blCode.join('\n');
+      if (!blTxt.includes('bool TH3BaseLadderGeometryMoved()'))
+        broken.push('the move-stream probe TH3BaseLadderGeometryMoved is gone');
+      if (!blTxt.includes('s_th3BxlT1 = t1;'))
+        broken.push('the render no longer remembers the anchors it read - the probe has nothing to compare');
+      if (!blTxt.includes('if(!inkSame || born)'))
+        broken.push('the ink skip no longer exempts a rung this pass created - a healed rung ships bare');
+      if (!blTxt.includes('s_th3BxlInk = ink;'))
+        broken.push('the ink memo is never stored - the skip above would re-ink forever');
+      if (!blTxt.includes('void TH3BaseLadderWitness(const string line)') ||
+          !blTxt.includes('TH3BaseLadderWitness("[P-TH3-BAND-07] live t1="'))
+        broken.push('the always-live witness is gone - "does the terminal publish the anchors mid-drag" becomes an assertion again');
+      if (!blTxt.includes('now - s_th3BxlWitMs >= 500'))
+        broken.push('the witness lost its rate bound - a held drag would write a file line per mouse event');
+    }
+    const cLines = linesOf(path.join(BIOTAK, 'TH3Tool_C.mqh'));
+    if (!cLines) {
+      broken.push('Biotak/TH3Tool_C.mqh is missing');
+    } else {
+      const cCode = cLines.map(stripComment);
+      const moveAt = cCode.findIndex((l) => l.includes('if(id == CHARTEVENT_MOUSE_MOVE) {'));
+      const markAt = cCode.findIndex((l) => l.includes('if(TH3BaseMarkArmed() && !TH3SessionActive()) {'));
+      const probeHits = [];
+      cCode.forEach((l, i) => { if (l.includes('TH3BaseLadderGeometryMoved()')) probeHits.push(i); });
+      const dragAt = cCode.findIndex((l) => l.includes('if(sparam == TH3_BASE_EDITOR) { TH3BaseEditorOnDrag(); return; }'));
+      if (moveAt < 0) broken.push('the MOVE branch is gone - the seat cannot be proven');
+      if (probeHits.length === 0)
+        broken.push('nothing calls the probe - the ladder still waits for the mouse-up');
+      else if (probeHits.length > 1)
+        broken.push('the probe is called from ' + probeHits.length + ' seats - one gesture, one cadence');
+      else {
+        const probeAt = probeHits[0];
+        if (moveAt >= 0 && probeAt < moveAt)
+          broken.push('the probe runs BEFORE the move stream - a held drag never reaches it');
+        if (markAt >= 0 && probeAt > markAt)
+          broken.push('the probe runs after the base-mark press-drag block - it is no longer the move stream\'s own seat');
+      }
+      if (dragAt < 0)
+        broken.push('the OBJECT_DRAG channel no longer renders the ladder - the release net is gone');
+    }
+    if (broken.length)
+      failures.push('P-TH3-BAND-07: ' + broken.join('; ') +
+        ' (TH3Tool_BandLadder / TH3Tool_C) - the box ladder goes back to following the mouse-UP');
+    else
+      console.log('[PASS] P-TH3-BAND-07 the box ladder follows the hand (move-stream probe, release net kept, ink skipped when unchanged)');
+  }
+
   if (failures.length) {
     for (const f of failures) console.log(`[FAIL] ${f}`);
     console.log('');

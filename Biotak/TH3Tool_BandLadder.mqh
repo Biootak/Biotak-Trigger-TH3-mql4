@@ -25,6 +25,17 @@
 // COST: a still frame costs ZERO writes. The memo keys on (centre, height, span,
 // ink) and returns before touching an object; the band's own style/colour rows
 // are part of the key, so a row change re-inks instead of being skipped.
+//
+// P-TH3-BAND-07 (2026-11-20) — THE LADDER FOLLOWS THE HAND, NOT THE RELEASE.
+// The report: «این step ها … همون لحظه که باکس ریسایز میکنم اونها بره و جابجا
+// بشه … الان وقتی که موس رو بر میدارم جابجا میشه». MEASURED MT4 fact: while the
+// terminal drags an object it does NOT report CHARTEVENT_OBJECT_DRAG — that event
+// is the mouse-UP. Every live follow built on it is therefore a RELEASE follow,
+// which is exactly the picture the user described. The terminal DOES write the
+// dragged object's own anchors on every step (that is how it draws it) and the
+// MOUSE_MOVE stream IS delivered while the button is down, so the follow reads the
+// band on THAT stream: `TH3BaseLadderGeometryMoved` (four reads, four compares)
+// answers "did the hand move the box" before the render is asked at all.
 #ifndef TH3_TOOL_BANDLADDER_MQH
 #define TH3_TOOL_BANDLADDER_MQH
 
@@ -36,6 +47,62 @@
 #define TH3_BXL_SIDE   9                    // rungs each side: 19 levels, level 0 = the box itself
 
 string s_th3BxlKey = "";   // the render's memo: geometry + span + ink, "" = nothing on the chart
+string s_th3BxlInk = "";   // P-TH3-BAND-07: the ink half alone — unchanged ink skips six writes per rung
+// P-TH3-BAND-07: the band's own anchors as the last pass READ them. The move
+// stream asks this pair of the memo, never the memo itself: a held move must cost
+// four property reads and four compares, not two DoubleToString/TimeToString
+// conversions and an eight-field StringFormat (that is the still-frame cost of the
+// render, and a hand drags at ~100 events a second).
+datetime s_th3BxlT1 = 0, s_th3BxlT2 = 0;
+double   s_th3BxlP1 = 0.0, s_th3BxlP2 = 0.0;
+
+// P-TH3-BAND-07 — THE WITNESS NO BUILD SWITCH CAN COMPILE AWAY (P-UI-230-W's shape,
+// `ZBWitness`). `DrawStripDiagEmit` is a NOP in a shipped build (P-PERF-181), so the
+// ONE fact this fix stands on — "does the terminal publish the dragged box's anchors
+// WHILE the button is down?" — could not be answered by the diag channel, and a
+// follow built on a stale read would be a silent no-op with a green compile.
+// This writer owns its own file, opens it with FILE_SHARE_READ and flushes per line
+// (P-LOG-3), and it is RATE-BOUNDED: at most one line per 500 ms of HELD move and
+// ZERO lines while still. A resize costs two lines a second; the sequence of p1/p2
+// changing with the button down IS the proof that the follow is live.
+uint s_th3BxlWitMs = 0;
+void TH3BaseLadderWitness(const string line)
+{
+   static int h = INVALID_HANDLE;
+   if(h == INVALID_HANDLE)
+      h = FileOpen("biotak_bxl_" + Symbol() + "_" + IntegerToString(ChartID()) + ".txt",
+                   FILE_WRITE | FILE_TXT | FILE_ANSI | FILE_SHARE_READ);
+   if(h == INVALID_HANDLE) return;
+   FileWrite(h, line);
+   FileFlush(h);
+}
+
+// Did the hand move the box since the ladder was last rendered? The band's LIVE
+// anchors are the truth (never the saved number: while a drag runs the number is
+// still the old one until the release). A missing band answers false — the
+// render's own ObjectFind guard owns the sweep, not this probe.
+bool TH3BaseLadderGeometryMoved()
+{
+   datetime t1 = (datetime)ObjectGetInteger(0, TH3_BASE_EDITOR, OBJPROP_TIME, 0);
+   datetime t2 = (datetime)ObjectGetInteger(0, TH3_BASE_EDITOR, OBJPROP_TIME, 1);
+   double   p1 = ObjectGetDouble(0, TH3_BASE_EDITOR, OBJPROP_PRICE, 0);
+   double   p2 = ObjectGetDouble(0, TH3_BASE_EDITOR, OBJPROP_PRICE, 1);
+   if(t1 <= 0 || t2 <= 0 || p1 <= 0.0 || p2 <= 0.0) return false;
+   bool moved = (t1 != s_th3BxlT1 || t2 != s_th3BxlT2 || p1 != s_th3BxlP1 || p2 != s_th3BxlP2);
+   if(moved)
+   {
+      uint now = GetTickCount();
+      if(s_th3BxlWitMs == 0 || now < s_th3BxlWitMs || now - s_th3BxlWitMs >= 500)
+      {
+         s_th3BxlWitMs = now;
+         TH3BaseLadderWitness("[P-TH3-BAND-07] live t1=" + TimeToString(t1) +
+                              " p1=" + DoubleToString(p1, GetCachedDigits()) +
+                              " t2=" + TimeToString(t2) +
+                              " p2=" + DoubleToString(p2, GetCachedDigits()));
+      }
+   }
+   return moved;
+}
 
 string TH3BaseLadderName(const string tag, const int k)
 {
@@ -108,6 +175,9 @@ void TH3BaseLadderSweep()
 {
    ObjectsDeleteAll(0, TH3_BXL_PREFIX);
    s_th3BxlKey = "";
+   s_th3BxlInk = "";                       // P-TH3-BAND-07: a rebuilt family is re-inked
+   s_th3BxlT1 = 0; s_th3BxlT2 = 0;         // ...and the probe has no anchors to compare
+   s_th3BxlP1 = 0.0; s_th3BxlP2 = 0.0;
 }
 
 void TH3BaseLadderRender()
@@ -142,11 +212,24 @@ void TH3BaseLadderRender()
    datetime tR   = tL + (datetime)(100 * PeriodSeconds());   // P-TH3-ZONE-03/05: the band trades forward
    if(tR <= tL) return;
 
+   // P-TH3-BAND-07: the anchors this pass is about to render FROM are the ones the
+   // move-stream probe will compare against. Stored before the memo returns, so a
+   // still frame leaves them correct too.
+   s_th3BxlT1 = t1; s_th3BxlT2 = t2; s_th3BxlP1 = p1; s_th3BxlP2 = p2;
+
+   string ink = TH3BaseLadderInkKey();
    string key = DoubleToString(centre, 8) + "|" + DoubleToString(box, 8) + "|" +
-                TimeToString(tL) + "|" + TimeToString(tR) + "|" + TH3BaseLadderInkKey();
+                TimeToString(tL) + "|" + TimeToString(tR) + "|" + ink;
    // A still frame costs zero writes; the rung probe is what heals a family the
    // deinit (or an older build) swept under a memo that survived it.
-   if(key == s_th3BxlKey && ObjectFind(0, TH3BaseLadderName("L_", 1)) >= 0) return;
+   bool familyAlive = (ObjectFind(0, TH3BaseLadderName("L_", 1)) >= 0);
+   if(key == s_th3BxlKey && familyAlive) return;
+   // P-TH3-BAND-07: a family that had to be REBUILT wears none of our ink yet, so
+   // the ink is written with it. A pass whose ink key is unchanged — the live drag,
+   // the typed row, a resize — skips the six per-rung colour/style writes: those
+   // objects already carry them, so the OUTPUT is byte-identical and the pass is
+   // ~110 terminal calls cheaper, which is what lets a drag pay a frame per step.
+   bool inkSame = (familyAlive && ink == s_th3BxlInk);
 
    int   digits  = GetCachedDigits();
    color lineInk = TH3InkForChart(inpTH3Color);
@@ -169,6 +252,7 @@ void TH3BaseLadderRender()
       // P-TH3-BAND-05: THIS rung's identity. Odd = a Step, it owns a band in
       // its own hue; even = the mid rung, grey + dotted, and no band at all.
       bool  isStep    = TH3BaseLadderIsStep(k);
+      bool  born      = false;                // P-TH3-BAND-07: did THIS pass create the rung?
       color rungInk   = pal ? TH3InkForChart(isStep ? TH3BaseLadderStepHue(k) : clrGray)
                             : lineInk;
       int   rungStyle = (pal && !isStep) ? (int)STYLE_DOT : (int)STYLE_SOLID;
@@ -216,6 +300,7 @@ void TH3BaseLadderRender()
             ObjectSetInteger(0, ln, OBJPROP_SELECTABLE, false);
             ObjectSetInteger(0, ln, OBJPROP_LEVELS, 1);
             ObjectSetDouble(0, ln, OBJPROP_LEVELVALUE, 0, 0.0);
+            born = true;      // P-TH3-BAND-07: a NEW rung wears no ink yet — see below
          }
       }
       else
@@ -226,10 +311,18 @@ void TH3BaseLadderRender()
       // The ink and the stroke sit on the object, not on its birth: a colour
       // row (or a palette flip) re-inks without a re-birth, and the memo above
       // has already returned on a still frame, so this is free when still.
-      ObjectSetInteger(0, ln, OBJPROP_COLOR, rungInk);
-      ObjectSetInteger(0, ln, OBJPROP_LEVELCOLOR, rungInk);
-      ObjectSetInteger(0, ln, OBJPROP_STYLE, rungStyle);
-      ObjectSetInteger(0, ln, OBJPROP_LEVELSTYLE, rungStyle);
+      // P-TH3-BAND-07: and a pass whose INK did not change skips all six writes —
+      // the object already wears them, so the pixels cannot differ. A rung this
+      // pass CREATED is the one exception: it wears nothing yet, so skipping its
+      // ink would leave a bare line (Touch rule 4: degrade to the old look, never
+      // to nothing).
+      if(!inkSame || born)
+      {
+         ObjectSetInteger(0, ln, OBJPROP_COLOR, rungInk);
+         ObjectSetInteger(0, ln, OBJPROP_LEVELCOLOR, rungInk);
+         ObjectSetInteger(0, ln, OBJPROP_STYLE, rungStyle);
+         ObjectSetInteger(0, ln, OBJPROP_LEVELSTYLE, rungStyle);
+      }
       if(inpTH3LabelPosition != TH3_LABEL_HIDDEN)
          ObjectSetString(0, ln, OBJPROP_LEVELTEXT, 0, txt);
       rungN++;
@@ -261,6 +354,7 @@ void TH3BaseLadderRender()
    }
 
    s_th3BxlKey = key;
+   s_th3BxlInk = ink;      // P-TH3-BAND-07: the ink this family now wears
 #ifndef BUILD_LITE
    // The witness is the FLUSHED channel (P-LOG-3), and it is emitted once per
    // CHANGED frame - a still frame returns above and pays nothing for it. It
