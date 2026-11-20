@@ -32,6 +32,11 @@ build-logs/                   Compile logs (gitignored)
 ## Rules
 
 - Entries stay thin. All logic in `Biotak/*.mqh`.
+- **Commit when the work is done — no order needed.** Gates green + build at zero
+  errors = the change is finished: stage it and write the commit yourself (project
+  style: `P-ID: one-line rule`, then the report's words, the file/number proof, the
+  gate lines and the build numbers). Never end a finished change waiting to be told
+  «کامیت کن».
 - Never compile a `.mqh` directly.
 - Shared modules must not call UI functions Lite does not have (breaks Lite).
 - Settings live in `RuntimeSettings.mqh`; seed via `RuntimeSettingsInit()` first in init.
