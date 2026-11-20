@@ -46,7 +46,20 @@
 // each side of the box (18 rungs, 10 of them Steps).
 #define TH3_BXL_SIDE   9                    // rungs each side: 19 levels, level 0 = the box itself
 
+// P-TH3-BAND-08 (2026-11-20) — THE BOX'S OWN CAPTION IS A GLANCE, AND IT SITS
+// ABOVE THE BOX. The report (his frame): `P=2.4p S=4.8p` straddled the dashed top
+// border at the left edge, and «بعد دو ثانیه مثل بقیه بره» — every other readout
+// leaves after a couple of seconds (the leg plate's 2 s, P-LM-09; the base note's
+// BK_INFO_GRACE_MS = 2000). So the caption is armed on every frame that CHANGED
+// the ladder (a resize, a re-ink — the render's own memo already gates that) and
+// down by `TH3BaseLadderCaptionSweep` on the 250 ms clock of the Full entry
+// (Lite compiles `TH3Tool.mqh` out — TH3TOOL-ON — so that tree has no caption).
+// A still box therefore costs one compare per beat, and the caption
+// comes back on the next change of the box it describes.
+#define TH3_BXL_CAPTION_MS 2000   // ms the P=/S= caption stays up
+
 string s_th3BxlKey = "";   // the render's memo: geometry + span + ink, "" = nothing on the chart
+uint   s_th3BxlCapUntil = 0;   // P-TH3-BAND-08: 0 = no caption to expire (wrap-safe deadline)
 string s_th3BxlInk = "";   // P-TH3-BAND-07: the ink half alone — unchanged ink skips six writes per rung
 // P-TH3-BAND-07: the band's own anchors as the last pass READ them. The move
 // stream asks this pair of the memo, never the memo itself: a held move must cost
@@ -178,6 +191,22 @@ void TH3BaseLadderSweep()
    s_th3BxlInk = "";                       // P-TH3-BAND-07: a rebuilt family is re-inked
    s_th3BxlT1 = 0; s_th3BxlT2 = 0;         // ...and the probe has no anchors to compare
    s_th3BxlP1 = 0.0; s_th3BxlP2 = 0.0;
+   s_th3BxlCapUntil = 0;                   // P-TH3-BAND-08: the caption died with the family
+}
+
+// P-TH3-BAND-08 — THE CAPTION'S VISIT, ON THE CLOCK BOTH ENTRIES ALREADY RUN.
+// One question while the deadline is armed or nothing is on the chart, one
+// delete + one frame when the 2 s run out (asked through the wrap-safe owner,
+// TickDeadlinePending — [tick-wrap]). It runs BEFORE any heal of this family, so
+// nothing can put the caption back after its visit ended: the next frame that
+// CHANGES the ladder re-arms the clock in the render below.
+void TH3BaseLadderCaptionSweep()
+{
+   if(s_th3BxlCapUntil == 0) return;                       // nothing to expire
+   if(TickDeadlinePending(s_th3BxlCapUntil)) return;       // still visiting
+   s_th3BxlCapUntil = 0;
+   if(ObjectDelete(0, TH3_BXL_PREFIX + "Label"))
+      ThrottledChartRedraw();                              // the visit's end paints like its start
 }
 
 void TH3BaseLadderRender()
@@ -330,27 +359,43 @@ void TH3BaseLadderRender()
 
    // The box's own caption: the two numbers the whole ladder is built from, on
    // the object the user drags (so a resize reads its own consequence).
+   // P-TH3-BAND-08: it sits ABOVE the box's top edge (ANCHOR_LEFT_LOWER at the
+   // same anchors, so the text clears the dashed border his frame showed it
+   // straddling) and it is a 2 s VISITOR: every frame that reaches here changed
+   // the ladder, so this arm IS the re-arm, and TH3BaseLadderCaptionSweep takes
+   // it down on the 250 ms clock. The anchor is written on the EXISTING path too
+   // — a chart restored after a killed terminal carries the old build's
+   // LEFT_UPPER, and Touch rule 4 says heal, never leave it on the line.
    string lab = TH3_BXL_PREFIX + "Label";
    if(inpTH3LabelPosition == TH3_LABEL_HIDDEN)
    {
       ObjectDelete(0, lab);
+      s_th3BxlCapUntil = 0;
    }
    else
    {
-      if(ObjectFind(0, lab) < 0)
+      bool labHere = (ObjectFind(0, lab) >= 0);
+      if(!labHere)
       {
-         if(ObjectCreate(0, lab, OBJ_TEXT, 0, tL, top))
+         labHere = ObjectCreate(0, lab, OBJ_TEXT, 0, tL, top);
+         if(labHere)
          {
             ObjectSetInteger(0, lab, OBJPROP_COLOR, lineInk);
             ObjectSetInteger(0, lab, OBJPROP_FONTSIZE, 8);
-            ObjectSetInteger(0, lab, OBJPROP_ANCHOR, ANCHOR_LEFT_UPPER);
             ObjectSetInteger(0, lab, OBJPROP_SELECTABLE, false);
          }
       }
       else
          ObjectMove(0, lab, 0, tL, top);
-      ObjectSetString(0, lab, OBJPROP_TEXT,
-                      StringFormat("P=%.1fp  S=%.1fp", box / pip, step / pip));
+      if(labHere)
+      {
+         ObjectSetInteger(0, lab, OBJPROP_ANCHOR, ANCHOR_LEFT_LOWER);
+         ObjectSetString(0, lab, OBJPROP_TEXT,
+                         StringFormat("P=%.1fp  S=%.1fp", box / pip, step / pip));
+         s_th3BxlCapUntil = GetTickCount() + TH3_BXL_CAPTION_MS;
+      }
+      else
+         s_th3BxlCapUntil = 0;
    }
 
    s_th3BxlKey = key;

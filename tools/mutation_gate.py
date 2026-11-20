@@ -8227,6 +8227,16 @@ MUTATIONS = [
         "replace": "        // MUTATION: the follow waits for the mouse-up again\r\n",
         "expect": "[FAIL] P-TH3-BAND-07",
     },
+    {
+        "id": "P-TH3-BAND-08",
+        "gate": "regression",
+        "rule": "the B box's P=/S= caption sits ABOVE the box's top edge and leaves after 2 s (armed on a changed frame, swept on the Full entry's timer)",
+        "what": "the Full entry's sweep call is removed - that tree is the only one with a ladder (Lite compiles TH3Tool.mqh out), so the caption stays on the chart forever",
+        "file": "Biotak Trigger TH3.mq4",
+        "find": "    TH3BaseLadderCaptionSweep();\r\n",
+        "replace": "    // MUTATION: the caption never expires here\r\n",
+        "expect": "[FAIL] P-TH3-BAND-08",
+    },
 ]
 
 #--- the register's own entries, so "no mutation yet" is a NUMBER and not a feeling.

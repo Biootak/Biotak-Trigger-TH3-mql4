@@ -13650,6 +13650,74 @@ function main() {
       console.log('[PASS] P-TH3-BAND-07 the box ladder follows the hand (move-stream probe, release net kept, ink skipped when unchanged)');
   }
 
+  // -- P-TH3-BAND-08 (2026-11-20): THE B BOX'S P=/S= CAPTION IS A 2 s VISITOR
+  // ABOVE THE BOX ---------------------------------------------------------
+  // The report (his frame): `P=2.4p S=4.8p` straddled the dashed top border at
+  // the box's left edge — «این اطلاعات جای بهتری باشه» — and «بعد دو ثانیه مثل
+  // بقیه بره», i.e. the same 2 s visit every other readout has (P-LM-09's plate,
+  // BK_INFO_GRACE_MS). Asserted here because every half of this compiles green
+  // while doing nothing: an anchor that never moved, an arm that is never read,
+  // a sweep with no seat — or a seat that is not the Full entry's 250 ms beat,
+  // which is the only clock this tree has (Lite compiles TH3Tool.mqh out).
+  {
+    const broken = [];
+    const bl = linesOf(path.join(BIOTAK, 'TH3Tool_BandLadder.mqh'));
+    if (!bl) {
+      broken.push('Biotak/TH3Tool_BandLadder.mqh is missing');
+    } else {
+      const t = bl.map(stripComment).join('\n');
+      if (!t.includes('#define TH3_BXL_CAPTION_MS 2000'))
+        broken.push('the visit is no longer 2000 ms');
+      if (!t.includes('OBJPROP_ANCHOR, ANCHOR_LEFT_LOWER'))
+        broken.push('the caption is no longer anchored ABOVE the box top - it goes back on the dashed border');
+      if (t.includes('ANCHOR_LEFT_UPPER'))
+        broken.push('the old LEFT_UPPER anchor is back - the caption straddles the line again');
+      if (!t.includes('s_th3BxlCapUntil = GetTickCount() + TH3_BXL_CAPTION_MS;'))
+        broken.push('the render no longer arms the visit - nothing can expire the caption');
+      if (!t.includes('void TH3BaseLadderCaptionSweep()'))
+        broken.push('the sweep is gone - nothing takes the caption down after 2 s');
+      else {
+        const at = bl.findIndex((l) => l.includes('void TH3BaseLadderCaptionSweep()'));
+        const body = blockAfter(bl, at);
+        const txt = body ? bl.slice(body.from, body.to + 1).map(stripComment).join('\n') : '';
+        if (!txt.includes('TickDeadlinePending(s_th3BxlCapUntil)'))
+          broken.push('the sweep does not ask the wrap-safe deadline owner ([tick-wrap])');
+        if (!txt.includes('ObjectDelete(0, TH3_BXL_PREFIX + "Label")'))
+          broken.push('the sweep does not delete the caption');
+      }
+      if (!t.includes('s_th3BxlCapUntil = 0;'))
+        broken.push('the family sweep never clears the clock - a rebuilt ladder inherits a stale deadline');
+    }
+    // The sweep's seat is the FULL entry only: Lite compiles `TH3Tool.mqh` out
+    // behind `#ifndef BUILD_LITE` (TH3TOOL-ON), so that tree has no ladder and
+    // no caption — measured: a call there fails Lite with 'function not defined'.
+    const full = 'Biotak Trigger TH3.mq4';
+    const el = linesOf(path.join(ROOT, full));
+    if (!el) {
+      broken.push(full + ' is missing');
+    } else {
+      const hits = [];
+      el.forEach((l, i) => { if (stripComment(l).includes('TH3BaseLadderCaptionSweep();')) hits.push(i); });
+      if (hits.length === 0)
+        broken.push(full + ' never runs the sweep - the caption never leaves on the only tree that has one');
+      else if (hits.length > 1)
+        broken.push(full + ' runs the sweep from ' + hits.length + ' seats - one clock, one cadence');
+      else {
+        const timerAt = el.findIndex((l) => l.includes('void OnTimer()'));
+        if (timerAt < 0 || hits[0] < timerAt)
+          broken.push(full + ' runs the sweep outside OnTimer - it needs the 250 ms beat, not an event that may never come');
+      }
+    }
+    const lite = linesOf(path.join(ROOT, 'Biotak Trigger TH3 Lite.mq4'));
+    if (lite && lite.some((l) => stripComment(l).includes('TH3BaseLadderCaptionSweep();')))
+      broken.push('Lite runs the sweep too - that tree compiles TH3Tool.mqh out, so the call cannot even compile there');
+    if (broken.length)
+      failures.push('P-TH3-BAND-08: ' + broken.join('; ') +
+        ' (TH3Tool_BandLadder / the Full entry OnTimer) - the B box caption stays on the border or stays forever');
+    else
+      console.log('[PASS] P-TH3-BAND-08 the B box caption sits above the box and leaves after 2 s (arm on a changed frame, wrap-safe sweep on the Full entry\'s timer)');
+  }
+
   if (failures.length) {
     for (const f of failures) console.log(`[FAIL] ${f}`);
     console.log('');

@@ -1110,3 +1110,20 @@ One function over the ceiling stays whole and never grows.
   the output is byte-identical because those objects already wear that ink. A rebuilt
   family is always re-inked (`familyAlive`), so a healed ladder can never come back
   bare. Inverse: `P-TH3-BAND-07` (removing the call fails the gate).
+- **2026-11-20 addition (gated in `check-regressions.js`).** P-TH3-BAND-08: THE B
+  BOX'S `P=.. S=..` CAPTION IS A 2 s VISITOR ABOVE THE BOX. The report (his frame):
+  «این اطلاعات جای بهتری باشه» — the text straddled the dashed top border at the
+  box's left edge — and «بعد دو ثانیه مثل بقیه بره», i.e. the same visit every other
+  readout has (the leg plate's 2 s, `BK_INFO_GRACE_MS`). So the caption is anchored
+  `ANCHOR_LEFT_LOWER` on the box's own `tL/top` (it sits ABOVE the line, outside the
+  frame, and the anchor is written on the existing path too so a chart restored after
+  a killed terminal heals instead of staying on the line), and it is armed only by a
+  frame that CHANGED the ladder — the render's memo already gates that — for
+  `TH3_BXL_CAPTION_MS = 2000`. `TH3BaseLadderCaptionSweep` asks the wrap-safe
+  deadline owner (`TickDeadlinePending`, [tick-wrap]) and deletes the caption when
+  the visit ends; it is called from the Full entry's `OnTimer` — the ONLY tree with
+  a ladder: Lite compiles `TH3Tool.mqh` out behind `#ifndef BUILD_LITE` (TH3TOOL-ON,
+  measured: a call there fails Lite with *function not defined*) — and
+  `TH3BaseLadderSweep` clears the clock with the family. A still box costs one
+  compare per beat; the caption returns with the next change of the box it
+  describes. Inverse: `P-TH3-BAND-08` (dropping that call fails the gate).
