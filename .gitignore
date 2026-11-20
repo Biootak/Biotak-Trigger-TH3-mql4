@@ -236,3 +236,13 @@ Python/_cache/
 tmp-vid-edit/
 tmp-vid-frames/
 archive/
+
+# P-GIT-03 (2026-11-19) — THE AGENT TOOL'S WORKSPACE IS NEVER REPO CONTENT, same
+# law as .claude/ and .freebuff/ above. `.perch/` is the Perch tool's manual, its
+# own mcp.json, the `*_old.mqh` snapshots it drops beside a file it edits
+# (menud_old / ring_old / router_old: 284 KB on 2026-11-19) and its plan store.
+# MEASURED `git status` on 2026-11-19: the only untracked entry left after the
+# P-BASEMARK-01 / P-TH3-BAND-04 work was `.perch/` — a tool's scratch showing up
+# as a product change. Files it edits ARE tracked (the .mqh beside them); only
+# the snapshots and the tool's config are ignored here.
+.perch/

@@ -1015,6 +1015,12 @@ int OnInitHandler() {
     // P-TH3-D4h: legacy chart objects repaint with the current build first;
     // only when nothing was restored does the settings-change flag matter.
     int th3Restored = TH3RestorePatternsFromChart();
+    // P-TH3-BAND-04: the B box's own restore does NOT belong here — its number
+    // (OV_PBP) is loaded by InitializeUISupport, which runs AFTER OnInitHandler,
+    // so a call at this point reads 0 and sweeps what it should re-seat.
+    // MEASURED 2026-11-19 10:40: GBPUSD's OV_PBP = 5.15 p while this block ran,
+    // and no TH3_BASE_EDITOR existed on the chart afterwards. The restore is in
+    // InitializeBiotakKit, one line after that load.
     // Check if TH3 objects need update (after settings change)
     string th3UpdateFlag = "Biotak_TH3_NeedsUpdate_" + chartIdStr;
     if(GlobalVariableCheck(th3UpdateFlag) && GlobalVariableGet(th3UpdateFlag) > 0) {

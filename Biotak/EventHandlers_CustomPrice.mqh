@@ -1052,6 +1052,9 @@ void ShowAllDrawingFamilies()
     int drawLm = LegMeasureShowAll();
     if((int)ObjectGetInteger(0, TH3_BASE_EDITOR, OBJPROP_TIMEFRAMES) != OBJ_ALL_PERIODS)
         ObjectSetInteger(0, TH3_BASE_EDITOR, OBJPROP_TIMEFRAMES, OBJ_ALL_PERIODS);
+    // P-TH3-BAND-04: the box's ladder comes back through the same half — a ladder
+    // born while F was ON (a row typed under the mute) has no objects to unmask.
+    TH3BaseLadderRender();
 #endif
     int drawHr = HRayShowAll();
     int drawPa = PathShowAll();

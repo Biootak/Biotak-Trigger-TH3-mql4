@@ -67,6 +67,10 @@ const MENU_D = path.join(BIOTAK, 'BiotakMenu_D.mqh');
 const MENU_C = path.join(BIOTAK, 'BiotakMenu_C.mqh');
 const MENU_A = path.join(BIOTAK, 'BiotakMenu_A.mqh');
 const MENU_B = path.join(BIOTAK, 'BiotakMenu_B.mqh');
+// P-BASEMARK-01 (2026-11-19): the hover tip and its status fragment moved out of
+// A, which sat EXACTLY on the 1500-line ceiling - so a gate that reads
+// `CircItemTooltip` / `CircTooltipStatus` must read them here, not there.
+const MENU_TIPS = path.join(BIOTAK, 'BiotakMenu_Tips.mqh');
 const MENU_RING = path.join(BIOTAK, 'BiotakMenu_Ring.mqh');
 const SESS_DRAW = path.join(BIOTAK, 'Sessions_Draw.mqh');
 const SESS_MODEL = path.join(BIOTAK, 'Sessions_Model.mqh');
@@ -5736,6 +5740,11 @@ function main() {
         broken.push('the catalog count (CAT_COUNT 17 = 7 tools + 10 features, P-TH3-STEP-23) left BiotakMenu_Ring.mqh — the ring can never seat it while the Tools menu still shows it');
       if (!/if\(toolIdx == CAT_SESSIONS\)\s+return CIR_SESSIONS;/.test(ringCode))
         broken.push('ToolFeature stopped mapping CAT_SESSIONS -> CIR_SESSIONS — the Tools cell opens nothing');
+      // P-BASEMARK-01: the retired ABCD seat (13) is the B-key base mark's. The
+      // index is the persisted star bit, so it may never move — one seat changed
+      // owner, and `CAT_COUNT 17` above is what proves no cell was added.
+      if (!/#define\s+CAT_BASEMARK\s+13\b/.test(ringCode) || !/if\(toolIdx == CAT_BASEMARK\)\s+return CIR_BASEMARK;/.test(ringCode))
+        broken.push('the base-mark catalog cell (CAT_BASEMARK 13 -> CIR_BASEMARK) left BiotakMenu_Ring.mqh — the B tool loses its main-ring seat');
       if (!/#define\s+CAT_TH3MODE\s+16\b/.test(ringCode) || !/if\(toolIdx == CAT_TH3MODE\)\s+return CIR_TH3MODE;/.test(ringCode))
         broken.push('the TH3 draw-mode catalog cell (CAT_TH3MODE 16 -> CIR_TH3MODE) left BiotakMenu_Ring.mqh — the Tools cell opens nothing');
       const setBody = bodyOf(menuRing, 'bool CircStarSet(');
@@ -5938,7 +5947,9 @@ function main() {
       const sessRes = bodyOf(sessA, 'string CircIconRes(');
       if (!sessRes || !sessRes.text.includes('CIR_SESSIONS') || !sessRes.text.includes('"sessions"'))
         broken.push('CircIconRes lost the sessions base — the cell wears the fallback glyph');
-      const sessSt = bodyOf(sessA, 'string CircTooltipStatus(');
+      const sessTips = linesOf(MENU_TIPS);
+      if (!sessTips) broken.push('Biotak/BiotakMenu_Tips.mqh is gone - CircTooltipStatus has no home and the chip cannot speak');
+      const sessSt = sessTips ? bodyOf(sessTips, 'string CircTooltipStatus(') : null;
       if (!sessSt || !sessSt.text.includes('CIR_SESSIONS'))
         broken.push('CircTooltipStatus lost the sessions state fragment — the chip cannot say what the NEXT press does');
     }
@@ -9410,29 +9421,47 @@ function main() {
       console.log('[PASS] P-TH3-DEL4 a readout the hand deleted stays deleted: the plate is the one selectable member (born and healed), the hand is told from our own drops by state, the dismissal latches and deletes, and every painting path asks the latch');
   }
 
-  // P-TH3-PARK-01 → TH3TOOL-ON (2026-11-14) — THE ABCD TOOL IS BACK ON SALE.
-  // History: parked 2026-10-24 («ابزار th3tool … کامنت بشه»), restored by the
-  // user's own ask («منوی th3 tools من که توی ایتم ها نمی بینم — از کامنت درش
-  // بیار»). The gate now holds the LIVE contract:
-  //   * ON: the catalog seats the cell again (CircCatRetired parks nothing),
-  //     the star/grid slot readers still ask it (the mechanism stays for a
-  //     future park), the V arm calls ToggleTH3Tool, and the ring/Tools press
-  //     calls CircArmTH3Draw.
+  // P-BASEMARK-01 (2026-11-19) — THE ABCD TOOL IS PARKED AGAIN, AND ITS OLD
+  // SEAT NOW CARRIES THE B-KEY BASE MARK.
+  //
+  // History: parked 2026-10-24, back on sale 2026-11-14, parked again by the
+  // user's order for this build («منوی th3 tools حذف بشه، کلید V هم خاموش»)
+  // together with the second half of the same order («بیس B … بذارش توی منوی
+  // اصلی با یه اسم و ایکون جدید»). One gate holds BOTH halves because they live
+  // in the same lines — the seat, the light and the press.
+  //
+  //   * OFF: the park predicate is the mechanism, not a comment (`CircCatRetired`);
+  //     it names exactly one cell today, CAT_TH3MODE (P-TH3MODE-PARK-01, the cell
+  //     whose `leg` art CIR_LEG also wears), and the catalog maps the retired seat
+  //     13 to CIR_BASEMARK and to NOTHING that answers CIR_TH3. The V arm and the
+  //     ring/Tools press branches are commented - a COMMENTED line, not a deletion: («کامنت بشه بعد شاید
+  //     بخوام روش کار بکنم»), so the two function bodies are asserted to EXIST.
+  //   * NEW: the seat's new owner is wired end to end — the catalog mapping, the
+  //     momentary light, the press, the card, the face (resource + icon base) and
+  //     the tooltip. A cell that paints but cannot answer a click is P-DRAW-84.
   //   * KEPT: the dispatcher (OnABCDMouseEvent) and the leg meter stay live —
-  //     they never went off and a "cleanup" that comments them kills P-LM-17
-  //     and the caption delete (P-TH3-DEL4).
+  //     they never went off and a "cleanup" that comments them kills P-LM-17 and
+  //     the caption delete (P-TH3-DEL4).
   {
     const broken = [];
     const ring = linesOf(path.join(BIOTAK, 'BiotakMenu_Ring.mqh'));
     const mb = linesOf(path.join(BIOTAK, 'BiotakMenu_B.mqh'));
-    const router = linesOf(path.join(BIOTAK, 'EventHandlers_Router.mqh'));
+    const menuA = linesOf(path.join(BIOTAK, 'BiotakMenu_A.mqh'));
+    const menuC = linesOf(path.join(BIOTAK, 'BiotakMenu_C.mqh'));
     const menuD = linesOf(path.join(BIOTAK, 'BiotakMenu_D.mqh'));
+    const router = linesOf(path.join(BIOTAK, 'EventHandlers_Router.mqh'));
+    const toolC = linesOf(path.join(BIOTAK, 'TH3Tool_C.mqh'));
     // a line that is live (not a // comment) and matches
     const live = (arr, re) => (arr || []).filter((l) => !/^\s*\/\//.test(l) && re.test(l));
 
+    // --- OFF half: the ABCD tool has no way in ---
     const retired = ring ? bodyOf(ring, 'bool CircCatRetired(') : null;
-    if (!retired || !retired.text.includes('return false;') || retired.text.includes('cat == CAT_TH3'))
-      broken.push('CircCatRetired parks CAT_TH3 again - the tool lost its catalog seat');
+    if (!retired || !/return\s*\(cat == CAT_TH3MODE\);/.test(retired.text))
+      broken.push('CircCatRetired no longer parks the dead TH3 Draw Mode cell - its `leg` glyph is CIR_LEG\'s art and the ring shows one picture twice (P-TH3MODE-PARK-01)');
+    if (retired && /CAT_BASEMARK/.test(retired.text))
+      broken.push('CircCatRetired parks the STEP cell - the seat the base mark just took would be hidden from the ring and the grid');
+    if (live(menuD, /g_th3DrawingMode\s*=\s*\(wasLeg/).length)
+      broken.push('the TH3 Draw Mode press is live again - a parked cell can still flip the mode (P-TH3MODE-PARK-01)');
     const starred = ring ? bodyOf(ring, 'bool CircCatStarred(') : null;
     if (!starred || !starred.text.includes('if(CircCatRetired(cat)) return false;'))
       broken.push('CircCatStarred stopped asking the retirement - the seat mechanism is half gone');
@@ -9451,19 +9480,51 @@ function main() {
     const place = mb ? bodyOf(mb, 'void SubPlaceItem(') : null;
     if (!place || !place.text.includes('(cell % SubPageSize()) : cell'))
       broken.push('SubPlaceItem lays the tile on the catalog index again - the grid leaves a hole');
-    if (!live(router, /ToggleTH3Tool\(\)/).length)
-      broken.push('the V key no longer arms the tool - ToggleTH3Tool() is not live in the router');
-    if (!live(menuD, /CircArmTH3Draw\(\)/).length)
-      broken.push('the ring/Tools press no longer arms the tool - CircArmTH3Draw() is not live in the menu');
-    // --- the kept half: what must stay live regardless ---
+    const tf = ring ? bodyOf(ring, 'int ToolFeature(') : null;
+    if (!tf || !/if\s*\(\s*toolIdx == CAT_BASEMARK\s*\)\s*return CIR_BASEMARK;/.test(tf.text))
+      broken.push('the base mark has no catalog seat - the B tool can never reach the ring or the Tools grid');
+    if (tf && /CIR_TH3\b/.test(tf.text))
+      broken.push('the catalog maps a cell to CIR_TH3 again - the ABCD tool can be seated, so it is on sale');
+    if (live(router, /ToggleTH3Tool\(\)/).length)
+      broken.push('the V key arms the ABCD tool again - ToggleTH3Tool() is live in the router');
+    if (live(menuD, /CircArmTH3Draw\(\)/).length)
+      broken.push('the ring/Tools press arms the ABCD tool again - CircArmTH3Draw() is live in the menu');
+    if (!menuC || !bodyOf(menuC, 'int CircArmTH3Draw('))
+      broken.push('CircArmTH3Draw was DELETED rather than parked - the user asked for the code to stay');
+    if (!toolC || !bodyOf(toolC, 'void ToggleTH3Tool('))
+      broken.push('ToggleTH3Tool was DELETED rather than parked - it is the arm owner a restore needs');
+
+    // --- NEW half: the seat's new owner answers light, press, card and face ---
+    if (!live(menuD, /TH3BaseMarkToggle\(\)/).length)
+      broken.push('the base mark cell arms nothing - TH3BaseMarkToggle() is not live in the press branch');
+    const onBody = menuA ? bodyOf(menuA, 'bool CircBaseMarkArmed(') : null;
+    if (!onBody || !onBody.text.includes('TH3BaseMarkArmed()'))
+      broken.push('the base mark light stopped asking its own session - CircBaseMarkArmed no longer reads TH3BaseMarkArmed');
+    const onFeat = menuA ? bodyOf(menuA, 'bool CircFeatureOn(') : null;
+    if (!onFeat || !onFeat.text.includes('CircBaseMarkArmed()'))
+      broken.push('the base mark cell can never light - CircFeatureOn does not read the armed session');
+    const icon = menuA ? bodyOf(menuA, 'string CircIconRes(') : null;
+    if (!icon || !icon.text.includes('base = "basemark";'))
+      broken.push('the base mark cell has no face - CircIconRes has no "basemark"');
+    if (!menuA || !codeOf(menuA).includes('basemark_off.bmp'))
+      broken.push('the base mark face is not #resource\'d in its own unit - the BMP never reaches the chart (P-UI-131)');
+    const tips = linesOf(MENU_TIPS);
+    const tip = tips ? bodyOf(tips, 'string CircItemTooltip(') : null;
+    if (!tip || !tip.text.includes('case CIR_BASEMARK:'))
+      broken.push('the base mark cell has no tooltip - a nameless cell is P-UI-120 again');
+    const panel = menuA ? bodyOf(menuA, 'int FeaturePanel(') : null;
+    if (!panel || !/if\s*\(\s*feat == CIR_BASEMARK\s*\)\s*return 5;/.test(panel.text))
+      broken.push('the base mark long-press opens no card - BASE PIPS is unreachable');
+
+    // --- KEPT half: what must stay live regardless ---
     if (!live(router, /OnABCDMouseEvent\(id, lparam, dparam, sparam\)/).length)
       broken.push('the ABCD dispatcher is commented - the leg meter (P-LM-17) and the caption delete (P-TH3-DEL4) ride it and would go dark');
     if (!live(router, /LegMeasureToggle\(\)/).length)
       broken.push('the leg meter\'s P key is gone - the user kept it («فقط ABCD، لگ‌متر بماند»)');
     if (broken.length)
-      failures.push('P-TH3-PARK-01: ' + broken.join('; ') + ' (BiotakMenu_Ring / BiotakMenu_B / EventHandlers_Router / BiotakMenu_D)');
+      failures.push('P-TH3-PARK-01 / P-BASEMARK-01: ' + broken.join('; ') + ' (BiotakMenu_Ring / BiotakMenu_A/B/C/D / EventHandlers_Router / TH3Tool_C)');
     else
-      console.log('[PASS] P-TH3-PARK-01 → TH3TOOL-ON: the ABCD tool is back on sale - catalog seat, grid slot, V arm and ring press all live, the retirement mechanism kept, and the dispatcher + leg meter stay live');
+      console.log('[PASS] P-BASEMARK-01 the ABCD tool is parked (no catalog seat, V arm and ring press commented, both bodies kept) and its seat carries the B-key base mark wired end to end (light, press, card, face, tooltip)');
   }
 
   // P-BK-121/122/123 (2026-10-24) — A BASE KNOT LINE IS DELETED ONLY BY ITS OWNER.
@@ -13464,6 +13525,52 @@ function main() {
       failures.push('P-ZB-08..19: ' + broken.join('; ') + ' (EventHandlers_ZoneEdge / ZoneBand_Owner / LevelPipe_A/B / PropertiesAndInputs / Runtime_A / BiotakPanels_*)');
     else
       console.log('[PASS] P-ZB-08..19 the band door is the centre band, the drag reads its live level (ruler frozen at grab under LINK ON so the factor cannot move its own ruler, P-ZB-16), the held offset is signed (no cross inversion), the band is SYMMETRIC (one held number to both edges / both factors, pin retired, legacy save mirrored), the dot rides the painted half, LINK STEP scales both factors with ratios preserved and a seamless symmetric toggle, the frame signature carries the offsets, and the ruler is ONE resolver: each band reads its OWN interval and takes the PATTERN half of it, F-free (P-ZB-19: 2 bands = structure, 3 = leg SS=3P, 4 = next structure; 11.1 -> 5.6; every mode scales by construction, cold fallback = natural half, no clamp, migration retired)');
+  }
+
+  // -- P-TH3-BAND-04 (2026-11-19): THE B BOX IS A LADDER WITH NO PATTERN ------
+  //
+  // The report: «باکس نیازی به رسم پترن نداشته باشه دیگه». The box's ladder used
+  // to be a consequence of a placed pattern (`UpdateAllTH3Objects` returns on
+  // `patCount <= 0`), so a chart carrying only a B box drew nothing. What is
+  // asserted here is the ORDER and the three owners, because each of them
+  // compiles green while doing nothing:
+  //   1. the box render sits ABOVE the no-pattern early-out,
+  //   2. the box's own writers re-render it and the band's delete SWEEPS it
+  //      (Touch rule 2: a family dies with the box that seats it),
+  //   3. the F mute's two walks carry the family (otherwise F leaves it painted).
+  {
+    const bLines = linesOf(path.join(BIOTAK, 'TH3Tool_B.mqh'));
+    const broken = [];
+    if (!bLines) {
+      broken.push('Biotak/TH3Tool_B.mqh is missing');
+    } else {
+      const bCode = bLines.map(stripComment);
+      const renderAt = bCode.findIndex((l) => l.includes('TH3BaseLadderRender();'));
+      const earlyAt = bCode.findIndex((l) => l.includes('if(patCount <= 0) return;'));
+      if (renderAt < 0) broken.push('UpdateAllTH3Objects no longer renders the box ladder');
+      else if (earlyAt < 0) broken.push('the no-pattern early-out is gone - order unprovable');
+      else if (renderAt > earlyAt)
+        broken.push('the box ladder renders AFTER `patCount <= 0` - a patternless chart draws nothing');
+    }
+    const bandLines = linesOf(path.join(BIOTAK, 'TH3Tool_Band.mqh'));
+    if (!bandLines) {
+      broken.push('Biotak/TH3Tool_Band.mqh is missing');
+    } else {
+      const bandTxt = codeOf(bandLines);
+      if (!bandTxt.includes('TH3BaseLadderRender();'))
+        broken.push('the box writers do not re-render the ladder');
+      if (!bandTxt.includes('TH3BaseLadderSweep();'))
+        broken.push('deleting the box does not sweep its ladder');
+    }
+    const muteLines = linesOf(path.join(BIOTAK, 'TH3Tool_Mute.mqh'));
+    const muteHits = muteLines ? (codeOf(muteLines).match(/TH3_BXL_PREFIX/g) || []).length : 0;
+    if (muteHits < 2)
+      broken.push('the F mute walks must BOTH carry the box ladder family (hide and show)');
+    if (broken.length)
+      failures.push('P-TH3-BAND-04: ' + broken.join('; ') +
+        ' (TH3Tool_B / TH3Tool_Band / TH3Tool_Mute) - the B box stops being a surface without a pattern');
+    else
+      console.log('[PASS] P-TH3-BAND-04 the B box is a ladder on its own (render above the no-pattern out, box writers re-render, delete sweeps, F mute carries it)');
   }
 
   if (failures.length) {

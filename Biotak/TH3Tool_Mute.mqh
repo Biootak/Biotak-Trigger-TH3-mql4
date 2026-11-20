@@ -29,6 +29,7 @@ int TH3PatternsHideAll()
         string nm = ObjectName(0, i, -1, -1);
         bool ours = (StringFind(nm, TH3_PATTERN_PREFIX) == 0 ||
                      StringFind(nm, TH3_TEMP_PREFIX) == 0 ||
+                     StringFind(nm, TH3_BXL_PREFIX) == 0 ||   // P-TH3-BAND-04: the B box's own ladder
                      StringFind(nm, "TH3_MP_") == 0);   // the MP overlay's own namespace
         if(!ours) continue;
         if(TH3IsLadderName(nm) || TH3IsInfoLabelName(nm)) continue;   // owners below
@@ -54,6 +55,7 @@ int TH3PatternsShowAll()
         string nm = ObjectName(0, i, -1, -1);
         bool ours = (StringFind(nm, TH3_PATTERN_PREFIX) == 0 ||
                      StringFind(nm, TH3_TEMP_PREFIX) == 0 ||
+                     StringFind(nm, TH3_BXL_PREFIX) == 0 ||   // P-TH3-BAND-04: the B box's own ladder
                      StringFind(nm, "TH3_MP_") == 0);
         if(!ours) continue;
         if(TH3IsLadderName(nm) || TH3IsInfoLabelName(nm)) continue;   // owners below

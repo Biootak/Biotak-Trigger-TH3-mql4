@@ -169,6 +169,7 @@ void TH3BaseMarkDragMove(const int mx, const int my)
     if(ct == s_bmPrevT && cp == s_bmPrevP) return;   // dust gate: move only on change
     s_bmPrevT = ct; s_bmPrevP = cp;
     TH3BaseEditorShow(s_th3BaseMarkT1, s_th3BaseMarkP1, ct, cp);
+    TH3BaseLadderRender();   // P-TH3-BAND-04: the ladder grows under the hand, not after the release
     ThrottledChartRedraw();
 }
 
@@ -235,7 +236,7 @@ void TH3BaseEditorShow(const datetime t1, const double p1,
 // centre, applies the new height around them; builds the band when missing.
 void TH3BaseEditorSync()
 {
-    if(g_th3BaseRangePips <= 0) { ObjectDelete(0, TH3_BASE_EDITOR); return; }
+    if(g_th3BaseRangePips <= 0) { ObjectDelete(0, TH3_BASE_EDITOR); TH3BaseLadderSweep(); return; }
     double pip = GetCachedPipSize();
     if(pip <= 0) pip = Point;
     double h = g_th3BaseRangePips * pip;
@@ -265,6 +266,7 @@ void TH3BaseEditorSync()
         if(t1 <= 0 || t2 <= 0 || center <= 0) return;
     }
     TH3BaseEditorShow(t1, center + 0.5 * h, t2, center - 0.5 * h);
+    TH3BaseLadderRender();   // P-TH3-BAND-04: the typed/restored number re-steps the ladder too
 }
 
 // Native resize: read the LIVE anchors (never write the band here) and let
@@ -297,6 +299,10 @@ void TH3BaseEditorOnDrag()
     }
     double a = ObjectGetDouble(0, TH3_BASE_EDITOR, OBJPROP_PRICE, 0);
     double b = ObjectGetDouble(0, TH3_BASE_EDITOR, OBJPROP_PRICE, 1);
+    // P-TH3-BAND-04: the ladder follows the LIVE anchors, before the dust gate
+    // below — a half-pip resize is still a resize, and the render reads the band
+    // itself (its own memo keeps a still frame at zero writes).
+    TH3BaseLadderRender();
     double pip = GetCachedPipSize();
     if(pip <= 0) pip = Point;
     double bpips = TH3BasePipsFromPrices(a, b, pip);
@@ -375,6 +381,9 @@ void TH3BaseEditorOnDelete()
         ChartViewLockRelease();
     }
     if(ObjectFind(0, TH3_BASE_EDITOR) >= 0) return;
+    // P-TH3-BAND-04: the box is gone, so its ladder is too — one family, one
+    // sweep (a ladder without its box is a surface with no seat).
+    TH3BaseLadderSweep();
     if(g_th3BaseRangePips <= 0) return;
     g_th3BaseRangePips = 0.0;
     RuntimeSettingsSaveOverridesThrottled();

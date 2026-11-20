@@ -20,7 +20,11 @@
 // their indices (0..6) — no object name, no key, no layout constant moves — and
 // the 9 ring features are APPENDED (7..15), so the shipped star mask (bits 7..15,
 // 0xFF80) reproduces the P-UI-161 ring order exactly and appends SESSIONS:
-// ZONES, TRIGGER, ATR, TH, HTF, BASEKNOT, TH3, LEG, SESSIONS.
+// ZONES, TRIGGER, ATR, TH, HTF, BASEKNOT, BASEMARK, LEG, SESSIONS.
+// P-BASEMARK-01 (2026-11-19): seat 13 (the retired ABCD cell's own index) now
+// carries the B-key BASE MARK. The index never moved, so the saved STAR mask,
+// the grid slot and the object names are untouched — one seat changed owner,
+// which is why the ring order above still reads as the shipped nine.
 // RING_TOOLS is not a catalog item: it is the door and always occupies the last
 // ring seat (RingFeature's own law below). The old RING_* slot table is retired —
 // a seat's feature is now `RingFeature(seat)`, answered from the star mask.
@@ -33,7 +37,7 @@
 #define CAT_TH         10
 #define CAT_HTF        11
 #define CAT_BASEKNOT   12
-#define CAT_TH3        13
+#define CAT_BASEMARK   13            // P-BASEMARK-01 — the B-key base mark (was CAT_TH3)
 #define CAT_LEG        14
 #define CAT_SESSIONS   15            // P-SESS — Sessions Zones (card 15)
 #define CAT_TH3MODE    16            // P-TH3-STEP-23 — TH3 draw mode AB=CD <-> LEG
@@ -74,31 +78,42 @@
 //+------------------------------------------------------------------+
 static uint g_CircStarMask = CIRC_STAR_DEFAULT;
 
-//| TH3TOOL-OFF (2026-10-24) — A RETIRED CELL KEEPS ITS INDEX AND LOSES |
-//| ITS SEAT. The user's order: «ابزار th3tool … کامنت بشه … فعلا نمیخوام |
-//| توی محصول اصلی باشه» with the scope «فقط ABCD، لگ‌متر بماند» and the   |
-//| constraint «حذف نمیخوام کامنت بشه بعد شاید بخوام روش کار بکنم».       |
+//| P-BASEMARK-01 (2026-11-19) — THE ABCD CELL'S SEAT IS HANDED OVER,  |
+//| AND THE PARK MECHANISM STAYS. The user's order, twice: the ABCD     |
+//| tool leaves the menu with its V arm off and its code commented      |
+//| («منوی th3 tools حذف بشه، کلید V هم خاموش»), and the B-key base      |
+//| mark gets a name, an icon and a seat in the MAIN ring («بیس B …      |
+//| بذارش توی منوی اصلی با یه اسم و ایکون جدید»).                       |
 //|                                                                    |
-//| So the ABCD drawing tool leaves the SHIPPED PRODUCT without a line   |
-//| of its code leaving the repo: this one predicate answers "is this    |
-//| catalog cell on sale?" and every seat/star reader below asks it.     |
+//| The seat is the mechanism: index 13 never moved, its star bit is    |
+//| in `CIRC_STAR_DEFAULT` (0xFF80) and in every mask a user saved, so  |
+//| the base mark is in the shipped ring by construction — no new bit,   |
+//| no 18th cell, no handoff stamp, no persisted key to migrate, and no  |
+//| hole in the Tools grid (`CircCatCell` still counts 17 cells).        |
 //|                                                                    |
-//| WHY THE READER AND NOT THE MASK. `CIRC_STAR_DEFAULT` is pinned       |
-//| verbatim by the regression gate and by a mutation entry, and the     |
-//| saved "STAR" key carries the user's own bits — rewriting either      |
-//| would destroy membership the user can still want the day this cell   |
-//| comes back. A retired bit is simply IGNORED here: the mask keeps     |
-//| bit 13, the ring and the Tools grid both skip it, and re-enabling    |
-//| is `return false;` -> `return (cat == CAT_TH3);` inverted, nothing   |
-//| to migrate. Indices never move, so no persisted key and no object    |
-//| name is orphaned (CAT_COUNT stays 16 — the gate's own number).       |
+//| The ABCD tool is removed from the CATALOG, not parked: `ToolFeature`|
+//| no longer names it, so no mask can re-seat it even by hand.          |
+//|                                                                    |
+//| P-TH3MODE-PARK-01 (2026-11-19) — AND ONE CELL *IS* PARKED HERE. The |
+//| TH3 DRAW MODE cell (CAT_TH3MODE, 16) is the case this predicate was  |
+//| built for. Two facts, one cause: it wears `leg` — the SAME art that  |
+//| CIR_LEG wears (CircIconRes) — so the ring showed one picture twice   |
+//| (MEASURED, the user's own hover: «TH3 Draw Mode · LEG» above «Leg    |
+//| Measure · Ready», «چرا دوتا هستش»); and the switch it edits           |
+//| (`g_th3DrawingMode`) is the mode of the ABCD tool parked by          |
+//| P-BASEMARK-01, so a press lit a lamp and nothing else.               |
+//|                                                                    |
+//| Index 16 and its own star bit (CIRC_STAR_BIT_TH3MODE) are untouched: |
+//| the saved mask keeps the bit, the ring and the Tools grid skip the   |
+//| cell (no hole — `CircCatCell` counts through it), and un-parking is  |
+//| this body back to `return false;`. Every seat/star reader below asks |
+//| this predicate, which is what the park gate protects.                |
 //+------------------------------------------------------------------+
 bool CircCatRetired(const int cat)
 {
-   // TH3TOOL-ON (2026-11-14): the ABCD drawing tool is BACK ON SALE — the user
-   // asked for it out of comment («منوی th3 tools … از کامنت درش بیار»). The
-   // mechanism stays: a future park is one `return` naming the cell again.
-   return false;
+   // P-TH3MODE-PARK-01: exactly one cell, named. The mechanism is the
+   // readers' guard, not a comment.
+   return (cat == CAT_TH3MODE);
 }
 
 bool CircCatStarred(const int cat)
@@ -224,7 +239,10 @@ int ToolFeature(const int toolIdx)
    if(toolIdx == CAT_TH)               return CIR_TH;
    if(toolIdx == CAT_HTF)              return CIR_HTF;
    if(toolIdx == CAT_BASEKNOT)         return CIR_BASEKNOT;
-   if(toolIdx == CAT_TH3)              return CIR_TH3;
+   // P-BASEMARK-01: the ABCD cell's seat (13) is the B-key base mark now. The
+   // ABCD tool has no line here at all — that is its retirement, so not even a
+   // hand-edited star mask can seat it (the park gate asserts this exact fact).
+   if(toolIdx == CAT_BASEMARK)         return CIR_BASEMARK;
    if(toolIdx == CAT_LEG)              return CIR_LEG;
    if(toolIdx == CAT_SESSIONS)         return CIR_SESSIONS;   // P-SESS
    if(toolIdx == CAT_TH3MODE)          return CIR_TH3MODE;    // P-TH3-STEP-23

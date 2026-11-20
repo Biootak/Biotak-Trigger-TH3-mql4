@@ -1,0 +1,289 @@
+// TH3Tool_BandLadder.mqh — P-TH3-BAND-04 (2026-11-19): THE B BOX IS A LADDER ON
+// ITS OWN — no ABCD pattern required.
+//
+// The report: «باکس نیازی به رسم پترن نداشته باشه دیگه» + «رابط گام در همونجا هم
+// بیاد که دقیقا مثل همون سطوح رسم بشه». The ABCD ladder is a consequence of a
+// PLACED pattern (TH3Renderer_B projects every rung from D), and
+// UpdateAllTH3Objects returns on `patCount <= 0` — so a chart carrying only a B
+// box drew NOTHING. This module is the box's own family: it renders from the
+// editor band's two anchors alone, so the box is a complete surface.
+//
+// THE LAW — one ratio, the level family's own (docs/contract.md:1039, P-ZB-23):
+//   P = the box's height                  (the band, exactly what the box draws)
+//   S = 2 * P                             (the step: the box doubled — P-TH3-BAND-03)
+//   levels at centre +/- k*S, both sides   (a box has no direction)
+//   |k| odd -> a Step: its own hue + a band of height P, |k| in 1/3/5/7/9 (P-TH3-BAND-05/06)
+//   |k| even -> the mid rung: grey, dotted, no band (its band is swept)
+//   the rung's caption = Step+n, its distance and the band, in pips
+//   the box's own caption = P=.. S=..      (the two numbers the ladder is built from)
+//
+// The ABCD ladder is NOT replaced — both families coexist (the user's answer).
+// This one answers the BOX's writers only: the B commit, the two live drags, the
+// typed row, the band's delete, plus ONE probe at the top of UpdateAllTH3Objects
+// so a settings row that repaints TH3 re-renders this too.
+//
+// COST: a still frame costs ZERO writes. The memo keys on (centre, height, span,
+// ink) and returns before touching an object; the band's own style/colour rows
+// are part of the key, so a row change re-inks instead of being skipped.
+#ifndef TH3_TOOL_BANDLADDER_MQH
+#define TH3_TOOL_BANDLADDER_MQH
+
+#define TH3_BXL_PREFIX "TH3_BASE_Ladder_"   // under TH3_BASE_ on purpose: the deinit sweep already owns that prefix
+// P-TH3-BAND-06 (2026-11-19): NINE STEPS PER SIDE («استپ7 نداره چرا تا 9 تا باشه
+// اوکی»). The side was 6, so the highest odd rung was 5 — Step7 could not exist,
+// by arithmetic and not by a missing hue. Nine makes the odd rungs 1/3/5/7/9 on
+// each side of the box (18 rungs, 10 of them Steps).
+#define TH3_BXL_SIDE   9                    // rungs each side: 19 levels, level 0 = the box itself
+
+string s_th3BxlKey = "";   // the render's memo: geometry + span + ink, "" = nothing on the chart
+
+string TH3BaseLadderName(const string tag, const int k)
+{
+   return TH3_BXL_PREFIX + tag + (k < 0 ? "D" : "U") + IntegerToString(k < 0 ? -k : k);
+}
+
+// The ink half of the memo: every input the painter READS. A row that changes
+// one of them must re-ink even when the geometry did not move.
+string TH3BaseLadderInkKey()
+{
+   return StringFormat("%d|%d|%d|%d|%d|%d|%d|%d",
+                       (int)inpTH3Color, (int)inpTH3ZoneColor,
+                       inpTH3ZoneTransparency, (int)inpTH3ZoneStyle,
+                       (int)inpTH3ZoneBorderStyle, inpTH3ZoneBorderWidth,
+                       (int)inpTH3LabelPosition, (int)inpABCDExtendCD);
+}
+
+// P-TH3-BAND-05 (2026-11-19) — THE OLD TH3 TOOLS' STEP LAW, AS THE SHIPPED LOOK.
+//
+// The report: «رنگ سطوح مثل قدیم th3 tools بزار» then «رنگها اینطوری باشه استایل
+// ها و غیره», carrying the old tool's own EURUSD Monthly frame: Step1 blue,
+// Step3 orange, Step5 green, Step7 brown, every EVEN step a grey DOTTED line
+// with NO band, and a caption that names the step, its distance and the band:
+// `Step1 (553.4) ==========182.6`.
+//
+// That is not a new palette — it is the law this project already recorded when
+// it rebuilt the ladder (`TH3Renderer_B.mqh:1204-1211` and `:1236`): odd rungs
+// wear `{DodgerBlue, OrangeRed, LimeGreen, Brown}`, even rungs ride with "another
+// ink". The box ladder shipped one ink for all 13 rungs; this restores the old
+// identity on it.
+//
+//   |k| odd  -> a Step: 1 blue, 3 orange, 5 green, 7 brown, 9 blue again (the
+//               old spec's FOUR target inks cycle; P-TH3-BAND-06 set the side to
+//               9, so 9 is the one Step that repeats a hue)
+//   |k| even -> the mid rung: grey, dotted, and its band is SWEPT (old chart
+//               shows a fill only on a colored step)
+//
+// THE TWO COLOUR ROWS STILL WIN. `inpTH3Color` / `inpTH3ZoneColor` are the
+// user's own decision: the moment either leaves its shipped seat the ladder
+// returns to the row's single ink and every rung is banded again (today's look
+// verbatim) — a control that stops answering is worse than a default nobody
+// likes.
+bool TH3BaseLadderPalette()
+{
+   return (inpTH3Color == clrDarkBlue && inpTH3ZoneColor == clrNONE);
+}
+
+bool TH3BaseLadderIsStep(const int k)
+{
+   int n = (k < 0 ? -k : k);
+   return ((n % 2) == 1);
+}
+
+color TH3BaseLadderStepHue(const int k)
+{
+   int n = (k < 0 ? -k : k);
+   switch(((n - 1) / 2) % 4)
+   {
+      case 0:  return clrDodgerBlue;   // Step 1
+      case 1:  return clrOrangeRed;    // Step 3 — the primary target
+      case 2:  return clrLimeGreen;    // Step 5 — the macro milestone
+      default: return clrBrown;        // Step 7 — the exhaustion level
+   }
+}
+
+// One family, one sweep: the rung lines, the bands AND the bands' border
+// segments (`_B_Top/_B_Bottom/_B_Left`, born by ZoneFactory under the same
+// prefix) and the box caption. Called at OFF, at the band's delete and at attach.
+void TH3BaseLadderSweep()
+{
+   ObjectsDeleteAll(0, TH3_BXL_PREFIX);
+   s_th3BxlKey = "";
+}
+
+void TH3BaseLadderRender()
+{
+   // The F mute owns the chart (P-UI-160b): its walk masks this family, and a
+   // render underneath it would re-create what the mute swept.
+   if(IsIndicatorHidden()) return;
+   // The BAND is the seat, never the saved number: while a B drag draws one the
+   // number is still 0 until the release, and its LIVE geometry is the truth.
+   // A box that is gone takes its ladder with it (Touch rule 2).
+   if(ObjectFind(0, TH3_BASE_EDITOR) < 0) { TH3BaseLadderSweep(); return; }
+
+   datetime t1 = (datetime)ObjectGetInteger(0, TH3_BASE_EDITOR, OBJPROP_TIME, 0);
+   datetime t2 = (datetime)ObjectGetInteger(0, TH3_BASE_EDITOR, OBJPROP_TIME, 1);
+   double   p1 = ObjectGetDouble(0, TH3_BASE_EDITOR, OBJPROP_PRICE, 0);
+   double   p2 = ObjectGetDouble(0, TH3_BASE_EDITOR, OBJPROP_PRICE, 1);
+   if(t1 <= 0 || t2 <= 0 || p1 <= 0.0 || p2 <= 0.0) { TH3BaseLadderSweep(); return; }
+
+   double top    = MathMax(p1, p2);
+   double bot    = MathMin(p1, p2);
+   double box    = top - bot;                 // P: the box IS the band
+   double centre = 0.5 * (top + bot);         // level 0 = the box's own centre
+   if(!(box > 0.0) || !MathIsValidNumber(box) || !MathIsValidNumber(centre))
+   { TH3BaseLadderSweep(); return; }
+
+   double pip = GetCachedPipSize();
+   if(!(pip > 0.0)) pip = Point;
+   if(!(pip > 0.0)) return;
+
+   double   step = 2.0 * box;                 // S: the step is the box doubled (P-TH3-BAND-03)
+   datetime tL   = (t1 < t2 ? t1 : t2);
+   datetime tR   = tL + (datetime)(100 * PeriodSeconds());   // P-TH3-ZONE-03/05: the band trades forward
+   if(tR <= tL) return;
+
+   string key = DoubleToString(centre, 8) + "|" + DoubleToString(box, 8) + "|" +
+                TimeToString(tL) + "|" + TimeToString(tR) + "|" + TH3BaseLadderInkKey();
+   // A still frame costs zero writes; the rung probe is what heals a family the
+   // deinit (or an older build) swept under a memo that survived it.
+   if(key == s_th3BxlKey && ObjectFind(0, TH3BaseLadderName("L_", 1)) >= 0) return;
+
+   int   digits  = GetCachedDigits();
+   color lineInk = TH3InkForChart(inpTH3Color);
+   bool  bandFill = (inpTH3ZoneStyle != TH3_ZONE_BOX_EMPTY);
+   bool  bandEdge = (inpTH3ZoneStyle != TH3_ZONE_BOX_FILLED);
+   // P-TH3-BAND-05: the shipped palette, or the two colour rows' one ink.
+   bool  pal      = TH3BaseLadderPalette();
+   color rowInk   = TH3InkForChart((inpTH3ZoneColor == clrNONE) ? inpTH3Color : inpTH3ZoneColor);
+   int   rungN = 0, bandN = 0;   // the witness' own count: what this pass really put on the chart
+
+   for(int k = -TH3_BXL_SIDE; k <= TH3_BXL_SIDE; k++)
+   {
+      if(k == 0) continue;                    // level 0 IS the box — it already wears the band
+      double lvl = centre + (double)k * step;
+      if(lvl <= 0.0) continue;
+      double zTop = NormalizeDouble(lvl + 0.5 * box, digits);
+      double zBot = NormalizeDouble(lvl - 0.5 * box, digits);
+      if(zBot <= 0.0) continue;
+
+      // P-TH3-BAND-05: THIS rung's identity. Odd = a Step, it owns a band in
+      // its own hue; even = the mid rung, grey + dotted, and no band at all.
+      bool  isStep    = TH3BaseLadderIsStep(k);
+      color rungInk   = pal ? TH3InkForChart(isStep ? TH3BaseLadderStepHue(k) : clrGray)
+                            : lineInk;
+      int   rungStyle = (pal && !isStep) ? (int)STYLE_DOT : (int)STYLE_SOLID;
+
+      // The band first: a surface is born under the ink it hosts (P-LOG-10 law 2).
+      if(!pal || isStep)
+      {
+         SZoneCreationRequest req = ZoneRequestNew();
+         req.name                = TH3BaseLadderName("Z_", k);
+         req.topPrice            = zTop;
+         req.bottomPrice         = zBot;
+         req.zoneColor           = (pal ? rungInk : rowInk);
+         req.transparency        = inpTH3ZoneTransparency;
+         req.borderTransparency  = inpTH3ZoneTransparency;   // the edge follows its own band unless a row says otherwise
+         req.filled              = bandFill;
+         req.outline             = bandEdge;
+         req.borderStyle         = inpTH3ZoneBorderStyle;
+         req.borderWidth         = inpTH3ZoneBorderWidth;
+         req.startTime           = tL;
+         req.endTime             = tR;
+         CreateZone(req);                        // the level family's own band (one ratio, one painter)
+         bandN++;
+      }
+      else
+      {
+         // An older build banded every rung: the mid rung sweeps its own
+         // family, so the chart matches the law and not the previous frame.
+         string midBand = TH3BaseLadderName("Z_", k);
+         if(ObjectFind(0, midBand) >= 0) DeleteZone(midBand);
+      }
+
+      // Then the rung. The caption names the step, its distance and the band —
+      // the old tool's own reading order (`TH3Renderer_B.mqh:1339`).
+      string ln  = TH3BaseLadderName("L_", k);
+      string txt = StringFormat("Step%s%d (%.1f) ========%.1f",
+                                (k > 0 ? "+" : "-"), (k < 0 ? -k : k),
+                                MathAbs((double)k) * step / pip, box / pip);
+      if(ObjectFind(0, ln) < 0)
+      {
+         if(ObjectCreate(0, ln, OBJ_FIBO, 0, tL, lvl, tR, lvl))
+         {
+            ObjectSetInteger(0, ln, OBJPROP_WIDTH, 1);
+            ObjectSetInteger(0, ln, OBJPROP_LEVELWIDTH, 1);
+            ObjectSetInteger(0, ln, OBJPROP_RAY_RIGHT, inpABCDExtendCD);
+            ObjectSetInteger(0, ln, OBJPROP_SELECTABLE, false);
+            ObjectSetInteger(0, ln, OBJPROP_LEVELS, 1);
+            ObjectSetDouble(0, ln, OBJPROP_LEVELVALUE, 0, 0.0);
+         }
+      }
+      else
+      {
+         ObjectMove(0, ln, 0, tL, lvl);
+         ObjectMove(0, ln, 1, tR, lvl);
+      }
+      // The ink and the stroke sit on the object, not on its birth: a colour
+      // row (or a palette flip) re-inks without a re-birth, and the memo above
+      // has already returned on a still frame, so this is free when still.
+      ObjectSetInteger(0, ln, OBJPROP_COLOR, rungInk);
+      ObjectSetInteger(0, ln, OBJPROP_LEVELCOLOR, rungInk);
+      ObjectSetInteger(0, ln, OBJPROP_STYLE, rungStyle);
+      ObjectSetInteger(0, ln, OBJPROP_LEVELSTYLE, rungStyle);
+      if(inpTH3LabelPosition != TH3_LABEL_HIDDEN)
+         ObjectSetString(0, ln, OBJPROP_LEVELTEXT, 0, txt);
+      rungN++;
+   }
+
+   // The box's own caption: the two numbers the whole ladder is built from, on
+   // the object the user drags (so a resize reads its own consequence).
+   string lab = TH3_BXL_PREFIX + "Label";
+   if(inpTH3LabelPosition == TH3_LABEL_HIDDEN)
+   {
+      ObjectDelete(0, lab);
+   }
+   else
+   {
+      if(ObjectFind(0, lab) < 0)
+      {
+         if(ObjectCreate(0, lab, OBJ_TEXT, 0, tL, top))
+         {
+            ObjectSetInteger(0, lab, OBJPROP_COLOR, lineInk);
+            ObjectSetInteger(0, lab, OBJPROP_FONTSIZE, 8);
+            ObjectSetInteger(0, lab, OBJPROP_ANCHOR, ANCHOR_LEFT_UPPER);
+            ObjectSetInteger(0, lab, OBJPROP_SELECTABLE, false);
+         }
+      }
+      else
+         ObjectMove(0, lab, 0, tL, top);
+      ObjectSetString(0, lab, OBJPROP_TEXT,
+                      StringFormat("P=%.1fp  S=%.1fp", box / pip, step / pip));
+   }
+
+   s_th3BxlKey = key;
+#ifndef BUILD_LITE
+   // The witness is the FLUSHED channel (P-LOG-3), and it is emitted once per
+   // CHANGED frame - a still frame returns above and pays nothing for it. It
+   // answers the only question a report can raise about this surface: how many
+   // rungs the box put on the chart, at what P/S, and where level 0 sits.
+   DrawStripDiagEmit("[P-TH3-BAND-05] box=" + DoubleToString(box / pip, 1) +
+                     "p P=" + DoubleToString(box / pip, 1) +
+                     " S=" + DoubleToString(step / pip, 1) +
+                     "p centre=" + DoubleToString(centre, digits) +
+                     " rungs=" + IntegerToString(rungN) +
+                     " bands=" + IntegerToString(bandN) +
+                     " side=" + IntegerToString(TH3_BXL_SIDE) +
+                     " style=" + IntegerToString((int)inpTH3ZoneStyle) +
+                     " edge=" + IntegerToString((int)bandEdge) +
+                     " fill=" + IntegerToString((int)bandFill) +
+                     " step1=" + IntegerToString((int)TH3BaseLadderStepHue(1)) +
+                     " palette=" + IntegerToString(TH3BaseLadderPalette()) +
+                     " tL=" + TimeToString(tL) +
+                     " spanH=" + IntegerToString((int)((tR - tL) / 3600)));
+#endif
+   // P-DRAW-127's law, on this surface: the pass that CHANGED the ladder owns
+   // its frame. A still frame returns above and pays nothing.
+   ThrottledChartRedraw();
+}
+
+#endif // TH3_TOOL_BANDLADDER_MQH

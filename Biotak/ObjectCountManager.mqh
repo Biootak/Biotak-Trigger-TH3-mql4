@@ -36,6 +36,23 @@ static datetime g_lastEmergencyCleanup = 0;     // kept for cutoffTime calculati
 //|                                                                  |
 //| Returns: true if safe, false if limit reached                   |
 //+------------------------------------------------------------------+
+// COEXIST: count only objects in THIS indicator's namespace. A shared chart
+// with another indicator (e.g. Ichimoku's Kumo triangles) must not inflate our
+// count and trigger cleanup that could touch foreign objects.
+int CountOwnObjects()
+{
+    string ownPrefix = inpObjectPrefix;
+    int    ownLen    = StringLen(ownPrefix);
+    int    total     = ObjectsTotal(0, -1, -1);
+    int    own       = 0;
+    for(int i = total - 1; i >= 0; i--)
+    {
+        string nm = ObjectName(0, i, -1, -1);
+        if(ownLen > 0 && StringLen(nm) >= ownLen && StringSubstr(nm, 0, ownLen) == ownPrefix)
+            own++;
+    }
+    return own;
+}
 bool CanCreateObject()
 {
     //
@@ -52,7 +69,8 @@ bool CanCreateObject()
     //
     // Get current object count
     //
-    int totalObjects = ObjectsTotal(0, -1, -1);
+    // COEXIST: count ONLY this indicator's objects (see CountOwnObjects).
+    int totalObjects = CountOwnObjects();
     g_lastObjectCount = totalObjects;
     g_lastObjectCountCheckMs = nowMs;
     
@@ -66,8 +84,8 @@ bool CanCreateObject()
         // Emergency cleanup
         int cleanedCount = EmergencyCleanupObjects();
         
-        // Re-check after cleanup
-        totalObjects = ObjectsTotal(0, -1, -1);
+        // Re-check after cleanup (own objects only)
+        totalObjects = CountOwnObjects();
         g_lastObjectCount = totalObjects;
         g_lastObjectCountCheckMs = GetTickCount();
         
@@ -132,20 +150,13 @@ int EmergencyCleanupObjects()
     {
         string objName = ObjectName(0, i, -1, -1);
         
-        // Skip TH3 structures (user drawings - never delete)
-        if(StringFind(objName, "TH3_Structure_") >= 0) {
-            continue;
-        }
-        
-        // Skip custom price line (user setting)
-        if(StringFind(objName, "CustomPriceHorizontalLine") >= 0) {
-            continue;
-        }
-        
-        // CRITICAL FIX: Skip current indicator objects (prevent self-deletion)
-        // OPTIMIZED: Use StringSubstr for faster prefix check
-        if(StringLen(objName) >= prefixLen && StringSubstr(objName, 0, prefixLen) == cachedPrefix) {
-            continue;
+        // COEXIST: this cleanup must ONLY ever touch THIS indicator's objects.
+        // A co-resident indicator (e.g. Ichimoku's IchiKumo_/IchiMTF_ triangles)
+        // shares the chart; deleting its old objects corrupts its rendering and
+        // triggers a full rebuild storm on every cleanup. Invert the test: delete
+        // ONLY objects inside our own namespace, skip everything foreign.
+        if(StringLen(objName) < prefixLen || StringSubstr(objName, 0, prefixLen) != cachedPrefix) {
+            continue;   // foreign indicator / user line / template object
         }
         
         // Get object creation time
@@ -171,16 +182,16 @@ int EmergencyCleanupObjects()
         
         int phase2Deleted = 0;
         
-        // Delete all zones (can be recreated)
-        phase2Deleted += ObjectsDeleteAll(0, "Zone_", -1, -1);
-        
-        // Delete all mid-zones (can be recreated)
-        phase2Deleted += ObjectsDeleteAll(0, "Mid_", -1, -1);
-        
-        // Delete all labels except mode labels
+        // COEXIST: scope EVERY bulk delete to THIS indicator's namespace.
+        // "Zone_"/"Mid_" and bare OBJ_LABEL are generic enough to belong to a
+        // co-resident indicator (Ichimoku's menu/panels are OBJ_LABEL). Deleting
+        // them blind corrupts the other indicator. Only our own prefix qualifies.
         for(int i = ObjectsTotal(0, -1, -1) - 1; i >= 0; i--)
         {
             string objName = ObjectName(0, i, -1, -1);
+            
+            if(StringLen(objName) < prefixLen || StringSubstr(objName, 0, prefixLen) != cachedPrefix)
+                continue;   // foreign object — never touch
             
             // Keep mode labels (important for user)
             if(StringFind(objName, "StepMode_Label") >= 0 ||
@@ -190,8 +201,11 @@ int EmergencyCleanupObjects()
                 continue;
             }
             
-            // Delete other labels
-            if(ObjectGetInteger(0, objName, OBJPROP_TYPE) == OBJ_LABEL) {
+            // Delete our own zones / mid-zones / non-essential labels
+            int objType = (int)ObjectGetInteger(0, objName, OBJPROP_TYPE);
+            if(StringFind(objName, "Zone_") >= 0 ||
+               StringFind(objName, "Mid_")  >= 0 ||
+               objType == OBJ_LABEL) {
                 if(ObjectDelete(0, objName)) {
                     phase2Deleted++;
                 }

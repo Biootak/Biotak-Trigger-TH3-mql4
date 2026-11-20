@@ -339,21 +339,28 @@ int ToolFeatureClick(const int tfeat, bool &stopped)
            RequestUISync();               // P-UI-93: the panel's family rows display this mute
            RepaintForDiscreteAction();    // P-PERF-24: the press paints NOW
         }
-        else if(tfeat == CIR_TH3MODE)   // P-TH3-STEP-23 — the N key's cell: AB=CD <-> LEG
-        {
-           // ONE owner for the write, same as the 'N' hotkey: the persisted
-           // mode (GV "D3" rides RuntimeSettingsSaveOverridesThrottled), the
-           // card's MODE row (RequestUISync), and the cell's own light
-           // (CircFeatureOn reads the same g_th3DrawingMode). The witness is
-           // the FLUSHED channel (P-DRAW-126), never Print.
-           bool wasLeg = (g_th3DrawingMode == TH3_MODE_LEG);
-           g_th3DrawingMode = (wasLeg ? TH3_MODE_ABCD : TH3_MODE_LEG);
-           RuntimeSettingsSaveOverridesThrottled();
-           RequestUISync();
-           DrawStripDiagEmit("[P-TH3-STEP-23] mode was=" + (wasLeg ? "LEG" : "ABCD") +
-                             " now=" + (g_th3DrawingMode == TH3_MODE_LEG ? "LEG" : "ABCD"));
-           RepaintForDiscreteAction();
-        }
+        // P-TH3MODE-PARK-01 (2026-11-19): THE DRAW-MODE CELL IS PARKED — its
+        // body stays for the restore. Cause: it wore `leg`, CIR_LEG's own art
+        // (CircIconRes), so the ring showed one glyph twice, and the mode it
+        // edits belongs to the ABCD tool parked by P-BASEMARK-01 — a press lit
+        // a lamp and nothing else. `CircCatRetired(CAT_TH3MODE)` is the other
+        // half: no star, no grid cell, no click. Un-park = that one line back to
+        // `return false;` plus these lines uncommented.
+        //else if(tfeat == CIR_TH3MODE)   // P-TH3-STEP-23 - the N key's cell: AB=CD <-> LEG
+        //{
+        //   // ONE owner for the write, same as the 'N' hotkey: the persisted
+        //   // mode (GV "D3" rides RuntimeSettingsSaveOverridesThrottled), the
+        //   // card's MODE row (RequestUISync), and the cell's own light
+        //   // (CircFeatureOn reads the same g_th3DrawingMode). The witness is
+        //   // the FLUSHED channel (P-DRAW-126), never Print.
+        //   bool wasLeg = (g_th3DrawingMode == TH3_MODE_LEG);
+        //   g_th3DrawingMode = (wasLeg ? TH3_MODE_ABCD : TH3_MODE_LEG);
+        //   RuntimeSettingsSaveOverridesThrottled();
+        //   RequestUISync();
+        //   DrawStripDiagEmit("[P-TH3-STEP-23] mode was=" + (wasLeg ? "LEG" : "ABCD") +
+        //                     " now=" + (g_th3DrawingMode == TH3_MODE_LEG ? "LEG" : "ABCD"));
+        //   RepaintForDiscreteAction();
+        //}
        else if(tfeat == CIR_BASEKNOT)
        {
           // UIBK-OFF (P-UI-95): the MEASURING tool has its own RING slot now
@@ -485,8 +492,8 @@ int HandleButtonClick(const string clickedObject)
        // the Tools menu runs the SAME switch the ring runs. ONE owner
        // (`RingFeatureClick`), so the two surfaces can never drift.
        if(tfeat == CIR_ZONES || tfeat == CIR_TRIGGER || tfeat == CIR_ATR ||
-               tfeat == CIR_TH    || tfeat == CIR_HTF     || tfeat == CIR_TH3 ||
-               tfeat == CIR_LEG   || tfeat == CIR_SESSIONS)   // P-SESS
+               tfeat == CIR_TH    || tfeat == CIR_HTF     || tfeat == CIR_BASEMARK ||
+               tfeat == CIR_LEG   || tfeat == CIR_SESSIONS)   // P-SESS · P-BASEMARK-01
        {
           tflags = RingFeatureClick(tfeat);
        }
@@ -690,16 +697,33 @@ int RingFeatureClick(const int feat)
    //   SaveUIStates();
    //   return REFRESH_NONE;
    //}
-   // TH3TOOL-ON (2026-11-14): the ring/Tools press arms the AB=CD draw again —
-   // the cell has its seat and slot back (`CircCatRetired` parks nothing).
-   else if(feat == CIR_TH3)
+   // P-BASEMARK-01 (2026-11-19): THE ABCD ARM IS PARKED AT ITS THIRD DOOR —
+   // and only it. The cell that could press it has no catalog mapping any more
+   // (`ToolFeature` in BiotakMenu_Ring.mqh names CIR_BASEMARK for this seat), so
+   // `feat` can never arrive as CIR_TH3: commented for that guarantee, not
+   // because a press is expected. `CircArmTH3Draw` keeps its body — it is the
+   // arm owner the day this comes back, and nothing else calls it.
+   //else if(feat == CIR_TH3)
+   //{
+   //   // P-UI-96: the press ARMS the AB=CD draw. One owner for the whole
+   //   // decision (enable + mode repairs + the session itself) lives in
+   //   // `CircArmTH3Draw`; the ENABLED switch this branch used to flip is the
+   //   // TH3 TOOL card's row 0.
+   //   refreshFlags = CircArmTH3Draw();
+   //}
+   // P-BASEMARK-01: the seat's NEW owner — the B-key base mark, the same
+   // momentary shape BASEKNOT uses one branch below: the light is the armed
+   // session (`CircFeatureOn`), the press arms/cancels it through its ONE owner
+   // (`TH3BaseMarkToggle`, the same function the B key and right-click cancel).
+   // Nothing on the chart is recalculated: the commit writes BASE PIPS and the
+   // band's own writers repaint the ladder.
+#ifndef BUILD_LITE
+   else if(feat == CIR_BASEMARK)
    {
-      // P-UI-96: the press ARMS the AB=CD draw. One owner for the whole
-      // decision (enable + mode repairs + the session itself) lives in
-      // `CircArmTH3Draw`; the ENABLED switch this branch used to flip is the
-      // TH3 TOOL card's row 0.
-      refreshFlags = CircArmTH3Draw();
+      TH3BaseMarkToggle();
+      refreshFlags = REFRESH_NONE;
    }
+#endif
     else if(feat == CIR_HTF)
     {
        // P-UI-194g: `wantOn`, not `!g_UI.showHTF`. The two are the same value on a

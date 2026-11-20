@@ -27,6 +27,11 @@
 // TH3TOOL-ON (2026-09-19): restored from TH3TOOL-OFF.
 #resource "\\Files\\Icons\\custom_off.bmp"
 #resource "\\Files\\Icons\\custom_on.bmp"
+// P-BASEMARK-01 (2026-11-19): the B base mark's face (ART.basemark — a box with
+// its middle level: what the two clicks commit). Baked by tools/gen-th3-icons.js
+// and listed in tools/icon-manifest.txt like every other runtime raster.
+#resource "\\Files\\Icons\\basemark_off.bmp"
+#resource "\\Files\\Icons\\basemark_on.bmp"
 #resource "\\Files\\Icons\\leg_off.bmp"
 #resource "\\Files\\Icons\\leg_on.bmp"
 #resource "\\Files\\Icons\\pin_off.bmp"
@@ -182,6 +187,9 @@
 #define CIR_TH3MODE         20  // P-TH3-STEP-23 — TH3 draw mode AB=CD <-> LEG (Tools cell)
                                 // switch lives in g_sessMaster; the card holds zones, days
                                 // and the countdown
+#define CIR_BASEMARK        21  // P-BASEMARK-01 — the B-key BASE MARK (was CIR_TH3's
+                                // seat 13). Momentary like BASEKNOT/HRAY/PATH: the light
+                                // is the armed session, the press arms/cancels it.
 
 //--- Tools sub-menu (sub-menu under Tools) — SCALABLE LADDER
 // FACTORBTN-OFF: Factor button retired (was 2) — its settings live inline in
@@ -317,6 +325,9 @@ int FeaturePanel(const int feat)
    if(feat == CIR_STEP_OVERRIDE) return 9;    // Step Mode override card
    // FACTORBTN-OFF: if(feat == CIR_FACTOR_OVERRIDE) return 10; // Factor override card
    if(feat == CIR_BASEKNOT)      return 12;   // Base Box style card (a press still arms drawing)
+   // P-BASEMARK-01: the B base mark's settings live on the TH3 card — BASE PIPS
+   // is row 8 there. Without this line the cell's long-press would open card 21.
+   if(feat == CIR_BASEMARK)      return 5;    // TH3 Tool card (BASE PIPS)
    // P-SESS: CIR_SESSIONS (19) is above the card space (0..17) — its card is 15.
    if(feat == CIR_SESSIONS)      return 15;   // Sessions Zones card (P-SESS)
    // P-UI-169: the four tools that own NO card - the identity fallback sent a
@@ -1129,6 +1140,19 @@ void PrimeUIStatesShadow()
 // hides. Everything the ring DRAWS goes through it (light, icon, badge, and the
 // state fingerprint that decides when to repaint); everything the ring DECIDES
 // stays on `CircFeatureOn`, so a press is still an inversion of its own switch.
+// P-BASEMARK-01 (2026-11-19) — ONE reader for the B base mark's session.
+// The cell's LIGHT (`CircFeatureOn`), its STATUS and its tooltip all ask this,
+// so the three can never drift; Lite (which ships no TH3Tool at all) answers
+// from the same place without a second #ifndef at every call site.
+bool CircBaseMarkArmed()
+{
+#ifndef BUILD_LITE
+   return TH3BaseMarkArmed();
+#else
+   return false;
+#endif
+}
+
 bool CircFeatureOn(const int i)
 {
    if(i == CIR_ZONES)           return g_showMidZones;
@@ -1160,6 +1184,9 @@ bool CircFeatureOn(const int i)
    if(i == CIR_SESSIONS)        return g_sessMaster;
    // CIR_BASEKNOT is momentary: lit while the draw session is armed.
    if(i == CIR_BASEKNOT)        return BaseKnotSessionActive();
+   // P-BASEMARK-01: the B base mark is momentary like the measure tools — the
+   // light IS the armed two-click session, the same flag the B key toggles.
+   if(i == CIR_BASEMARK)        return CircBaseMarkArmed();
    // P-HR-01 is momentary too: lit while the ray session is armed.
    if(i == CIR_HRAY)            return HRaySessionActive();
    if(i == CIR_PATH)            return PathSessionActive();
@@ -1228,6 +1255,9 @@ string CircIconRes(const int i, const bool on)
    // VIEWLOCK-OFF: else if(i == CIR_VLOCK) base = "box";   // View lock — `box` was a
    //   PADLOCK (ART.box in tools/gen-th3-icons.js), never a rectangle; retired 2026-09-14.
    else if(i == CIR_TH3)        base = "custom";  // TH3 tool/gauge icon   // TH3TOOL-ON (2026-09-19)
+   // P-BASEMARK-01: the B base mark wears the BAND (a box with its middle level)
+   // — the object it commits is the editor band, and no other cell is a box.
+   else if(i == CIR_BASEMARK)   base = "basemark";
    else if(i == CIR_HTF)        base = "htf";     // HTF candle icon
    else if(i == CIR_PIN)        base = "pin";     // Pin icon
     else if(i == CIR_STEP_OVERRIDE)   base = "step";    // Step mode override icon
@@ -1349,152 +1379,6 @@ string CircHtfBadgeLabel(const int periodMinutes)
    if(periodMinutes >= 1440) return IntegerToString(periodMinutes / 1440) + "D";
    if(periodMinutes >= 60)   return IntegerToString(periodMinutes / 60) + "H";
    return IntegerToString(periodMinutes) + "M";
-}
-
-// Live status fragment for a ring/tools feature ("ON", "H4", "Combo", ...).
-// CircItemTooltip embeds it so the hover text always shows the CURRENT state:
-// every state change re-runs CircConfigureIcon (icon tooltip) +
-// CircUpdateItemState/ToolsUpdateItemState (bg tooltip), and the per-tick
-// UpdateMenuSyncIfChanged fingerprint already covers all these values
-// (on/off flags + CircBadgeText), so hotkey/panel changes refresh tooltips too.
-string CircTooltipStatus(const int i)
-{
-   if(i == CIR_ZONES)             return g_showMidZones ? "ON" : "OFF";
-   if(i == CIR_TRIGGER)           return g_triggerLevelsEnabled ? "ON" : "OFF";
-   if(i == CIR_ATR)               return g_atrLabelsVisible ? "ON" : "OFF";
-   if(i == CIR_TH)
-   {
-       if(g_thLabelsMode == 1) return "Fractal";
-       if(g_thLabelsMode == 2) return "Standard";
-       return "Off";
-   }
-   // VIEWLOCK-OFF:
-   //if(i == CIR_VLOCK)             return g_viewLockEnabled ? "ON" : "OFF";
-   // TH3TOOL-ON (2026-09-19): restored from TH3TOOL-OFF.
-   // P-UI-96: the status is a STATE, not a sentence — the audit substitutes the
-   // longest literal here into EVERY tooltip title (`ui-text-audit`
-   // `tooltip_texts`), so a longer phrase does not just widen this one tip, it
-   // pushes all ten past CIRC_TIP_INNER at every DPI (measured: 328px for 270px
-   // of room). "Ready"/"Drawing"/"Disabled" are the same three words the
-   // measuring tool next door uses, and they are what the NEXT press does.
-   if(i == CIR_TH3)
-   {
-#ifndef BUILD_LITE
-      if(TH3SessionActive())   return "Drawing";
-      if(!g_enableTH3Tool)     return "Disabled";
-      return "Ready";
-#else
-      return g_enableTH3Tool ? "Enabled" : "Disabled";
-#endif
-   }
-   if(i == CIR_HTF)
-   {
-      string st = g_UI.showHTF ? "ON" : "OFF";
-      // P-UI-92: the badge names the TF, so the MODE has to be named here or
-      // Structure and Pattern are indistinguishable (both read "4H" on M15).
-      string mode = HTFTfModeName();
-      if(mode != "") st += " · " + mode;
-      string lbl = CircHtfBadgeLabel(g_HTFPeriod);
-      if(lbl != "") st += " · " + lbl;
-      return st;
-   }
-   if(i == CIR_PIN)
-   {
-      if(g_customPriceLineCreated && g_customTHStartPrice > 0)
-         return DoubleToString(g_customTHStartPrice, Digits);
-      return "Not placed";
-   }
-   if(i == CIR_STEP_OVERRIDE)
-   {
-      ENUM_STEP_CALCULATION_MODE sm = GetCurrentStepMode();
-      if(sm == SS_LS_STEP) return "SS-LS";
-      if(sm == COMBO_STEP) return "Combo";
-      if(sm == FACTOR_STEP) return "Factor";
-      return "TH";
-   }
-   // FACTORBTN-OFF:
-   //if(i == CIR_FACTOR_OVERRIDE)
-   //{
-   //   if(g_factorValueOverride > 0) return DoubleToString(g_factorValueOverride, 0);
-   //   return "Auto";
-   //}
-   if(i == CIR_BASEKNOT)
-   {
-      if(BaseKnotSessionActive()) return "Drawing";
-      int n = BaseKnotCount();
-      return (n > 0 ? IntegerToString(n) + " set" : "Ready");
-   }
-    if(i == CIR_HRAY)   // P-HR-01: the next press arms/cancels, like the measure tool
-    {
-       if(HRaySessionActive()) return "Drawing";
-       return "Ready";
-    }
-    if(i == CIR_PATH)
-    {
-       if(PathSessionActive()) return "Drawing";
-       return "Ready";
-    }
-    if(i == CIR_SCALE)   // P-UI-159: the chart's own bit, not an indicator state
-    {
-       return (ChartGetInteger(0, CHART_SCALEFIX) != 0) ? "Fixed" : "Auto";
-    }
-   if(i == CIR_HIDE)    // P-UI-160: the mute's own reader answers — what the NEXT press shows
-   {
-      return IsIndicatorHidden() ? "Hidden" : "Visible";
-   }
-   if(i == CIR_SESSIONS)          return g_sessMaster ? "ON" : "OFF";   // P-SESS
-   if(i == CIR_TH3MODE)           return (g_th3DrawingMode == TH3_MODE_LEG ? "LEG" : "AB=CD");   // P-TH3-STEP-23
-#ifndef BUILD_LITE
-   if(i == CIR_LEG)
-   {
-      if(LegMeasureSessionActive()) return "Drawing";
-      return "Ready";
-   }
-#endif
-   if(i == CIR_TOOLS)             return g_ToolsOpen ? "Open" : "Closed";
-   return "";
-}
-
-string CircItemTooltip(const int i)
-{
-   switch(i)
-   {
-      // P-UI-120: ONE line per item now — the state fragment IS the second sentence
-      // that used to sit under the title, so the chip says what the NEXT press does
-      // without a second caption nobody's eye reached. The old "Click: … · Hold: …"
-      // tails are in git history (this is a one-string restore, not a lost rule).
-      case CIR_ZONES:           return "Zones & Levels · " + CircTooltipStatus(i);
-      case CIR_TRIGGER:         return "Trigger Zones · " + CircTooltipStatus(i);
-      case CIR_ATR:             return "ATR Labels · " + CircTooltipStatus(i);
-      case CIR_TH:              return "TH Labels · " + CircTooltipStatus(i);
-       // VIEWLOCK-OFF: case CIR_VLOCK: return "View Lock";
-      // "Movement step", not "frequency": the badge/label number is how far one
-      // step of the move is (AB cut into 100/step pieces), not a frequency.
-      // P-UI-96: the press ARMS the AB=CD draw (X, A, B, C) — the tool's own
-      // momentary path, the same shape BASEKNOT uses. It used to toggle the
-      // ENABLED flag, which is why "Click: toggle TH3" produced no drawing: the
-      // AB=CD session was reachable only from the V key. The status fragment is
-      // the item's own state, so the tip says what the NEXT press does instead
-      // of what one flag is set to.
-      case CIR_TH3:             return "TH3 Movement Step · " + CircTooltipStatus(i);   // TH3TOOL-ON (2026-09-19)
-      case CIR_HTF:             return "HTF Candles · " + CircTooltipStatus(i);
-      case CIR_PIN:             return "Custom Price Pin · " + CircTooltipStatus(i);
-       case CIR_STEP_OVERRIDE:   return "Step Mode · " + CircTooltipStatus(i);
-      // FACTORBTN-OFF: case CIR_FACTOR_OVERRIDE: return "Factor Override · ...";
-      case CIR_BASEKNOT:        return "Base / Knot Measure · " + CircTooltipStatus(i);
-      case CIR_HRAY:            return "Horizontal Ray · " + CircTooltipStatus(i);   // P-HR-01
-      case CIR_PATH:            return "Path · " + CircTooltipStatus(i);
-      case CIR_SCALE:           return "Chart Scale · " + CircTooltipStatus(i);   // P-UI-159
-      case CIR_HIDE:            return "Hide / Show All (F) · " + CircTooltipStatus(i);   // P-UI-160
-      case CIR_SESSIONS:        return "Sessions · " + CircTooltipStatus(i);   // P-SESS
-      case CIR_TH3MODE:         return "TH3 Draw Mode · " + CircTooltipStatus(i);   // P-TH3-STEP-23
-      case CIR_LEG:             return "Leg Measure · " + CircTooltipStatus(i);
-      case CIR_TOOLS:           return "Biotak Tools · " + CircTooltipStatus(i);
-      // P-UI-131: a DOOR has no state to report, so the tip names the card instead
-      // of appending an empty status fragment (" · " with nothing after it).
-      case CIR_GENERAL:         return "General Settings · engine, grid, interface";
-   }
-   return "";
 }
 
 #endif // BIOTAK_MENU_A_MQH

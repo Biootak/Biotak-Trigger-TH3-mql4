@@ -611,19 +611,32 @@ void OnChartEventHandler(const int id, const long &lparam, const double &dparam,
         }
 
         //
-        // V key   Toggle TH3 Tool — TH3TOOL-ON (2026-09-19): restored.
+        // V key   Toggle TH3 Tool - TH3TOOL-ON (2026-09-19): restored.
         //
-        // TH3TOOL-ON (2026-11-14): the V arm is live again — the tool left
-        // comment by the user's own ask. `CircCatRetired` no longer parks
-        // CAT_TH3, so the ring cell and the Tools grid seat it too.
-#ifndef BUILD_LITE
-        if(IsHotkeyPressed(lparam, sparam, inpTH3ToolKey))
-        {
-            ToggleTH3Tool();
-            ThrottledChartRedraw();
-            return;
-        }
-#endif
+        // P-BASEMARK-01 (2026-11-19): the ABCD drawing tool is PARKED again, not
+        // deleted — the user's order for THIS build: the item leaves the menu and
+        // the V key goes cold, the code left in place for the day the tool is
+        // finished. Its old seat is the B-key base mark's now (`CAT_BASEMARK`),
+        // so this arm is the tool's LAST door to close.
+        //
+        // WHY THE ARM AND NOT THE DISPATCHER: `ToggleTH3Tool` here and the ring
+        // cell (commented in BiotakMenu_D.mqh) are the ONLY two ways a draw
+        // session can start, and both are off — so `TH3SessionActive()` can never
+        // be true and every drawing branch inside `OnABCDMouseEvent` goes cold on
+        // its own. The dispatcher MUST stay: the leg meter (P-LM-17), the caption
+        // delete (P-TH3-DEL4) and the pattern selection ride it.
+        //
+        // TO BRING IT BACK: uncomment this block, the branch in `RingFeatureClick`
+        // and give the tool a catalog seat of its own — 13 is `CIR_BASEMARK`'s.
+        //
+        //#ifndef BUILD_LITE
+        //if(IsHotkeyPressed(lparam, sparam, inpTH3ToolKey))
+        //{
+        //    ToggleTH3Tool();
+        //    ThrottledChartRedraw();
+        //    return;
+        //}
+        //#endif
 
         //
         // P key   Arm the leg meter (a measurement only).

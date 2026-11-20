@@ -179,7 +179,7 @@ bool AutoSelectBestFrequency(string patternName)
 //+------------------------------------------------------------------+
 void UpdateAllTH3Objects() {
     int updatedCount = 0;
-    
+    TH3BaseLadderRender();   // P-TH3-BAND-04: the B box is its OWN surface — rendered ABOVE the no-pattern out below
     // PERF: Use pattern store — avoids ObjectsTotal(OBJ_TREND) loop + multiple ObjectGet calls
     int patCount = TH3PatternStoreCount();
     // P-TH3-PERF-04 (2026-09-19): NOTHING TO REPAINT = NOTHING TO DO. The old

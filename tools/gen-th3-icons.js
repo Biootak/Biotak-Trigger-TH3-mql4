@@ -7,6 +7,7 @@
 //   zone=trigger/zone levels, chk=visibility check, tl=(legacy) trend arrow,
 //   atr=ATR range labels (vertical range bracket + double arrow),
 //   dots=TH dotted levels, box=(dead) timeframe-lock padlock, custom=TH3 tool,
+//   basemark=the B-key base mark (a box with its middle level),
 //   ruler=Base / Knot measurement (replaced the padlock on the ring),
 //   htf=HTF candles, pin=price pin, step=step-mode stairs,
 //   factor=factor gauge, tools=tools menu, eye=hide/show all.
@@ -158,6 +159,17 @@ const ART = {
     seg(4, 21, 10, 13, 2.2), seg(10, 13, 15, 17, 2.2), seg(15, 17, 22, 7, 2.2),
     seg(24, 20, 24, 28, 2.0), seg(20, 24, 28, 24, 2.0),
     cfill(10, 13, 1.5), cfill(22, 7, 1.5),
+  ],
+  basemark: [
+    // basemark — P-BASEMARK-01 (2026-11-19): THE B-KEY BASE MARK. The object the
+    // two clicks commit is the editor BAND — a box whose anchor drag IS the
+    // resize — so the glyph is that box with its middle level dashed inside it:
+    // the price height the band stores as BASE PIPS. No other ring cell is a
+    // closed rectangle (`zones` is an OPEN band of dashed rails + side caps,
+    // `atr` is a bracket with an arrow), so the measurement cells stay three
+    // different silhouettes at 28px.
+    ...rect(5, 8.5, 27, 23.5, 1.9),
+    ...dashSegs(5, 16, 27, 16, 2.4, 2.2, 1.4),
   ],
   htf: [
     // htf — three candles with wicks (higher timeframe)
