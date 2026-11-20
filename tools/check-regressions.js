@@ -13174,18 +13174,41 @@ function main() {
       // ONLY behind the `ZoneBandLinkOn()` guard, and the OFF offset write must stay.
       const drag0 = bodyOf(zeLines, 'void ZoneBandDragApply(');
       const dTxt = drag0 ? drag0.text : '';
-      // P-ZB-23: the drag NEVER writes a factor (that moved shiftedCenter and
-      // made the edge run off the hand). Both LINK modes share the price-half
-      // write; the factor is derived only at settle. See the P-ZB-23 block below.
-      // P-ZB-15: SYMMETRIC — the held number goes to BOTH edges, so the band
-      // resizes as one picture. This stays in both LINK modes.
+      // P-ZB-29 (2026-11-19): ONE EDGE, ONE WRITER, PER MODE. OFF writes both
+      // price offsets (P-ZB-15 symmetric) and never a factor; ON writes both step
+      // factors and never an offset. The mode is `ZoneBandLinkOn()` itself, and the
+      // ON factor is SOLVED from the cursor's price (`ZoneBandLinkFactorFor`) — the
+      // old `off/base` ignored the level's own move and put the edge half a step
+      // past the hand. The paint gives the offsets no say under ON (LevelPipe_A).
+      if (!/bool\s+link\s*=\s*ZoneBandLinkOn\(\)/.test(dTxt))
+        broken.push('the band drag no longer takes its mode from LINK STEP — a LINK-OFF drag scales the ladder (P-ZB-13/P-ZB-29)');
       if (!/ZoneBandOffsetSet\(\+1,\s*off\)/.test(dTxt) ||
           !/ZoneBandOffsetSet\(-1,\s*off\)/.test(dTxt))
         broken.push('the OFF path no longer writes BOTH edges — the band stays lopsided after a drag (P-ZB-15)');
-      const hit = bodyOf(zeLines, 'bool ZoneBandEdgeUnderCursor(');
-      if (!hit) broken.push('ZoneBandEdgeUnderCursor() is gone — the press has no hit test');
-      else if (!/seat\.dir\s*!=\s*0/.test(hit.text))
-        broken.push('the door is no longer the centre band — a far edge steals the press again (P-ZB-08)');
+      if (!/ZoneBandLinkFactorFor\(s_zbSide,\s*cursor,\s*s_zbGrabK,\s*s_zbDragBase\)/.test(dTxt))
+        broken.push('the LINK factor is not solved from the cursor — the edge lands a level-move away from the hand (P-ZB-29)');
+      if (!/StepOverrideFactorSet\(fNew\)/.test(dTxt) ||
+          !/StepOverrideFactorBelowSet\(fNew\)/.test(dTxt))
+        broken.push('the live LINK factor is not written to BOTH sides — the bands are asymmetric (upper bigger than lower) (P-ZB-25)');
+      if (!/else\s*\{\s*ZoneBandOffsetSet\(\+1/.test(dTxt))
+        broken.push('the drag still writes the price offsets under LINK ON — a second writer of one edge (P-ZB-29)');
+      {
+        const laLines = linesOf(path.join(BIOTAK, 'LevelPipe_A.mqh'));
+        const laTxt = laLines ? codeOf(laLines) : '';
+        if (!/zbOffModel\s*=\s*!ZoneBandLinkOn\(\)/.test(laTxt))
+          broken.push('the band paint still lets the price offsets override the LINK factor — the factor never reaches a pixel (P-ZB-29)');
+      }
+      {
+        // P-ZB-24: the drag places an independent PRICE half AND the LINK factor is
+        // written LIVE in the same frame — the ladder and the opposite side move
+        // WHILE dragging («سطوح ریل تایم ... همون لحظه درگ»).
+        const drag24 = bodyOf(zeLines, 'void ZoneBandDragApply(');
+        if (!drag24 || !/s_zbDragOff\s*=\s*off/.test(drag24.text))
+          broken.push('the drag no longer places an independent PRICE half — the edge cannot follow the hand precisely (P-ZB-24)');
+        const settle24 = bodyOf(zeLines, 'void ZoneBandSettle(');
+        if (settle24 && /ZoneBandSideFactorSet/.test(settle24.text))
+          broken.push('the release still derives the LINK factor — the write is deferred, not live (P-ZB-24)');
+      }
       // P-ZB-26 (2026-11-18): FINE edge dragging after the magnet was removed.
       // A small travel must make a small change (slop 4), and the grab seat is
       // tight (floor 10) so one edge can be picked precisely.
@@ -13197,27 +13220,12 @@ function main() {
         if (!tol || !/HANDSET_HANDLE_HALF/.test(tol.text) || !/tolPx\s*<\s*10/.test(tol.text))
           broken.push('the band-edge grab seat is wide again — neighbouring edges get grabbed by mistake (P-ZB-26)');
       }
-      // P-ZB-22 (2026-11-18): under LINK the drag writes ONLY the hand's own
-      // factor. Writing both made a bottom-edge pull scale the top too, move the
-      // centre and bring the bottom edge back up («پایین میکشم بالا میره»).
+      // P-ZB-08: the door is the CENTRE band only.
       {
-        // P-ZB-24: the edge is placed as an independent PRICE half AND the LINK
-        // factor is written LIVE in the same frame — the ladder and the opposite
-        // side move WHILE dragging («سطوح ریل تایم ... همون لحظه درگ»). This is
-        // safe because the painted edge comes from the offset (RenderZones), not
-        // the factor, and the centre level is frozen at grab. Release only clears.
-        const drag24 = bodyOf(zeLines, 'void ZoneBandDragApply(');
-        if (!drag24 || !/s_zbDragOff\s*=\s*off/.test(drag24.text))
-          broken.push('the drag no longer places an independent PRICE half — the edge cannot follow the hand precisely (P-ZB-24)');
-        // P-ZB-25: the SAME live factor goes to BOTH sides, so the bands stay
-        // symmetric (همه یکدست). Writing only the grabbed side made the upper
-        // band bigger than the lower (fA=2, fB=1 → 2:1).
-        if (!drag24 || !/StepOverrideFactorSet\(fLive\)/.test(drag24.text) ||
-            !/StepOverrideFactorBelowSet\(fLive\)/.test(drag24.text))
-          broken.push('the live LINK factor is not written to BOTH sides — the bands are asymmetric (upper bigger than lower) (P-ZB-25)');
-        const settle24 = bodyOf(zeLines, 'void ZoneBandSettle(');
-        if (settle24 && /ZoneBandSideFactorSet/.test(settle24.text))
-          broken.push('the release still derives the LINK factor — the write is deferred, not live (P-ZB-24)');
+        const hit = bodyOf(zeLines, 'bool ZoneBandEdgeUnderCursor(');
+        if (!hit) broken.push('ZoneBandEdgeUnderCursor() is gone — the press has no hit test');
+        else if (!/seat\.dir\s*!=\s*0/.test(hit.text))
+          broken.push('the door is no longer the centre band — a far edge steals the press again (P-ZB-08)');
       }
       // P-ZB-27 (2026-11-18): a BOX gesture owns the mouse — the band must not
       // answer, or moving a box also resizes a band edge under it.

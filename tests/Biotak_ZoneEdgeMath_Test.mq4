@@ -15,6 +15,9 @@
 //|   4. LINK preserves rung ratios (one uniform multiplier).        |
 //|   5. ZoneBandLinkSet seeds the other model so the picture never  |
 //|      jumps (OFF->ON factors, ON->OFF offsets).                   |
+//|   6. P-ZB-29: the LINK factor is SOLVED from the cursor, so the  |
+//|      painted edge lands ON the hand (the level's own move is a   |
+//|      term) — `off/base` overshoots by K*(f-f0).                  |
 //|                                                                  |
 //| HOW TO RUN: drag onto any chart, open the Experts tab, look for  |
 //| [ZBTEST] lines and the final DONE summary.                       |
@@ -206,11 +209,10 @@ void OnStart()
     ZbAssert("toggle OFF seeds top offset 9 (symmetric)", Near(g_zoneBandUpOff, 9.0));
     ZbAssert("toggle OFF seeds bot offset 9 (symmetric)", Near(g_zoneBandDownOff, 9.0));
 
-    // --- 12. P-ZB-22: the drag writes ONLY the hand's own side under LINK ---
+    // --- 12. P-ZB-22: the STEP-1 handle's owner writes ONE side ---
+    // (The BAND drag is symmetric — P-ZB-15/25 — and never uses this writer.)
     // Reported: «لب پایین باند من میارم پایین بالا میره وقتی استپ لینک فعال هستش».
-    // The old drag wrote the SAME factor to both sides, so a bottom-edge pull
-    // scaled the top factor, moved the centre and brought the bottom edge back up.
-    // The one owner (ZoneBandSideFactorSet) must leave the other side bit-for-bit.
+    // The rung-1 handle's own rule (P-S1-SIDE) must leave the other side bit-for-bit.
     StepOverrideFactorSet(1.0);
     StepOverrideFactorBelowSet(1.0);
     ZoneBandSideFactorSet(-1, 1.7);   // hand drags the BOTTOM edge
@@ -246,30 +248,61 @@ void OnStart()
     ZbAssert("bottom drag leaves the top half fixed (no inversion)",
              Near(ZoneBandLinkedHalf(10.0, +1), 20.0));
 
-    // --- 14. P-ZB-24: LINK factor is written LIVE during the drag ---
-    // The drag places a PRICE half (off) AND writes the hand's own factor in the
-    // same frame, so the ladder and the opposite side move WHILE dragging
-    // («سطوح ریل تایم ... همون لحظه درگ»). The painted edge comes from the
-    // offset, so the live factor write cannot move the grabbed edge. Test the
-    // exact live arithmetic and the side safety it must keep.
+    // --- 14. P-ZB-29: the LINK factor is SOLVED so the painted edge lands on the hand ---
+    // Under LINK ON the paint is `level ± base*f`, and the level itself rides the
+    // factor (`level = anchor + K*f`). The edge is affine in f, so the factor is
+    // invertible in one frame: `f = (edge - anchor) / (K ± base)`.
+    // The retired `f = off/base` ignored K: MEASURED, it put the edge K*(f-f0) past
+    // the hand, and the toggle then re-derived f from that drifted edge — the
+    // «استپ لینک زدم تازه ... آخرینش اومد» report.
     {
-        double dragOff = 18.0;      // the half the hand placed (on the wick)
-        double dragBase = 10.0;     // the base frozen at grab
-        double fLive = dragOff / dragBase;
-        ZbAssert("live factor = placed half / frozen base", Near(fLive, 1.8));
-        // P-ZB-25: the SAME live factor goes to BOTH sides, so the bands stay
-        // symmetric («همه یکدست») — writing only the grabbed side made the upper
-        // band bigger (fA=2, fB=1 → 2:1), the reported defect.
-        StepOverrideFactorSet(1.0);
-        StepOverrideFactorBelowSet(1.0);
-        StepOverrideFactorSet(fLive);          // the drag writes both
-        StepOverrideFactorBelowSet(fLive);
-        ZbAssert("live write sets BOTH factors equal (symmetric)",
-                 Near(ZoneBandSideFactor(+1), fLive) && Near(ZoneBandSideFactor(-1), fLive));
-        ZbAssert("live top half == bottom half (one-dast bands)",
-                 Near(ZoneBandLinkedHalf(dragBase, +1), ZoneBandLinkedHalf(dragBase, -1)));
-        ZbAssert("live top half paints the placed half (no overshoot)",
-                 Near(ZoneBandLinkedHalf(dragBase, +1), dragOff));
+        double anchor = GetMidpointPrice(g_thStartPointType);
+        ZbAssert("P-ZB-29: the chart's anchor is readable", anchor > 0.0);
+        if(anchor > 0.0)
+        {
+            double unit = anchor * 0.001;      // keep the case scale-free
+            double k    = 4.0 * unit;          // the level's move per unit factor
+            double base = 2.5 * unit;          // the F-free band half
+            double f0   = 1.0;
+            double level0 = anchor + k * f0;
+            // --- TOP: the grab's own edge solves back to f0 (no jump) ---
+            double edgeTop0 = level0 + base * f0;
+            double fTop0 = ZoneBandLinkFactorFor(+1, edgeTop0, k, base);
+            ZbAssert("P-ZB-29: top grab's own edge -> f0", Near(fTop0, f0));
+            // --- TOP: the hand pulls the edge outward ---
+            double pTop = edgeTop0 + 6.0 * unit;
+            double fTop = ZoneBandLinkFactorFor(+1, pTop, k, base);
+            ZbAssert("P-ZB-29: top solve holds the edge ON the hand",
+                     Near(anchor + k * fTop + base * fTop, pTop));
+            // --- BOTTOM: symmetric side ---
+            double edgeBot0 = level0 - base * f0;
+            double fBot0 = ZoneBandLinkFactorFor(-1, edgeBot0, k, base);
+            ZbAssert("P-ZB-29: bottom grab's own edge -> f0", Near(fBot0, f0));
+            double pBot = edgeBot0 - 5.0 * unit;
+            double fBot = ZoneBandLinkFactorFor(-1, pBot, k, base);
+            ZbAssert("P-ZB-29: bottom solve holds the edge ON the hand",
+                     Near(anchor + k * fBot - base * fBot, pBot));
+            // --- the retired arithmetic's error is exactly K*(f - f0) ---
+            double fOld   = (pTop - level0) / base;
+            double edgeOld = (anchor + k * fOld) + base * fOld;
+            ZbAssert("P-ZB-29: off/base overshoots the hand by K*(f-f0)",
+                     MathAbs((edgeOld - pTop) - k * (fOld - f0)) < 1e-9 * unit &&
+                     MathAbs(edgeOld - pTop) > 1e-9 * unit);
+            // --- the ON write is symmetric: BOTH factors get the solved number ---
+            StepOverrideFactorSet(1.0);
+            StepOverrideFactorBelowSet(1.0);
+            StepOverrideFactorSet(fTop);
+            StepOverrideFactorBelowSet(fTop);
+            ZbAssert("P-ZB-29: one solved factor, both sides (one ratio)",
+                     Near(ZoneBandSideFactor(+1), fTop) && Near(ZoneBandSideFactor(-1), fTop));
+            ZbAssert("P-ZB-29: the painted top half == the placed half",
+                     Near(ZoneBandLinkedHalf(base, +1), pTop - (anchor + k * fTop)));
+            // --- refuses rather than divides when K - base <= 0 ---
+            StepOverrideFactorSet(1.0);
+            StepOverrideFactorBelowSet(1.0);
+            ZbAssert("P-ZB-29: impossible denominator -> 0 (no write)",
+                     Near(ZoneBandLinkFactorFor(-1, pBot, base * 0.5, base), 0.0));
+        }
         // a still hand (no travel) writes nothing: f stays 1.0
         StepOverrideFactorSet(1.0);
         StepOverrideFactorBelowSet(1.0);

@@ -349,6 +349,47 @@ double ZoneBandLinkedHalf(const double base, const int side)
     return (MathIsValidNumber(h) && h > 0.0) ? h : base;
 }
 
+// P-ZB-29 (2026-11-19) — THE FACTOR THAT PUTS THE PAINTED EDGE ON THE HAND.
+//
+// LINK ON paints the band from the factor, and the band's LEVEL rides the SAME
+// factor: `level = anchor + K*f` (CalculateLevels: `offset = stepSizes[0]*0.5`,
+// `shiftedCenter = centerPrice + offset`, and `stepSizes[0]` is `def * f`). So the
+// painted edge is affine in f:
+//
+//     edge(f) = anchor + (K ± base) * f        +top / -bottom
+//
+// and it inverts in ONE frame, no iteration and no closed loop:
+//
+//     f = (edge - anchor) / (K ± base)
+//
+// `levelPerFactor` (K) is F-FREE and constant for a gesture: the claim passes
+// `(seatLevel - anchor) / StepOverrideFactor()`, and the seat was painted under
+// that very factor. `base` is F-free too (ZoneBandRuler de-factors), so the
+// denominator is a constant and the same cursor always gives the same f.
+//
+// Why this exists (MEASURED defect, 2026-11-19): the old live write used
+// `f = off / base` — the held distance over a FROZEN level. The paint then drew
+// `level(f) + off`, i.e. the hand plus K*(f - f0): half the step change beyond
+// the hand, growing with the drag. The band and the ladder were two writers of
+// one edge, and the toggle re-derived f from that drifted offset — which is the
+// reported «استپ لینک زدم تازه ... آخرینش اومد».
+//
+// `pct <= 100 %` (ZoneValidator/ZoneConfig clamp) keeps `K - base > 0`; the guard
+// still refuses rather than divides, and the caller keeps the frame it has.
+double ZoneBandLinkFactorFor(const int side, const double edgePrice,
+                             const double levelPerFactor, const double baseNow)
+{
+    if(!MathIsValidNumber(edgePrice) || edgePrice <= 0.0) return 0.0;
+    if(!MathIsValidNumber(levelPerFactor) || !(levelPerFactor > 0.0)) return 0.0;
+    if(!MathIsValidNumber(baseNow) || !(baseNow > 0.0)) return 0.0;
+    double anchor = GetMidpointPrice(g_thStartPointType);
+    if(!MathIsValidNumber(anchor) || !(anchor > 0.0)) return 0.0;
+    double den = (side > 0) ? (levelPerFactor + baseNow) : (levelPerFactor - baseNow);
+    if(!MathIsValidNumber(den) || !(den > 0.0)) return 0.0;
+    double f = (edgePrice - anchor) / den;
+    return (MathIsValidNumber(f) && f > 0.0) ? f : 0.0;
+}
+
 // P-ZB-13: THE TOGGLE SEEDS THE OTHER REPRESENTATION, SO THE PICTURE NEVER JUMPS.
 //
 // The two models draw the same edge from different numbers: OFF from a PRICE offset

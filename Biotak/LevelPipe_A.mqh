@@ -930,8 +930,20 @@ void RenderZones(
 
     // P-ZB-06: one pair of hand-set PRICE offsets for the whole ladder, read once.
     // 0.0 on a side = that side is unshaped and keeps the pipeline's own geometry.
-    const double zbUpOff = ZoneBandUpOffset();
-    const double zbDnOff = ZoneBandDownOffset();
+    //
+    // P-ZB-29 (2026-11-19) — THE OFFSET IS OFF's MODEL.
+    //
+    // While LINK STEP is ON the pipeline's own geometry ALREADY carries the factor
+    // (`renderTop = midPrice + ZoneBandLinkedHalf(base, side)` above). Letting the
+    // offsets override it made the factor invisible to the band's pixels and put
+    // the edge at `level(f) + off` instead of under the hand — the two-writer
+    // defect that shipped «لبه زون تغییر دادم، گام‌ها ...» . ON now paints the
+    // factor; OFF paints the offsets bit for bit as before. The drag writes only
+    // the mode's own model (EventHandlers_ZoneEdge, P-ZB-29), so a chart can never
+    // carry both projections of one edge again.
+    const bool   zbOffModel = !ZoneBandLinkOn();
+    const double zbUpOff = zbOffModel ? ZoneBandUpOffset() : 0.0;
+    const double zbDnOff = zbOffModel ? ZoneBandDownOffset() : 0.0;
     const bool   zbUpShaped = (zbUpOff > 0.0);
     const bool   zbDnShaped = (zbDnOff > 0.0);
 

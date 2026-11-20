@@ -1002,7 +1002,7 @@ One function over the ceiling stays whole and never grows.
   floor — `MathAbs(cursor-level)` folded at the level and drove the edge the wrong way
   on a cross («پایین میکشم بالا میره»); a cross now sticks the edge at the floor.
   P-ZB-13 (2026-11-17): LINK STEP (card 1 row 20, key `ZL`, input `inpZoneBandLink`,
-  default OFF) routes the held distance into the per-side STEP factor (`off/base`,
+  default ON since P-ZB-23c) routes the gesture into the per-side STEP factor,
   ratios preserved), the band half rides the same factor (`ZoneBandLinkedHalf`), and
   the toggle seeds the other model from the painted edge so the picture never jumps
   (`ZoneBandLinkSet`); OFF is the P-ZB-06 offset model bit for bit. P-ZB-15 (2026-11-17):
@@ -1072,15 +1072,23 @@ One function over the ceiling stays whole and never grows.
   architecture the user asked for: independent where needed, dependency applied when
   the edit is done. P-ZB-24 (2026-11-18): the user then required the levels to move
   IN REAL TIME during the drag («باید سطوح ریل تایم تغییر بکنه ... همون لحظه درگ»),
-  not after release. The LINK factor is now written LIVE inside ZoneBandDragApply
-  (`fLive = off / frozen base`, hand's own side only); ZoneBandSettle only clears
-  scratch state. This is safe because the painted edge comes from the PRICE offset
-  (RenderZones zbUpOff/zbDnOff), not the factor, and the centre level is frozen at
-  grab — so the live factor re-rates the LADDER and the opposite side without ever
-  moving the grabbed edge off the hand. P-ZB-25 (2026-11-18): the SAME live factor is
-  written to BOTH sides, so the bands and the steps stay symmetric and scale by one
+  not after release. The LINK factor is written LIVE inside ZoneBandDragApply and
+  ZoneBandSettle only clears scratch state. P-ZB-25 (2026-11-18): the SAME live factor
+  is written to BOTH sides, so the bands and the steps stay symmetric and scale by one
   ratio («همه باید یک دست باشه ... استپ هاهم با همان نسبت»). P-ZB-24 wrote only the
   grabbed side, leaving the other factor at its old value — that made the upper band
-  bigger than the lower (fA=2, fB=1 → 2:1), the reported defect. `fLive = off/base`
-  is absolute, so writing it to both sides makes both halves equal to the placed half.
+  bigger than the lower (fA=2, fB=1 → 2:1), the reported defect.
+  P-ZB-29 (2026-11-19): the LIVE write had TWO writers of one edge — the price offsets
+  (P-ZB-15/24) and the factor (P-ZB-24/25) — and RenderZones gave the OFFSET precedence.
+  The factor's only pixels were the ladder, and the ladder moves the very level the
+  offset is measured from, so the painted edge landed at `hand + K*(f-f0)` (K = the
+  level's move per unit factor) — half the step change past the hand, growing with the
+  drag; the toggle then re-derived f from that drifted offset and re-pitched the ladder
+  («استپ لینک زدم تازه چیزهای جدید و آخرینش اومد»). ONE writer per mode now: OFF both
+  offsets (ladder fixed), ON both factors — solved from the cursor's own price,
+  `f = (edge - anchor)/(K ± base)` (`ZoneBandLinkFactorFor`), so the painted edge is ON
+  the hand in one frame with no iteration, and the paint gives the offsets no say under
+  ON (`zbOffModel = !ZoneBandLinkOn()`). Witness: the flushed `[zb] drag … f0= f= k=
+  base= cur=` and `[zb] settle … tgt= seat= err=` (`biotak_zb_<SYMBOL>_<CHARTID>.txt`).
+  Inverses: `P-ZB-29a/b/c`.
   LINK STEP ships ON by default (ZL=0 from an older build migrates ON once under ZLM).
