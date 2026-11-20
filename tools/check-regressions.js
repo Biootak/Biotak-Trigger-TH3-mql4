@@ -13668,10 +13668,15 @@ function main() {
       const t = bl.map(stripComment).join('\n');
       if (!t.includes('#define TH3_BXL_CAPTION_MS 2000'))
         broken.push('the visit is no longer 2000 ms');
-      if (!t.includes('OBJPROP_ANCHOR, ANCHOR_LEFT_LOWER'))
-        broken.push('the caption is no longer anchored ABOVE the box top - it goes back on the dashed border');
+      if (!t.includes('OBJPROP_ANCHOR, ANCHOR_RIGHT_LOWER'))
+        broken.push('the caption is no longer anchored at the RIGHT of the box, above the top edge (his order: «سمت راست باکس بیاد»)');
       if (t.includes('ANCHOR_LEFT_UPPER'))
         broken.push('the old LEFT_UPPER anchor is back - the caption straddles the line again');
+      if (!t.includes('ObjectCreate(0, lab, OBJ_TEXT, 0, tBR, top)') ||
+          !t.includes('ObjectMove(0, lab, 0, tBR, top)'))
+        broken.push('the caption no longer rides the box\'s own right anchor (tBR) - it goes back to the left edge or to a fixed spot');
+      if (!t.includes('datetime tBR  = (t1 > t2 ? t1 : t2);'))
+        broken.push('tBR is no longer the box\'s own right anchor - the caption drifts off the frame it describes');
       if (!t.includes('s_th3BxlCapUntil = GetTickCount() + TH3_BXL_CAPTION_MS;'))
         broken.push('the render no longer arms the visit - nothing can expire the caption');
       if (!t.includes('void TH3BaseLadderCaptionSweep()'))
@@ -13715,7 +13720,7 @@ function main() {
       failures.push('P-TH3-BAND-08: ' + broken.join('; ') +
         ' (TH3Tool_BandLadder / the Full entry OnTimer) - the B box caption stays on the border or stays forever');
     else
-      console.log('[PASS] P-TH3-BAND-08 the B box caption sits above the box and leaves after 2 s (arm on a changed frame, wrap-safe sweep on the Full entry\'s timer)');
+      console.log('[PASS] P-TH3-BAND-08 the B box caption rides the box\'s right edge above the frame and leaves after 2 s (arm on a changed frame, wrap-safe sweep on the Full entry\'s timer)');
   }
 
   if (failures.length) {

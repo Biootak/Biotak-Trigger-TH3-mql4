@@ -8230,11 +8230,21 @@ MUTATIONS = [
     {
         "id": "P-TH3-BAND-08",
         "gate": "regression",
-        "rule": "the B box's P=/S= caption sits ABOVE the box's top edge and leaves after 2 s (armed on a changed frame, swept on the Full entry's timer)",
+        "rule": "the B box's P=/S= caption rides the box's RIGHT anchor above the top edge and leaves after 2 s (armed on a changed frame, swept on the Full entry's timer)",
         "what": "the Full entry's sweep call is removed - that tree is the only one with a ladder (Lite compiles TH3Tool.mqh out), so the caption stays on the chart forever",
         "file": "Biotak Trigger TH3.mq4",
         "find": "    TH3BaseLadderCaptionSweep();\r\n",
         "replace": "    // MUTATION: the caption never expires here\r\n",
+        "expect": "[FAIL] P-TH3-BAND-08",
+    },
+    {
+        "id": "P-TH3-BAND-08b",
+        "gate": "regression",
+        "rule": "the caption rides the box's RIGHT anchor above the top edge («سمت راست باکس بیاد»)",
+        "what": "the anchor goes back to the box's LEFT edge / the old spelling - the placement the report started from, straddling the border at tL",
+        "file": "Biotak/TH3Tool_BandLadder.mqh",
+        "find": "         ObjectSetInteger(0, lab, OBJPROP_ANCHOR, ANCHOR_RIGHT_LOWER);\r\n",
+        "replace": "         ObjectSetInteger(0, lab, OBJPROP_ANCHOR, ANCHOR_LEFT_UPPER);\r\n",
         "expect": "[FAIL] P-TH3-BAND-08",
     },
 ]

@@ -1111,13 +1111,15 @@ One function over the ceiling stays whole and never grows.
   family is always re-inked (`familyAlive`), so a healed ladder can never come back
   bare. Inverse: `P-TH3-BAND-07` (removing the call fails the gate).
 - **2026-11-20 addition (gated in `check-regressions.js`).** P-TH3-BAND-08: THE B
-  BOX'S `P=.. S=..` CAPTION IS A 2 s VISITOR ABOVE THE BOX. The report (his frame):
-  «این اطلاعات جای بهتری باشه» — the text straddled the dashed top border at the
-  box's left edge — and «بعد دو ثانیه مثل بقیه بره», i.e. the same visit every other
-  readout has (the leg plate's 2 s, `BK_INFO_GRACE_MS`). So the caption is anchored
-  `ANCHOR_LEFT_LOWER` on the box's own `tL/top` (it sits ABOVE the line, outside the
-  frame, and the anchor is written on the existing path too so a chart restored after
-  a killed terminal heals instead of staying on the line), and it is armed only by a
+  BOX'S `P=.. S=..` CAPTION IS A 2 s VISITOR AT THE BOX'S RIGHT. The report (his
+  frame): «این اطلاعات جای بهتری باشه» — the text straddled the dashed top border
+  at the box's left edge — then «سمت راست باکس بیاد», and «بعد دو ثانیه مثل بقیه
+  بره», i.e. the same visit every other readout has (the leg plate's 2 s,
+  `BK_INFO_GRACE_MS`). So the caption is anchored `ANCHOR_RIGHT_LOWER` on the box's
+  own right anchor (`tBR` = `t1 > t2 ? t1 : t2`, price `top`: it ends at the frame's
+  right corner, ABOVE the line and outside the frame, and the anchor is written on
+  the existing path too so a chart restored after a killed terminal heals instead of
+  staying on the line), and it is armed only by a
   frame that CHANGED the ladder — the render's memo already gates that — for
   `TH3_BXL_CAPTION_MS = 2000`. `TH3BaseLadderCaptionSweep` asks the wrap-safe
   deadline owner (`TickDeadlinePending`, [tick-wrap]) and deletes the caption when

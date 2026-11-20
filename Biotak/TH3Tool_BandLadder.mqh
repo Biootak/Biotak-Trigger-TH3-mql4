@@ -46,13 +46,15 @@
 // each side of the box (18 rungs, 10 of them Steps).
 #define TH3_BXL_SIDE   9                    // rungs each side: 19 levels, level 0 = the box itself
 
-// P-TH3-BAND-08 (2026-11-20) — THE BOX'S OWN CAPTION IS A GLANCE, AND IT SITS
-// ABOVE THE BOX. The report (his frame): `P=2.4p S=4.8p` straddled the dashed top
-// border at the left edge, and «بعد دو ثانیه مثل بقیه بره» — every other readout
-// leaves after a couple of seconds (the leg plate's 2 s, P-LM-09; the base note's
-// BK_INFO_GRACE_MS = 2000). So the caption is armed on every frame that CHANGED
-// the ladder (a resize, a re-ink — the render's own memo already gates that) and
-// down by `TH3BaseLadderCaptionSweep` on the 250 ms clock of the Full entry
+// P-TH3-BAND-08 (2026-11-20) — THE BOX'S OWN CAPTION IS A GLANCE, AT THE RIGHT
+// OF THE BOX. The report (his frame): `P=2.4p S=4.8p` straddled the dashed top
+// border at the left edge — «این اطلاعات جای بهتری باشه», then «سمت راست باکس
+// بیاد» — and «بعد دو ثانیه مثل بقیه بره», i.e. every other readout leaves after
+// a couple of seconds (the leg plate's 2 s, P-LM-09; the base note's
+// BK_INFO_GRACE_MS = 2000). So the caption rides the box's own RIGHT anchor above
+// the top line, it is armed on every frame that CHANGED the ladder (a resize, a
+// re-ink — the render's own memo already gates that), and it is taken down by
+// `TH3BaseLadderCaptionSweep` on the 250 ms clock of the Full entry
 // (Lite compiles `TH3Tool.mqh` out — TH3TOOL-ON — so that tree has no caption).
 // A still box therefore costs one compare per beat, and the caption
 // comes back on the next change of the box it describes.
@@ -238,6 +240,7 @@ void TH3BaseLadderRender()
 
    double   step = 2.0 * box;                 // S: the step is the box doubled (P-TH3-BAND-03)
    datetime tL   = (t1 < t2 ? t1 : t2);
+   datetime tBR  = (t1 > t2 ? t1 : t2);              // P-TH3-BAND-08b: the box's own RIGHT edge
    datetime tR   = tL + (datetime)(100 * PeriodSeconds());   // P-TH3-ZONE-03/05: the band trades forward
    if(tR <= tL) return;
 
@@ -359,13 +362,14 @@ void TH3BaseLadderRender()
 
    // The box's own caption: the two numbers the whole ladder is built from, on
    // the object the user drags (so a resize reads its own consequence).
-   // P-TH3-BAND-08: it sits ABOVE the box's top edge (ANCHOR_LEFT_LOWER at the
-   // same anchors, so the text clears the dashed border his frame showed it
+   // P-TH3-BAND-08b: it sits at the RIGHT of the box, above the top edge
+   // (ANCHOR_RIGHT_LOWER on the box's own right anchor, so the text ends at the
+   // frame's right corner and still clears the dashed border his frame showed it
    // straddling) and it is a 2 s VISITOR: every frame that reaches here changed
    // the ladder, so this arm IS the re-arm, and TH3BaseLadderCaptionSweep takes
    // it down on the 250 ms clock. The anchor is written on the EXISTING path too
-   // — a chart restored after a killed terminal carries the old build's
-   // LEFT_UPPER, and Touch rule 4 says heal, never leave it on the line.
+   // — a chart restored after a killed terminal carries an older build's anchor,
+   // and Touch rule 4 says heal, never leave it on the line.
    string lab = TH3_BXL_PREFIX + "Label";
    if(inpTH3LabelPosition == TH3_LABEL_HIDDEN)
    {
@@ -377,7 +381,7 @@ void TH3BaseLadderRender()
       bool labHere = (ObjectFind(0, lab) >= 0);
       if(!labHere)
       {
-         labHere = ObjectCreate(0, lab, OBJ_TEXT, 0, tL, top);
+         labHere = ObjectCreate(0, lab, OBJ_TEXT, 0, tBR, top);
          if(labHere)
          {
             ObjectSetInteger(0, lab, OBJPROP_COLOR, lineInk);
@@ -386,10 +390,10 @@ void TH3BaseLadderRender()
          }
       }
       else
-         ObjectMove(0, lab, 0, tL, top);
+         ObjectMove(0, lab, 0, tBR, top);
       if(labHere)
       {
-         ObjectSetInteger(0, lab, OBJPROP_ANCHOR, ANCHOR_LEFT_LOWER);
+         ObjectSetInteger(0, lab, OBJPROP_ANCHOR, ANCHOR_RIGHT_LOWER);
          ObjectSetString(0, lab, OBJPROP_TEXT,
                          StringFormat("P=%.1fp  S=%.1fp", box / pip, step / pip));
          s_th3BxlCapUntil = GetTickCount() + TH3_BXL_CAPTION_MS;
