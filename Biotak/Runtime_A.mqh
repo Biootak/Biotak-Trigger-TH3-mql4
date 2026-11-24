@@ -176,7 +176,8 @@ static int g_th3Width = 1;                                       // [14] inpTH3W
 static ENUM_LINE_STYLE g_th3Style = STYLE_SOLID;                 // [14] inpTH3Style
 static color g_th3Color = clrDarkBlue;                           // [14] inpTH3Color
 static color g_th3PipTextColor = clrDarkBlue;                    // [14] inpTH3PipTextColor
-static bool g_showTH3Labels = true;                              // [14] inpShowTH3Labels
+static bool g_showTH3Labels = false;                              // [14] inpShowTH3Labels
+static bool g_showTH3BaseLabel = true;                            // [14] inpShowTH3BaseLabel
 static bool g_showNestedBaseZone = false;                       // [14] inpShowNestedBaseZone (P-TH3-DISC: detector zone OFF)
 static int g_customPriceLevelWidth = 1;                          // [02] inpCustomPriceLevelWidth
 static color g_customPriceLevelColor = clrDodgerBlue;            // [02] inpCustomPriceLevelColor
@@ -302,6 +303,7 @@ enum FactorySetting
    FF_TH3_WIDTH,           // inpTH3Width
    FF_TH3_STYLE,           // inpTH3Style
    FF_TH3_SHOW_LABELS,     // inpShowTH3Labels
+   FF_TH3_BASE_LABEL,      // inpShowTH3BaseLabel
    FF_CUSTOM_WIDTH,        // inpCustomPriceLevelWidth
    FF_ENABLE_MAGNET,       // inpEnableMagnet
    FF_MAGNET_SENS,         // inpMagnetSensitivityPips
@@ -439,6 +441,7 @@ void RuntimeSettingsInit()
     g_factoryDefaults[FF_TH3_WIDTH]           = inpTH3Width;
     g_factoryDefaults[FF_TH3_STYLE]           = inpTH3Style;
     g_factoryDefaults[FF_TH3_SHOW_LABELS]     = inpShowTH3Labels;
+    g_factoryDefaults[FF_TH3_BASE_LABEL]      = inpShowTH3BaseLabel;
 #else
    // Lite: TH3 inputs don't exist; factory = the same static defaults the
    // runtime copies keep (no input seeding happens in Lite for TH3).
@@ -448,7 +451,8 @@ void RuntimeSettingsInit()
     g_factoryDefaults[FF_TH3_PIVOT_BASE]      = 0.0;   // P-TH3-PB-MAN (Lite: same OFF default, no input seeding)
    g_factoryDefaults[FF_TH3_WIDTH]           = 1;
    g_factoryDefaults[FF_TH3_STYLE]           = STYLE_SOLID;
-   g_factoryDefaults[FF_TH3_SHOW_LABELS]     = true;
+   g_factoryDefaults[FF_TH3_SHOW_LABELS]     = false;
+   g_factoryDefaults[FF_TH3_BASE_LABEL]      = true;
 #endif
    g_factoryDefaults[FF_CUSTOM_WIDTH]        = inpCustomPriceLevelWidth;
    g_factoryDefaults[FF_ENABLE_MAGNET]       = inpEnableMagnet;
@@ -626,6 +630,7 @@ void RuntimeSettingsInit()
     g_th3Color = inpTH3Color;
     g_th3PipTextColor = inpTH3PipTextColor;
     g_showTH3Labels = inpShowTH3Labels;
+    g_showTH3BaseLabel = inpShowTH3BaseLabel;
     g_showNestedBaseZone = inpShowNestedBaseZone;   // P-TH3-P6e (no FF_/OV_: display-only, like the TH3 inks)
 #endif
 }
@@ -747,6 +752,7 @@ string LabelFontName()
 #define inpTH3Color g_th3Color
 #define inpTH3PipTextColor g_th3PipTextColor
 #define inpShowTH3Labels g_showTH3Labels
+#define inpShowTH3BaseLabel g_showTH3BaseLabel
 #define inpShowNestedBaseZone g_showNestedBaseZone   // P-TH3-P6e
 #define inpCustomPriceLevelWidth g_customPriceLevelWidth
 #define inpCustomPriceLevelColor g_customPriceLevelColor
@@ -1159,6 +1165,7 @@ void RuntimeSettingsSaveOverrides()
    RSSetNext(p + "C3",  g_th3Color);
    RSSetNext(p + "P3",  g_th3PipTextColor);
     RSSetNext(p + "L3",  g_showTH3Labels ? 1 : 0);
+    RSSetNext(p + "L4",  g_showTH3BaseLabel ? 1 : 0);
     RSSetNext(p + "PBP", g_th3BaseRangePips);   // P-TH3-BASE-01 ("R3" regime slot retired P-TH3-STEP-19)
    RSSetNext(p + "CW",  g_customPriceLevelWidth);
    RSSetNext(p + "CC",  g_customPriceLevelColor);
@@ -1422,6 +1429,7 @@ void RuntimeSettingsLoadOverrides()
    if(GlobalVariableCheck(p + "C3"))  g_th3Color = (color)(int)GlobalVariableGet(p + "C3");
    if(GlobalVariableCheck(p + "P3"))  g_th3PipTextColor = (color)(int)GlobalVariableGet(p + "P3");
     if(GlobalVariableCheck(p + "L3"))  g_showTH3Labels = (GlobalVariableGet(p + "L3") > 0.5);
+    if(GlobalVariableCheck(p + "L4"))  g_showTH3BaseLabel = (GlobalVariableGet(p + "L4") > 0.5);
     // P-TH3-PB-MAN: 0 = OFF (the pattern TF's own ATR); the panel slider and the
     // dialog input share this bound, so a stored value is always reproducible.
     if(GlobalVariableCheck(p + "PBP")) g_th3BaseRangePips = ClampSettingDbl(GlobalVariableGet(p + "PBP"), 0.0, 2000.0);   // P-TH3-BASE-01 ("R3" regime slot retired P-TH3-STEP-19)

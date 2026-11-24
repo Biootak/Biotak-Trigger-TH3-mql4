@@ -311,7 +311,15 @@ void UIDragBudgetEnd()
 string PnlFracKeyShared(const int item) { return "BIOMENU_PNL_" + IntegerToString(item) + "_F"; }
 void InitializeUISupport()
 {
+#ifndef BUILD_LITE
+   bool th3LabelsBefore = g_showTH3Labels;
+   bool th3BaseLabelBefore = g_showTH3BaseLabel;
+#endif
    RuntimeSettingsLoadOverrides();
+#ifndef BUILD_LITE
+   if(th3LabelsBefore != g_showTH3Labels || th3BaseLabelBefore != g_showTH3BaseLabel)
+      UpdateAllTH3Objects();
+#endif
    // P-UI-229 (2026-11-19): RECONCILE the custom-price armed state with the
    // lock that was just loaded from OV_ (CPL). OnInitHandler created the line
    // BEFORE this kit ran, so a persisted lock was not yet known when the line

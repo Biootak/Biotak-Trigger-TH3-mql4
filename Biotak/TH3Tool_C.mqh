@@ -856,6 +856,33 @@ void TH3OnChartClick(const string sparam)
 }
 
 
+void TH3FamilyDeleteAll(const string base)
+{
+   if(base == "") return;
+   TH3PatternStoreRemove(base);
+   TH3InfoFamilyDelete(base);
+   if(g_th3DragPoint != "" && TH3FamilyBaseOf(g_th3DragPoint) == base)
+   { g_th3DragPoint = ""; g_th3DragMs = 0; }
+   int lmi = LegMeasureIndex(base);
+   if(lmi >= 0) { LegMeasureForget(lmi); LegMeasureSelShadowForget(base); }
+   CalcAnchorForget(base);
+   uint delT0 = GetTickCount();
+   string delBase = "TH3_BASE_" + base + "_";
+   string delMP   = "TH3_MP_" + base + "_";
+   int delN = 0;
+   for(int k = ObjectsTotal(0, -1, -1) - 1; k >= 0; k--)
+   {
+      string onm = ObjectName(0, k, -1, -1);
+      if(onm == base || StringFind(onm, base + "_") == 0
+         || StringFind(onm, delBase) == 0 || StringFind(onm, delMP) == 0)
+      { ObjectDelete(0, onm); delN++; }
+   }
+   DrawStripDiagEmit("[P-TH3-DEL] sweep base=" + base + " n=" + IntegerToString(delN) +
+                     " ms=" + IntegerToString(GetTickCount() - delT0));
+   if(g_activeABCDPattern == base) SetActiveABCDPattern("");
+   ThrottledChartRedraw();
+}
+
 //+------------------------------------------------------------------+
 //| Unified mouse/key event dispatcher for the TH3 drawing tool.     |
 //| State lives in TH3DrawingSession (TH3Controller.mqh) - no more   |
@@ -1261,44 +1288,7 @@ void OnABCDMouseEvent(int id, long lparam, double dparam, string sparam) {
         // remake, and a redraw already puts it back. The 5 s window that used to
         // answer this healed the user's own delete back onto the chart.
         if(!TH3IsFamilyAnchorName(baseName, sparam)) return;
-        // One sweep, every dependent: the family's own names, the current
-        // `TH3_BASE_` overlay AND the legacy `TH3_MP_` one (an old chart's
-        // names). This is the whole reason the user saw leftovers: the overlay
-        // prefix was never in the sweep.
-        {
-            uint delT0 = GetTickCount();
-            string delBase = "TH3_BASE_" + baseName + "_";
-            string delMP   = "TH3_MP_" + baseName + "_";
-            int delN = 0;
-            for(int k = ObjectsTotal(0, -1, -1) - 1; k >= 0; k--) {
-                string onm = ObjectName(0, k, -1, -1);
-                if(onm == baseName || StringFind(onm, baseName + "_") == 0
-                   || StringFind(onm, delBase) == 0
-                   || StringFind(onm, delMP) == 0)
-                { ObjectDelete(0, onm); delN++; }
-            }
-            DrawStripDiagEmit("[P-TH3-DEL] sweep base=" + baseName + " n=" + IntegerToString(delN) +
-                              " ms=" + IntegerToString(GetTickCount() - delT0));   // P-TH3-DEL5 + P-TH3-LEG-01f: the delete's own cost
-            // P-TH3-INFO-01: the caption leaves through its family owner — the
-            // sweep above already took the rows, this keeps the owner contract
-            // (and the 8p mutant) honest on the delete path.
-            TH3InfoFamilyDelete(baseName);
-            // A marker drag that was live belongs to the family that just left.
-            if(g_th3DragPoint != "" && TH3FamilyBaseOf(g_th3DragPoint) == baseName)
-            { g_th3DragPoint = ""; g_th3DragMs = 0; }
-            if(g_activeABCDPattern == baseName) SetActiveABCDPattern("");
-            TH3PatternStoreRemove(baseName);
-            // P-TH3-LEG-01c: a LEG's registry slot leaves with its family —
-            // otherwise the measure's hit-test keeps answering a dead base
-            // until the follower's next chart-change sweep.
-            int lmi = LegMeasureIndex(baseName);
-            if(lmi >= 0) { LegMeasureForget(lmi); LegMeasureSelShadowForget(baseName); }
-            // P-TH3-LEG-01f: the LAST OBJECT seat leaves with the drawing that
-            // held it (CalcAnchorForget drops the anchor and the Last pair only
-            // for this owner — another object's seat is untouched).
-            CalcAnchorForget(baseName);
-            ThrottledChartRedraw();
-        }
+        TH3FamilyDeleteAll(baseName);
         return;
     }
 }

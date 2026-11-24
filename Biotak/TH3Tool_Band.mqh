@@ -65,7 +65,7 @@ bool     s_bandPressDown   = false;   // left button seen down on the move strea
 //| The report: an edge the hand lets go of must land on the candle   |
 //| it was aimed at — that bar's own High, Low, Open or Close — and   |
 //| the switch for it lives in the BOX'S OWN panel (TH3 Tool card,    |
-//| row 9), ON by default («پیش‌فرض فعال باشه»). It is the SAME       |
+//| row 10), ON by default («پیش‌فرض فعال باشه»). It is the SAME      |
 //| magnet switch the knot's Shift-drag already reads (inpEnableMagnet)|
 //| — one magnet, one reach, one switch, so no two surfaces disagree. |
 //|                                                                  |

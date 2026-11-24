@@ -188,12 +188,9 @@ void PnlSpecBuild(const int item)
        PnlSpecAdd(3, PNL_K_SEC, -1, 0, "", "", "LAYOUT", 1);
        PnlSpecAdd(3, PNL_K_LEGACY, 6, 1, "wave");
     }
-    // TH3TOOL-ON (2026-09-19): the TH3 card is back. Its 8 settings keep their
-    // addresses (g_PnlRows[5] was left dormant at 8), so a persisted OV/GV from
-    // before the retirement still loads into the row it was written for.
-    // P-TH3-PB-MAN (2026-09-21): row 8 APPENDED — the hand-typed pivot base, in
-    // pips. Appended last, so rows 0..7 keep their addresses AND their display
-    // order; the BASE band renders after LABELS.
+    // TH3TOOL-ON (2026-09-19): rows 0..7 retain their addresses so persisted
+    // overrides keep their meaning. Row 8 is the box's own P/S caption; BASE
+    // PIPS remains row 9 and MAGNET remains row 10.
     // P-UI-126 (2026-09-25): the retired VIEW LOCK card (slot 4, one dormant row kept
    // for the address space) is REVIVED as the hover chip's own card. The chip stopped
    // chasing the orb («این حالت‌ها گوشه هم باید درست بشه») and got a place and a mode
@@ -205,7 +202,7 @@ void PnlSpecBuild(const int item)
       PnlSpecAdd(4, PNL_K_SEC, -1, 0, "", "", "THE CHIP", 1);
       PnlSpecAdd(4, PNL_K_LEGACY, 0, 1, "tag");
    }
-   else if(item == 5)   // TH3 TOOL (violet) — 10 settings / 16 display rows
+   else if(item == 5)   // TH3 TOOL (violet) — 11 settings / 17 display rows
     {
        PnlSpecAdd(5, PNL_K_SEC, -1, 0, "", "", "ENGINE", 3);
        PnlSpecAdd(5, PNL_K_LEGACY, 0, 1, "power");
@@ -219,14 +216,15 @@ void PnlSpecBuild(const int item)
        PnlSpecAdd(5, PNL_K_LEGACY, 6, 1, "droplet");
        PnlSpecAdd(5, PNL_K_SEC, -1, 0, "", "", "LABELS", 1);
        PnlSpecAdd(5, PNL_K_LEGACY, 7, 1, "tag");
-       PnlSpecAdd(5, PNL_K_SEC, -1, 0, "", "", "BASE", 1);
-       PnlSpecAdd(5, PNL_K_LEGACY, 8, 1, "sigma");
+       PnlSpecAdd(5, PNL_K_SEC, -1, 0, "", "", "BASE", 2);
+       PnlSpecAdd(5, PNL_K_LEGACY, 8, 1, "tag");
+       PnlSpecAdd(5, PNL_K_LEGACY, 9, 1, "sigma");
        // P-TH3-BAND-09 (2026-11-20): the B box's OHLC magnet gets its own band
        // and its own switch, because it is the one thing on this card the HAND
        // feels rather than sees: an edge that lands on a candle's own High/Low/
        // Open/Close instead of the pixel the mouse let go of.
        PnlSpecAdd(5, PNL_K_SEC, -1, 0, "", "", "MAGNET", 1);
-       PnlSpecAdd(5, PNL_K_LEGACY, 9, 1, "crosshair");
+       PnlSpecAdd(5, PNL_K_LEGACY, 10, 1, "crosshair");
     }
    else if(item == 6)   // HTF CANDLES — 13 settings / 14 display rows
    {                    // the 4 colours fold into ONE .cset row

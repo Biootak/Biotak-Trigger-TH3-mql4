@@ -309,6 +309,11 @@ double CalculateMasterStepOneLeg(const double legPips, const double basePips,
    return best * pipSize;          // price units, as baseUnit expects
 }
 
+bool TH3LabelsVisible()
+{
+    return g_showTH3Labels && inpTH3LabelPosition != TH3_LABEL_HIDDEN;
+}
+
 void DrawABCDPattern(string mainObjName, datetime tA, double pA, datetime tB, double pB,
                      datetime tC, double pC, datetime tD = 0, double pD = 0,
                      const bool dragLite = false)
@@ -899,7 +904,7 @@ void DrawABCDPattern(string mainObjName, datetime tA, double pA, datetime tB, do
         //                   High/Low    
         // TH3TOOL-ON (2026-09-19): the card's SHOW LABELS row is honored here too
         // (two owners, one gate): the tool's own switch AND the AB=CD input.
-        if(inpABCDShowLabels && g_showTH3Labels) {
+        if(inpABCDShowLabels && TH3LabelsVisible()) {
             string labelName = mainObjName + "_Label_" + pointNames[i];
             double labelPrice = pointPrices[i];
             ENUM_ANCHOR_POINT anchor = ANCHOR_CENTER;
@@ -957,6 +962,8 @@ void DrawABCDPattern(string mainObjName, datetime tA, double pA, datetime tB, do
                 #endif
             }
         }
+        else if(ObjectFind(0, mainObjName + "_Label_" + pointNames[i]) >= 0)
+            ObjectDelete(0, mainObjName + "_Label_" + pointNames[i]);
     }
     
     // P-TH3-LEG-01 (2026-11-15) — THE LEG *IS* THE MEASURE'S DRAWING.
@@ -1108,24 +1115,29 @@ void DrawABCDPattern(string mainObjName, datetime tA, double pA, datetime tB, do
     // owns the leg without needing the full caption.
     {
         string cdLbl = mainObjName + "_CDLabel";
-        datetime tCD_mid = tC + (tD - tC) / 2;
-        double   pCD_mid = (pC + pD) / 2.0;
-        string   cdLblText = TH3TfName(ownerTF);
-        if(ObjectFind(0, cdLbl) < 0) {
-            if(ObjectCreate(0, cdLbl, OBJ_TEXT, 0, tCD_mid, pCD_mid)) {
-                ObjectSetString( 0, cdLbl, OBJPROP_TEXT,      cdLblText);
-                ObjectSetString( 0, cdLbl, OBJPROP_FONT,      BioChromeFont());
-                ObjectSetInteger(0, cdLbl, OBJPROP_FONTSIZE,  9);
-                ObjectSetInteger(0, cdLbl, OBJPROP_COLOR,     clrMagenta);
-                ObjectSetInteger(0, cdLbl, OBJPROP_ANCHOR,    ANCHOR_CENTER);
-                ObjectSetInteger(0, cdLbl, OBJPROP_SELECTABLE,false);
-                ObjectSetInteger(0, cdLbl, OBJPROP_BACK,      false);
+        if(TH3LabelsVisible())
+        {
+            datetime tCD_mid = tC + (tD - tC) / 2;
+            double   pCD_mid = (pC + pD) / 2.0;
+            string   cdLblText = TH3TfName(ownerTF);
+            if(ObjectFind(0, cdLbl) < 0) {
+                if(ObjectCreate(0, cdLbl, OBJ_TEXT, 0, tCD_mid, pCD_mid)) {
+                    ObjectSetString( 0, cdLbl, OBJPROP_TEXT,      cdLblText);
+                    ObjectSetString( 0, cdLbl, OBJPROP_FONT,      BioChromeFont());
+                    ObjectSetInteger(0, cdLbl, OBJPROP_FONTSIZE,  9);
+                    ObjectSetInteger(0, cdLbl, OBJPROP_COLOR,     clrMagenta);
+                    ObjectSetInteger(0, cdLbl, OBJPROP_ANCHOR,    ANCHOR_CENTER);
+                    ObjectSetInteger(0, cdLbl, OBJPROP_SELECTABLE,false);
+                    ObjectSetInteger(0, cdLbl, OBJPROP_BACK,      false);
+                }
+            } else {
+                ObjectMove(0, cdLbl, 0, tCD_mid, pCD_mid);
+                if(ObjectGetString(0, cdLbl, OBJPROP_TEXT) != cdLblText)
+                    ObjectSetString(0, cdLbl, OBJPROP_TEXT, cdLblText);
             }
-        } else {
-            ObjectMove(0, cdLbl, 0, tCD_mid, pCD_mid);
-            if(ObjectGetString(0, cdLbl, OBJPROP_TEXT) != cdLblText)
-                ObjectSetString(0, cdLbl, OBJPROP_TEXT, cdLblText);
         }
+        else if(ObjectFind(0, cdLbl) >= 0)
+            ObjectDelete(0, cdLbl);
     }
     }   // P-TH3-LEG-01: end of the ABCD-only ink
 
@@ -1330,7 +1342,7 @@ void DrawABCDPattern(string mainObjName, datetime tA, double pA, datetime tB, do
             ObjectSetInteger(0, lineName, OBJPROP_LEVELS, 1);
             ObjectSetDouble(0, lineName, OBJPROP_LEVELVALUE, 0, 0.0);
             
-            if(inpTH3LabelPosition != TH3_LABEL_HIDDEN) {
+            if(TH3LabelsVisible()) {
                 // P-TH3-ZONE-01: the number is the band's FULL height in pips (what
                 // is drawn), and the separator is short enough that it stays INSIDE
                 // the plot — 20 dashes ran the text past the right edge and cut the
@@ -1345,11 +1357,13 @@ void DrawABCDPattern(string mainObjName, datetime tA, double pA, datetime tB, do
             ObjectMove(0, lineName, 1, endTime, centerPrice);
             
             // Update label text with new pip values (P-TH3-ZONE-01: full height)
-            if(inpTH3LabelPosition != TH3_LABEL_HIDDEN) {
+            if(TH3LabelsVisible()) {
                 double zonePips = (zoneHalfWidth * 2.0) / pipSize;
                 string labelText = StringFormat("%s (%.1f) ========%.1f", targetNames[i], targetPips[i], zonePips);
                 ObjectSetString(0, lineName, OBJPROP_LEVELTEXT, 0, labelText);
             }
+            else if(ObjectGetString(0, lineName, OBJPROP_LEVELTEXT, 0) != "")
+                ObjectSetString(0, lineName, OBJPROP_LEVELTEXT, 0, "");
         }
         
         // Zone objects: BOX styles -> rectangle; HIDDEN -> nothing
@@ -1510,14 +1524,16 @@ void DrawABCDPattern(string mainObjName, datetime tA, double pA, datetime tB, do
                 ObjectSetInteger(0, midName, OBJPROP_SELECTABLE, false);
                 ObjectSetInteger(0, midName, OBJPROP_LEVELS, 1);
                 ObjectSetDouble(0, midName, OBJPROP_LEVELVALUE, 0, 0.0);
-                if(inpTH3LabelPosition != TH3_LABEL_HIDDEN)
-                    ObjectSetString(0, midName, OBJPROP_LEVELTEXT, 0, midText);
             }
         } else {
             ObjectMove(0, midName, 0, startTime, midLevels[mi]);
             ObjectMove(0, midName, 1, endTime, midLevels[mi]);
-            if(inpTH3LabelPosition != TH3_LABEL_HIDDEN)
+        }
+        if(TH3LabelsVisible()) {
+            if(ObjectGetString(0, midName, OBJPROP_LEVELTEXT, 0) != midText)
                 ObjectSetString(0, midName, OBJPROP_LEVELTEXT, 0, midText);
+        } else if(ObjectGetString(0, midName, OBJPROP_LEVELTEXT, 0) != "") {
+            ObjectSetString(0, midName, OBJPROP_LEVELTEXT, 0, "");
         }
     }
 
@@ -1695,20 +1711,25 @@ void DrawABCDPattern(string mainObjName, datetime tA, double pA, datetime tB, do
         // (TH3ReadoutInk), because a theme-flipped row on a fixed dark plate is
         // unreadable (P-TH3-INFO-04).
         color wantInk = TH3InkForChart(inpABCDInfoColor);
-        if(ObjectFind(0, mpBadge) < 0) {
-            if(ObjectCreate(0, mpBadge, OBJ_TEXT, 0, tD, mpMid)) {
-                ObjectSetString(0, mpBadge, OBJPROP_TEXT, mpText);
-                ObjectSetInteger(0, mpBadge, OBJPROP_COLOR, wantInk);
-                ObjectSetInteger(0, mpBadge, OBJPROP_FONTSIZE, 8);
-                ObjectSetString(0, mpBadge, OBJPROP_FONT, BIO_FONT_BADGE);
-                ObjectSetInteger(0, mpBadge, OBJPROP_ANCHOR, ANCHOR_LEFT);
-                ObjectSetInteger(0, mpBadge, OBJPROP_SELECTABLE, false);
+        if(TH3LabelsVisible())
+        {
+            if(ObjectFind(0, mpBadge) < 0) {
+                if(ObjectCreate(0, mpBadge, OBJ_TEXT, 0, tD, mpMid)) {
+                    ObjectSetString(0, mpBadge, OBJPROP_TEXT, mpText);
+                    ObjectSetInteger(0, mpBadge, OBJPROP_COLOR, wantInk);
+                    ObjectSetInteger(0, mpBadge, OBJPROP_FONTSIZE, 8);
+                    ObjectSetString(0, mpBadge, OBJPROP_FONT, BIO_FONT_BADGE);
+                    ObjectSetInteger(0, mpBadge, OBJPROP_ANCHOR, ANCHOR_LEFT);
+                    ObjectSetInteger(0, mpBadge, OBJPROP_SELECTABLE, false);
+                }
+            } else {
+                ObjectMove(0, mpBadge, 0, tD, mpMid);
+                if(ObjectGetString(0, mpBadge, OBJPROP_TEXT) != mpText)
+                    ObjectSetString(0, mpBadge, OBJPROP_TEXT, mpText);
             }
-        } else {
-            ObjectMove(0, mpBadge, 0, tD, mpMid);
-            if(ObjectGetString(0, mpBadge, OBJPROP_TEXT) != mpText)
-                ObjectSetString(0, mpBadge, OBJPROP_TEXT, mpText);
         }
+        else if(ObjectFind(0, mpBadge) >= 0)
+            ObjectDelete(0, mpBadge);
     } else {
         if(!inpShowNestedBaseZone) mpState = "BASE:off";
         else if(!mpActive) mpState = "BASE:idle";

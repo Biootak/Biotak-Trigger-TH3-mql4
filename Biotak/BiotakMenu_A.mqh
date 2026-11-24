@@ -326,7 +326,7 @@ int FeaturePanel(const int feat)
    // FACTORBTN-OFF: if(feat == CIR_FACTOR_OVERRIDE) return 10; // Factor override card
    if(feat == CIR_BASEKNOT)      return 12;   // Base Box style card (a press still arms drawing)
    // P-BASEMARK-01: the B base mark's settings live on the TH3 card — BASE PIPS
-   // is row 8 there. Without this line the cell's long-press would open card 21.
+   // is row 9 there. Without this line the cell's long-press would open card 21.
    if(feat == CIR_BASEMARK)      return 5;    // TH3 Tool card (BASE PIPS)
    // P-SESS: CIR_SESSIONS (19) is above the card space (0..17) — its card is 15.
    if(feat == CIR_SESSIONS)      return 15;   // Sessions Zones card (P-SESS)

@@ -514,38 +514,108 @@ bool DrawStripActTap(const int a)
    if(a == DSTRIP_ACT_DEL) { DrawStripFireDelete(); return true; }
    return true;
 }
+//--- One owner router for every strip delete; family owners run before the prefix guard.
+bool DrawFamilyDelete(const string obj)
+{
+   if(obj == "") return false;
+   string bkId = BaseKnotDirBoxFor(obj);
+   if(bkId != "")
+   {
+      BaseKnotDelete(bkId);
+      DrawStripDiagEmit("[drawstrip] BINDEL obj=\"" + obj + "\" via=knot id=" + bkId);
+      return true;
+   }
+   if(obj == TH3_BASE_EDITOR)
+   {
+      bool wasSupp = g_suppressDeleteEvents;
+      if(!wasSupp) g_suppressDeleteEvents = true;
+      if(ObjectFind(0, obj) >= 0) ObjectDelete(0, obj);
+      TH3BaseEditorOnDelete();
+      if(!wasSupp)
+      {
+         g_suppressDeleteEventsUntilMs = GetTickCount() + 250;
+         g_suppressDeleteEvents = false;
+      }
+      DrawStripDiagEmit("[drawstrip] BINDEL obj=\"" + obj + "\" via=th3-base");
+      return true;
+   }
+   if(DrawIsHRay(obj)) { HRayDelete(obj, "strip bin"); return true; }
+   if(DrawIsPathSeg(obj))
+   {
+      string pathId = "";
+      if(PathIdOfName(obj, pathId)) PathDelete(pathId, "strip bin");
+      return true;
+   }
+   if(StringFind(obj, TH3_LEG_PREFIX) == 0)
+   {
+      int legLen = StringLen(obj);
+      if(legLen > 5 && StringSubstr(obj, legLen - 5) == "_Line")
+      {
+         LegMeasureDelete(StringSubstr(obj, 0, legLen - 5));
+         DrawStripDiagEmit("[drawstrip] BINDEL obj=\"" + obj + "\" via=leg");
+         return true;
+      }
+   }
+   string th3Base = TH3FamilyBaseOf(obj);
+   if(th3Base != "" && TH3PatternStoreFind(th3Base) >= 0)
+   {
+      if(TH3IsInfoLabelName(obj) && TH3FamilyAnchorsAlive(th3Base))
+      {
+         if(ObjectFind(0, obj) >= 0) ObjectDelete(0, obj);
+         TH3InfoOnMemberDelete(obj, th3Base);
+         DrawStripDiagEmit("[drawstrip] BINDEL obj=\"" + obj + "\" via=th3-info base=" + th3Base);
+         return true;
+      }
+      if(TH3IsFamilyAnchorName(th3Base, obj))
+         TH3FamilyDeleteAll(th3Base);
+      else
+      {
+         if(ObjectFind(0, obj) >= 0) ObjectDelete(0, obj);
+         UpdateAllTH3Objects();
+      }
+      DrawStripDiagEmit("[drawstrip] BINDEL obj=\"" + obj + "\" via=th3 base=" + th3Base);
+      return true;
+   }
+   if(DrawIsIndicatorObject(obj))
+   {
+      DrawStripDiagEmit("[drawstrip] BINDEL refused obj=\"" + obj + "\" why=indicator");
+      return false;
+   }
+   bool had = (ObjectFind(0, obj) >= 0);
+   DrawStripDiagEmit("[drawstrip] BINDEL obj=\"" + obj + "\" via=family had=" + IntegerToString(had ? 1 : 0));
+   bool wasSupp = g_suppressDeleteEvents;
+   if(!wasSupp) g_suppressDeleteEvents = true;
+   BoxEdgeForget(obj);
+   BoxMarkDrop(obj);
+   bool casc = false;
+   if(FibPenStraysDrop(obj)) casc = true;
+   if(FibPenTagDrop(obj)) casc = true;
+   if(FibPenLookDrop(obj)) casc = true;
+   if(PenStackStraysDrop(obj)) casc = true;
+   if(ObjectFind(0, BoxMidName(obj)) >= 0) { BoxMidDrop(obj); casc = true; }
+   if(FillChildDrop(obj)) casc = true;
+   if(had) ObjectDelete(0, obj);
+   if(!wasSupp)
+   {
+      g_suppressDeleteEventsUntilMs = GetTickCount() + 250;
+      g_suppressDeleteEvents = false;
+   }
+   return casc;
+}
+
 //--- group delete from the strip (P-DRAW-08d). Not undoable: MT4 has no undelete.
 void DrawStripFireDelete()
 {
    if(!s_dsOpen) return;
    DrawSelPrune();
    int n = DrawSelCount();
-   // P-DRAW-21: a box delete takes its mid child (else an orphan trend survives).
-   //--- P-DRAW-64: and its interior. A child MT4 never cascades: leaving it behind
-   //--- would be a filled shape with no drawing around it.
    if(n > 0)
    {
       for(int j = 0; j < n; j++)
-      {
-         if(DrawIsHRay(DrawSelAt(j))) { HRayDelete(DrawSelAt(j), "strip bin"); continue; }   // P-HR-04: dot goes with the line
-         // P-UI-136: a segment in the bin takes its WHOLE path with it — one drawing,
-         // one sweep. `continue` because the generic branch would delete the segment
-         // alone and leave the rest of the polyline on the chart.
-         if(DrawIsPathSeg(DrawSelAt(j))) { string tmpId = ""; if(PathIdOfName(DrawSelAt(j), tmpId)) PathDelete(tmpId, "strip bin"); continue; }
-         BoxEdgeForget(DrawSelAt(j));   // P-UI-132: a deleted box spends its edge memo here, not by expiry
-         BoxMarkDrop(DrawSelAt(j));   // P-UI-134: ...and so does its marks KEY
-         FibPenSync(DrawSelAt(j), true);   // P-DRAW-74b: strays and the tag die with the object
-      PenStackSync(DrawSelAt(j), true);   // P-DRAW-74c: the rows die with the line
-         BoxMidDrop(DrawSelAt(j)); FillChildDrop(DrawSelAt(j)); ObjectDelete(0, DrawSelAt(j));
-      }
+         DrawFamilyDelete(DrawSelAt(j));
    }
    else if(s_dsObj != "")
-   {
-      if(DrawIsHRay(s_dsObj)) HRayDelete(s_dsObj, "strip bin");   // P-HR-04
-      // P-UI-136: and the single held object is a segment — the whole path goes.
-      else if(DrawIsPathSeg(s_dsObj)) { string tmpId = ""; if(PathIdOfName(s_dsObj, tmpId)) PathDelete(tmpId, "strip bin"); }
-      else { BoxEdgeForget(s_dsObj); BoxMarkDrop(s_dsObj); FibPenSync(s_dsObj, true); PenStackSync(s_dsObj, true); BoxMidDrop(s_dsObj); FillChildDrop(s_dsObj); ObjectDelete(0, s_dsObj); }
-   }
+      DrawFamilyDelete(s_dsObj);
    DrawStripClose();
    ChartRedraw();
 }

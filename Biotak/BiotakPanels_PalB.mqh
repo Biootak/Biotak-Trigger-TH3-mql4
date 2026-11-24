@@ -911,13 +911,9 @@ void PnlSetDef(const int item,const int row,int &kind,string &label,
     {
        if(row==0)       { kind=1; label="ALWAYS SHOWN"; }
     }
-    // TH3TOOL-ON (2026-09-19): restored from TH3TOOL-OFF.
-    // P-TH3-PB-MAN (2026-09-21): BASE PIPS used to be the trailing fallthrough,
-    // like VOL NORM on card 3, because `tools/panel-mt4-sim.py` derives the
-    // fallthrough's row as "how many row branches preceded it". P-TH3-BAND-09
-    // (2026-11-20) appended MAGNET as address 9, so BASE PIPS is now EXPLICIT
-    // (row 8) and the magnet is the trailing branch — it is the LAST address, so
-    // the "last branch answers the last row" rule still holds.
+    // TH3TOOL-ON (2026-09-19): restored from TH3TOOL-OFF. BASE PIPS is an
+    // explicit row because the simulator derives the trailing fallthrough's
+    // address from the number of preceding branches; MAGNET is the last row.
     else if(item==5)   // TH3 TOOL
     {
        if(row==0)       { kind=1; label="ENABLED"; }
@@ -931,10 +927,11 @@ void PnlSetDef(const int item,const int row,int &kind,string &label,
        else if(row==5)  { kind=4; label="COLOR"; }
        else if(row==6)  { kind=4; label="PIP COLOR"; }
        else if(row==7)  { kind=1; label="SHOW LABELS"; }
+       else if(row==8)  { kind=1; label="BOX P/S LABEL"; }
        // 0 = OFF: the pattern timeframe's own ATR answers (the shipped default
        // before this knob). Same bound the load clamp reads, so the slider can
        // always reproduce what it saved.
-       else if(row==8)  { label="BASE PIPS"; minV=0; maxV=2000; step=1; unit="p"; }
+       else if(row==9)  { label="BASE PIPS"; minV=0; maxV=2000; step=1; unit="p"; }
        // P-TH3-BAND-09 (2026-11-20): THE B BOX'S OHLC MAGNET — ON by default
        // («پیشفرض فعال باشه»). It is a SWITCH, not a slider: the reach itself is
        // the shared MAGNET SENS (card 8's address 3), converted to pixels by the
