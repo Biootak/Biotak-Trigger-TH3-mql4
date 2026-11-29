@@ -105,7 +105,7 @@ void TH3PivotMarkersUpdate()
 // P-TH3-D4: the forward pass measures from the placed D (tD,pD), not C.
 // dirDown = D is a high (pD > pC); the closed seed reads B/C/D; the redraw
 // carries the full A/B/C/D model.
-void TH3HitPivotForward()
+void TH3HitPivotForward(const datetime chartBarTime)
 {
     // P-UI-160b (2026-10-16): no ladder work under the F mute — and the shadow
     // (s_lastPat/s_lastStep/s_lastTip) must not advance while hidden, or the
@@ -119,6 +119,20 @@ void TH3HitPivotForward()
     // user watched for a few seconds. The release's one full pass is the
     // owner of everything this probe could draw mid-gesture.
     if(TH3LegDragActive()) return;
+
+    static string s_gatePat = "";
+    static datetime s_fwdLastBar = 0;
+    static uint     s_fwdLastMs  = 0;
+    static int      s_fwdLastTF  = -1;
+    datetime fwdBarTime = chartBarTime;
+    if(fwdBarTime <= 0) fwdBarTime = iTime(NULL, 0, 0);
+    const uint fwdNowMs = GetTickCount();
+    if(s_gatePat == g_activeABCDPattern && fwdBarTime == s_fwdLastBar && s_fwdLastBar != 0 &&
+       s_fwdLastTF == (int)Period() && (fwdNowMs - s_fwdLastMs) < 5000 && s_fwdLastMs != 0)
+       return;
+    s_gatePat = g_activeABCDPattern;
+    s_fwdLastBar = fwdBarTime; s_fwdLastMs = fwdNowMs; s_fwdLastTF = (int)Period();
+
     TH3Pattern pat;
     if(!TH3PatternStoreGet(g_activeABCDPattern, pat)) return;
     if(pat.D.time <= 0 || pat.D.price <= 0) return;
@@ -127,19 +141,6 @@ void TH3HitPivotForward()
     static string s_lastPat = "";
     static double s_lastStep = 0;
     static datetime s_lastTip = 0;
-
-    // throttle: once per new chart bar, or every 5 s at most (same as TH3PivotMarkersUpdate).
-    // Before this, the measure ran on every tick; the memo in TH3HitPivotMeasure
-    // made a still chart a hit, but the call itself (pattern fetch, rung, closed-step
-    // from legs) was still paid per tick whenever a pattern was active.
-    static datetime s_fwdLastBar = 0;
-    static uint     s_fwdLastMs  = 0;
-    static int      s_fwdLastTF  = -1;
-    datetime fwdBarTime = iTime(NULL, 0, 0);
-    uint fwdNowMs = GetTickCount();
-    if(fwdBarTime == s_fwdLastBar && s_fwdLastBar != 0 && s_fwdLastTF == Period() &&
-       (fwdNowMs - s_fwdLastMs) < 5000 && s_fwdLastMs != 0) return;
-    s_fwdLastBar = fwdBarTime; s_fwdLastMs = fwdNowMs; s_fwdLastTF = Period();
 
     double rung = TH3PatternStepRung();   // P-TH3-STEP-08: the pattern TF's own TH
     if(rung <= 0) return;

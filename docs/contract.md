@@ -226,10 +226,11 @@ when two solutions behave the same, the cheaper one ships and its cost is a numb
   the live RAM state — the pair every caller already uses (BasePrice_B.mqh:539/552) — under
   `HIST_FLUSH_MAX_TRIES` (40 beats ≈ 10 s), after which the ask is dropped and the
   `[P-HANG] hist DROPPED` line says so on the flushed channel. The RAM state is the source
-  of truth, so a late write is never a lost one. The ONE allow-listed wait is
-  `BasePrice_A.mqh`'s global-variable lock retry (≤5×20 ms, once per symbol per instance,
-  never per event) — and exactly one line of it, so a second copy anywhere fails the gate.
-  Ported to MT5 byte-identical (`Biotak/BasePriceHistoryManager.mqh` + `CoopPump`).
+  of truth, so a late write is never a lost one. No shipping path may wait: the former
+  `BasePrice_A.mqh` global-variable lock retry was removed because its state array is
+  program-local, so a terminal-global mutex neither protected it nor prevented two
+  instances from contending. MT5 carries the same no-lock rule in `BasePriceManager.mqh`.
+  The deferred history write is shared through `Biotak/BasePriceHistoryManager.mqh` + `CoopPump`.
   Gate: `P-HANG`, mutations `-a..-d`.
 
 - **A cut whose head is empty is not "everything" (P-HANG-02, 2026-11-06, MT4).** MEASURED,

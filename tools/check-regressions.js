@@ -2690,7 +2690,11 @@ function main() {
       }
     }
     const del = bodyOf(tap, 'void DrawStripFireDelete(');
-    if (del && !/BoxEdgeForget\(/.test(del.text))
+    const family = bodyOf(tap, 'bool DrawFamilyDelete(');
+    if (del && (!/DrawFamilyDelete\(DrawSelAt\(j\)\)/.test(del.text) ||
+                !/DrawFamilyDelete\(s_dsObj\)/.test(del.text)))
+      broken.push('the strip bin no longer routes both delete doors through DrawFamilyDelete (P-UI-132)');
+    if (!family || !/BoxEdgeForget\(obj\)/.test(family.text))
       broken.push('deleting a box must spend its edge memo \u2014 a dead name must not hold one of the eight slots (P-UI-132)');
     if (broken.length) {
       failures.push('P-UI-132: ' + broken.join('; ') + ' (Biotak/DrawStrip_Pick.mqh + Biotak/DrawStrip_Tap.mqh)');
@@ -2767,7 +2771,11 @@ function main() {
       broken.push('BoxMarkLegacyRead() must be read-only (P-UI-134)');
     // every path that DESTROYS a box destroys its key with it
     const drop = bodyOf(stripTap || [], 'void DrawStripFireDelete(');
-    if (drop && !/BoxMarkDrop\(/.test(drop.text))
+    const family = bodyOf(stripTap || [], 'bool DrawFamilyDelete(');
+    if (drop && (!/DrawFamilyDelete\(DrawSelAt\(j\)\)/.test(drop.text) ||
+                 !/DrawFamilyDelete\(s_dsObj\)/.test(drop.text)))
+      broken.push('the strip\'s bin no longer routes both delete doors through DrawFamilyDelete (P-UI-134)');
+    if (!family || !/BoxMarkDrop\(obj\)/.test(family.text))
       broken.push('the strip\'s bin must spend the box\'s key \u2014 MT4 reuses object names, so a dead key would dress a fresh box (P-UI-134)');
     const objDel = bodyOf(stripRouter || [], 'bool DrawStripOnEvent(');
     if (objDel && !/BoxMarkDrop\(/.test(objDel.text))
@@ -3711,9 +3719,20 @@ function main() {
     const tbr = codeOf(linesOf(path.join(BIOTAK, 'DrawStrip_Router.mqh')) || []);
     if (!/FibPenStraysDrop\(sparam\)/.test(tbr) || !/BoxMidDrop\(sparam\)/.test(tbr) || !/FillChildDrop\(sparam\)/.test(tbr) || !/PenStackStraysDrop\(sparam\)/.test(tbr))
       broken.push('the terminal’s own delete branch stopped dropping the deleted drawing’s families — a native delete leaves them on the chart');
-    const tap = codeOf(linesOf(path.join(BIOTAK, 'DrawStrip_Tap.mqh')) || []);
-    if (!/FibPenSync\(DrawSelAt\(j\), true\)/.test(tap) || !/FibPenSync\(s_dsObj, true\)/.test(tap) || !/PenStackSync\(DrawSelAt\(j\), true\)/.test(tap) || !/PenStackSync\(s_dsObj, true\)/.test(tap))
-      broken.push('the strip’s bin stopped dropping the drawing’s pens — the rows outlive the drawing they were built for');
+    const tapLines = linesOf(path.join(BIOTAK, 'DrawStrip_Tap.mqh')) || [];
+    const fire = bodyOf(tapLines, 'void DrawStripFireDelete(');
+    const family = bodyOf(tapLines, 'bool DrawFamilyDelete(');
+    if (!fire || !/DrawFamilyDelete\(DrawSelAt\(j\)\)/.test(fire.text) ||
+        !/DrawFamilyDelete\(s_dsObj\)/.test(fire.text))
+      broken.push('the strip’s bin stopped routing both delete doors through DrawFamilyDelete (P-ORPHAN-ALL)');
+    if (!family || !/FibPenStraysDrop\(obj\)/.test(family.text) ||
+        !/FibPenTagDrop\(obj\)/.test(family.text) ||
+        !/FibPenLookDrop\(obj\)/.test(family.text) ||
+        !/PenStackStraysDrop\(obj\)/.test(family.text) ||
+        !/BoxMidDrop\(obj\)/.test(family.text) ||
+        !/FillChildDrop\(obj\)/.test(family.text) ||
+        !/ObjectDelete\(0, obj\)/.test(family.text))
+      broken.push('DrawFamilyDelete stopped dropping the drawing’s companion families — the rows outlive the drawing they were built for');
     if (broken.length) {
       failures.push('P-ORPHAN-ALL: ' + broken.join('; ') + ' (Biotak/DrawStrip_Pick.mqh + Biotak/DrawStrip_Router.mqh + Biotak/DrawStrip_Tap.mqh)');
     } else {
@@ -6734,9 +6753,9 @@ function main() {
       if (decl43 < 4)
         broken.push('only ' + decl43 + ' of the four ObjectCreate primitives declare the name they write — a tail painted through the other ones is swept away the pass after it was drawn (P-SESS-37)');
       const t43 = codeOf(tail43);
-      if (!/if\(StringFind\(objName, indicatorPrefix \+ SESS_TAG\) == 0\) continue;/.test(t43))
+      if (!/if\(StringFind\(objName, indicatorPrefix \+ SESS_TAG\) == 0\)\s*\{\s*i--;\s*continue;\s*\}/.test(t43))
         broken.push('the global age sweep owns the session family again — a box older than an hour is deleted on the next cleanup pass (P-SESS-43)');
-      if (!/if\(StringFind\(objName, "TH3_Structure_"\) == 0\) continue;/.test(t43))
+      if (!/if\(StringFind\(objName, "TH3_Structure_"\) == 0\)\s*\{\s*i--;\s*continue;\s*\}/.test(t43))
         broken.push('the structure family lost its exemption in the same walk (P-SESS-43)');
       // -- THE MT5 TREE CARRIES THE SAME LAW (P-SESS-43 ported, 2026-10-31) --------
       // One gate, both trees: the MT5 mirror is compiled from its own copy of these
@@ -6752,7 +6771,7 @@ function main() {
         broken.push('MT5: the paint is a wipe again (void SessPaintAll / no SessSweepSurplus / no cold-pass fence) — the same switch deletes and redraws the family there');
       if (!tail5)
         broken.push('MT5: Biotak/EventHandlers.mqh is missing — the mirror\'s age sweep has no owner');
-      else if (!/if\(StringFind\(objName, indicatorPrefix \+ "SESS_"\) == 0\) continue;/.test(tail5))
+      else if (!/if\(StringFind\(objName, indicatorPrefix \+ "SESS_"\) == 0\)\s*\{\s*i--;\s*continue;\s*\}/.test(tail5))
         broken.push('MT5: the age sweep owns the session family again — a box older than an hour is deleted on the next cleanup pass there (P-SESS-43)');
     }
     if (broken.length) {
@@ -7472,7 +7491,13 @@ function main() {
       broken.push('the rows have no parent oracle — a row whose master is gone survives a reattach (P-DRAW-74c)');
     if (!/PenStackLogicalWidth\(s_dsObj\)/.test(tpt))
       broken.push('a duplicate copies the demoted 1 — the clone of a 3 px line shrinks to a dash (P-DRAW-74c)');
-    if (!/PenStackSync\(nm, false\);/.test(tpt) || !/PenStackSync\(s_dsObj, true\);/.test(tpt) || !/PenStackSync\(DrawSelAt\(j\), true\);/.test(tpt))
+    const tapLines = linesOf(path.join(BIOTAK, 'DrawStrip_Tap.mqh')) || [];
+    const fire = bodyOf(tapLines, 'void DrawStripFireDelete(');
+    const family = bodyOf(tapLines, 'bool DrawFamilyDelete(');
+    if (!/PenStackSync\(nm, false\);/.test(tpt) ||
+        !fire || !/DrawFamilyDelete\(DrawSelAt\(j\)\)/.test(fire.text) ||
+        !/DrawFamilyDelete\(s_dsObj\)/.test(fire.text) ||
+        !family || !/PenStackStraysDrop\(obj\)/.test(family.text))
       broken.push('the tap paths never reach the rows — the copy must re-form beside itself and both delete doors must drop the family (P-DRAW-74c)');
     if ((tba.match(/PenStackSync\(name, false\);/g) || []).length < 3)
       broken.push('a hover preview leaves the rows behind — previewed ink must reach the children it cannot see (P-DRAW-74c)');
@@ -10958,10 +10983,14 @@ function main() {
     if (!evt || !evt.text.includes('PathRegDel(pid)'))
       broken.push('the native-delete watcher no longer deregisters the family by name');
     const fire = tap ? bodyOf(tap, 'void DrawStripFireDelete(') : null;
-    if (!fire || !fire.text.includes('DrawIsPathSeg('))
-      broken.push('the strip bin no longer asks DrawIsPathSeg - a path would be deleted as a plain drawing');
-    if (!fire || !fire.text.includes('PathDelete(tmpId, "strip bin")'))
-      broken.push('the strip bin no longer reaches PathDelete - the ONE door a path is deleted by');
+    const family = tap ? bodyOf(tap, 'bool DrawFamilyDelete(') : null;
+    if (!fire || !/DrawFamilyDelete\(DrawSelAt\(j\)\)/.test(fire.text) ||
+        !/DrawFamilyDelete\(s_dsObj\)/.test(fire.text))
+      broken.push('the strip bin no longer routes both delete doors through DrawFamilyDelete (P-PATH-BUG-6/7/9)');
+    if (!family || !family.text.includes('DrawIsPathSeg(') ||
+        !family.text.includes('PathIdOfName(obj, pathId)') ||
+        !family.text.includes('PathDelete(pathId, "strip bin")'))
+      broken.push('DrawFamilyDelete no longer reaches PathDelete - the ONE door a path is deleted by');
     if (broken.length)
       failures.push('P-PATH-BUG-6/7/9: ' + broken.join('; ') + ' (Biotak/PathTool.mqh / Biotak/DrawStrip_Tap.mqh)');
     else
@@ -13650,15 +13679,7 @@ function main() {
       console.log('[PASS] P-TH3-BAND-07 the box ladder follows the hand (move-stream probe, release net kept, ink skipped when unchanged)');
   }
 
-  // -- P-TH3-BAND-08 (2026-11-20): THE B BOX'S P=/S= CAPTION IS A 2 s VISITOR
-  // ABOVE THE BOX ---------------------------------------------------------
-  // The report (his frame): `P=2.4p S=4.8p` straddled the dashed top border at
-  // the box's left edge — «این اطلاعات جای بهتری باشه» — and «بعد دو ثانیه مثل
-  // بقیه بره», i.e. the same 2 s visit every other readout has (P-LM-09's plate,
-  // BK_INFO_GRACE_MS). Asserted here because every half of this compiles green
-  // while doing nothing: an anchor that never moved, an arm that is never read,
-  // a sweep with no seat — or a seat that is not the Full entry's 250 ms beat,
-  // which is the only clock this tree has (Lite compiles TH3Tool.mqh out).
+  // P-TH3-BAND-08: the box caption has its own persisted switch and stays at its right edge.
   {
     const broken = [];
     const bl = linesOf(path.join(BIOTAK, 'TH3Tool_BandLadder.mqh'));
@@ -13666,61 +13687,37 @@ function main() {
       broken.push('Biotak/TH3Tool_BandLadder.mqh is missing');
     } else {
       const t = bl.map(stripComment).join('\n');
-      if (!t.includes('#define TH3_BXL_CAPTION_MS 2000'))
-        broken.push('the visit is no longer 2000 ms');
-      if (!t.includes('OBJPROP_ANCHOR, ANCHOR_RIGHT_LOWER'))
-        broken.push('the caption is no longer anchored at the RIGHT of the box, above the top edge (his order: «سمت راست باکس بیاد»)');
+      if (!t.includes('if(!g_showTH3BaseLabel)'))
+        broken.push('the box caption no longer obeys its independent switch');
+      if (!t.includes('OBJPROP_ANCHOR, ANCHOR_LEFT_LOWER'))
+        broken.push('the caption no longer extends to the RIGHT of the box from its right-edge anchor, above the top edge');
       if (t.includes('ANCHOR_LEFT_UPPER'))
-        broken.push('the old LEFT_UPPER anchor is back - the caption straddles the line again');
+        broken.push('the old upper-left anchor is back - the caption straddles the line again');
       if (!t.includes('ObjectCreate(0, lab, OBJ_TEXT, 0, tBR, top)') ||
-          !t.includes('ObjectMove(0, lab, 0, tBR, top)'))
-        broken.push('the caption no longer rides the box\'s own right anchor (tBR) - it goes back to the left edge or to a fixed spot');
-      if (!t.includes('datetime tBR  = (t1 > t2 ? t1 : t2);'))
-        broken.push('tBR is no longer the box\'s own right anchor - the caption drifts off the frame it describes');
-      if (!t.includes('s_th3BxlCapUntil = GetTickCount() + TH3_BXL_CAPTION_MS;'))
-        broken.push('the render no longer arms the visit - nothing can expire the caption');
-      if (!t.includes('void TH3BaseLadderCaptionSweep()'))
-        broken.push('the sweep is gone - nothing takes the caption down after 2 s');
-      else {
-        const at = bl.findIndex((l) => l.includes('void TH3BaseLadderCaptionSweep()'));
-        const body = blockAfter(bl, at);
-        const txt = body ? bl.slice(body.from, body.to + 1).map(stripComment).join('\n') : '';
-        if (!txt.includes('TickDeadlinePending(s_th3BxlCapUntil)'))
-          broken.push('the sweep does not ask the wrap-safe deadline owner ([tick-wrap])');
-        if (!txt.includes('ObjectDelete(0, TH3_BXL_PREFIX + "Label")'))
-          broken.push('the sweep does not delete the caption');
-      }
-      if (!t.includes('s_th3BxlCapUntil = 0;'))
-        broken.push('the family sweep never clears the clock - a rebuilt ladder inherits a stale deadline');
+          !t.includes('ObjectMove(0, lab, 0, tBR, top)') ||
+          !t.includes('datetime tBR  = (t1 > t2 ? t1 : t2);'))
+        broken.push('the caption no longer rides the box\'s own right anchor (tBR) above its top edge');
+      if (!t.includes('bool  labelsVisible = TH3LabelsVisible();') ||
+          !t.includes('if(labelsVisible)'))
+        broken.push('the rung labels no longer use their own visibility owner');
+      if (!t.includes('(int)TH3LabelsVisible(), (int)g_showTH3BaseLabel,'))
+        broken.push('the render memo lost one of the two independent label switches');
+      if (t.includes('inpTH3LabelPosition'))
+        broken.push('the retired combined label gate is back - the box caption and rung labels can no longer be switched independently');
     }
-    // The sweep's seat is the FULL entry only: Lite compiles `TH3Tool.mqh` out
-    // behind `#ifndef BUILD_LITE` (TH3TOOL-ON), so that tree has no ladder and
-    // no caption — measured: a call there fails Lite with 'function not defined'.
-    const full = 'Biotak Trigger TH3.mq4';
-    const el = linesOf(path.join(ROOT, full));
-    if (!el) {
-      broken.push(full + ' is missing');
-    } else {
-      const hits = [];
-      el.forEach((l, i) => { if (stripComment(l).includes('TH3BaseLadderCaptionSweep();')) hits.push(i); });
-      if (hits.length === 0)
-        broken.push(full + ' never runs the sweep - the caption never leaves on the only tree that has one');
-      else if (hits.length > 1)
-        broken.push(full + ' runs the sweep from ' + hits.length + ' seats - one clock, one cadence');
-      else {
-        const timerAt = el.findIndex((l) => l.includes('void OnTimer()'));
-        if (timerAt < 0 || hits[0] < timerAt)
-          broken.push(full + ' runs the sweep outside OnTimer - it needs the 250 ms beat, not an event that may never come');
-      }
-    }
-    const lite = linesOf(path.join(ROOT, 'Biotak Trigger TH3 Lite.mq4'));
-    if (lite && lite.some((l) => stripComment(l).includes('TH3BaseLadderCaptionSweep();')))
-      broken.push('Lite runs the sweep too - that tree compiles TH3Tool.mqh out, so the call cannot even compile there');
+    const runtime = linesOf(path.join(BIOTAK, 'Runtime_A.mqh'));
+    const rt = runtime ? runtime.map(stripComment).join('\n') : '';
+    if (!rt.includes('static bool g_showTH3BaseLabel = true;') ||
+        !rt.includes('#define inpShowTH3BaseLabel g_showTH3BaseLabel') ||
+        !rt.includes('RSSetNext(p + "L4",  g_showTH3BaseLabel ? 1 : 0);') ||
+        !rt.includes('GlobalVariableCheck(p + "L4")') ||
+        !rt.includes('g_showTH3BaseLabel = (GlobalVariableGet(p + "L4") > 0.5);'))
+      broken.push('the independent box-caption switch is not fully owned and persisted by Runtime_A');
     if (broken.length)
       failures.push('P-TH3-BAND-08: ' + broken.join('; ') +
-        ' (TH3Tool_BandLadder / the Full entry OnTimer) - the B box caption stays on the border or stays forever');
+        ' (Runtime_A / TH3Tool_BandLadder) - the box caption lost its independent switch or right-edge seat');
     else
-      console.log('[PASS] P-TH3-BAND-08 the B box caption rides the box\'s right edge above the frame and leaves after 2 s (arm on a changed frame, wrap-safe sweep on the Full entry\'s timer)');
+      console.log('[PASS] P-TH3-BAND-08 the box caption has an independent persisted switch, stays above the box\'s right edge, and leaves rung labels on their own switch');
   }
 
   // -- P-TH3-BAND-09 (2026-11-20): THE B BOX'S OHLC MAGNET --------------------
@@ -13735,7 +13732,7 @@ function main() {
   //      P-TH3-BAND-07), and it names the moved edge from the PRESS snapshot so a
   //      whole-body move is never bent,
   //   3. the two-click base mark asks the SAME function on both of its doors,
-  //   4. the switch is the box's own panel row (TH3 Tool 9) and it is the SAME
+  //   4. the switch is the box's own panel row (TH3 Tool 10) and it is the SAME
   //      `inpEnableMagnet` the knot's Shift-drag reads — one magnet, one switch.
   {
     const broken = [];
@@ -13826,16 +13823,16 @@ function main() {
       broken.push('Biotak/BiotakPanels_Apply.mqh is missing');
     } else {
       const t = ap.map(stripComment).join('\n');
-      if (!t.includes('else if(row==9)  { g_enableMagnet=(v>0.5);'))
-        broken.push('row 9 no longer writes the magnet switch - the row is painted and dead (P-DRAW-84)');
-      if (!t.includes('if(row==9) return g_enableMagnet?1.0:0.0;'))
-        broken.push('row 9 no longer reads the switch back - the card cannot show ON/OFF');
-      if (!t.includes('if(row==9) return FactoryDefault(FF_ENABLE_MAGNET);'))
-        broken.push('row 9 lost its factory default - "پیش‌فرض فعال" is no longer the shipped state');
+      if (!t.includes('else if(row==10) { g_enableMagnet=(v>0.5);'))
+        broken.push('row 10 no longer writes the magnet switch - the row is painted and dead (P-DRAW-84)');
+      if (!t.includes('if(row==10) return g_enableMagnet?1.0:0.0;'))
+        broken.push('row 10 no longer reads the switch back - the card cannot show ON/OFF');
+      if (!t.includes('if(row==10) return FactoryDefault(FF_ENABLE_MAGNET);'))
+        broken.push('row 10 lost its factory default - "پیش‌فرض فعال" is no longer the shipped state');
     }
     const sp = linesOf(path.join(BIOTAK, 'BiotakPanels_PalSpec.mqh'));
-    if (!sp || !sp.map(stripComment).join('\n').includes('PnlSpecAdd(5, PNL_K_LEGACY, 9, 1, "crosshair");'))
-      broken.push('the card spec lost row 9 - the MAGNET row is not laid out');
+    if (!sp || !sp.map(stripComment).join('\n').includes('PnlSpecAdd(5, PNL_K_LEGACY, 10, 1, "crosshair");'))
+      broken.push('the card spec lost row 10 - the MAGNET row is not laid out');
     // ONE OWNER: a second magnet switch would let the two surfaces disagree.
     for (const f of fs.readdirSync(BIOTAK).filter((n) => n.endsWith('.mqh'))) {
       const src = fs.readFileSync(path.join(BIOTAK, f), 'utf8');

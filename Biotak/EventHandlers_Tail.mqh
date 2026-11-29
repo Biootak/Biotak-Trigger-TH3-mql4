@@ -258,13 +258,27 @@ void LogRedrawDecision(const bool isNewBar,
 void RunIncrementalObjectCleanup()
 {
     if(g_customPriceLineDragging) return;
+    static bool s_cleanupPending = false;
+    static uint s_cleanupNextMs = 0;
+    if(g_lastObjectCleanup == 0) s_cleanupNextMs = 0;
+    const uint cleanupNowMs = GetTickCount();
+    const uint cleanupIntervalMs = s_cleanupPending ? 50 : (uint)CLEANUP_INTERVAL_SECONDS * 1000;
+    if(s_cleanupNextMs != 0 && cleanupNowMs - s_cleanupNextMs < cleanupIntervalMs) return;
     datetime currentTime = TimeGMT();
-    if(currentTime - g_lastObjectCleanup <= CLEANUP_INTERVAL_SECONDS) return;
+
+    // First attach establishes a baseline; there is no growth to clean yet.
+    if(g_lastObjectCleanup == 0)
+    {
+        g_objectCountLast = ObjectsTotal(0, -1, -1);
+        g_lastObjectCleanup = currentTime;
+        s_cleanupNextMs = cleanupNowMs;
+        return;
+    }
 
     TH3_PROF_START(ObjectCleanup);
     int currentObjectCount = ObjectsTotal(0, -1, -1);
 
-    if(currentObjectCount > g_objectCountLast + OBJECT_COUNT_INCREASE_THRESHOLD) {
+    if(s_cleanupPending || currentObjectCount > g_objectCountLast + OBJECT_COUNT_INCREASE_THRESHOLD) {
         datetime cutoffTime = currentTime - 3600;
         string objectPrefix = GetLevelObjectPrefix();
         int currentPrefixLen = StringLen(objectPrefix);
@@ -279,15 +293,18 @@ void RunIncrementalObjectCleanup()
 
         int processed = 0;
         int i = s_cleanupCursor;
-        for(; i >= 0 && processed < maxCleanupItems; i--, processed++) {
+        const ulong cleanupStartUs = GetMicrosecondCount();
+        for(; i >= 0 && processed < maxCleanupItems; processed++) {
+            if(processed > 0 && GetMicrosecondCount() - cleanupStartUs >= 6000) break;
             string objName = ObjectName(0, i);
-            if(objName == "") continue;
+            bool deleted = false;
+            if(objName == "") { i--; continue; }
 
             bool isOurs = false;
             if(StringLen(objName) >= indicatorPrefixLen && StringSubstr(objName, 0, indicatorPrefixLen) == indicatorPrefix) isOurs = true;
-            if(!isOurs) continue;
-            if(StringFind(objName, "_BK_") >= 0) continue;   // P-BK-01: never emergency-wipe user drawings
-            if(StringFind(objName, "_HRAY_") >= 0) continue;   // P-HR-05: rays are their own layer, same law
+            if(!isOurs) { i--; continue; }
+            if(StringFind(objName, "_BK_") >= 0) { i--; continue; }   // P-BK-01: never emergency-wipe user drawings
+            if(StringFind(objName, "_HRAY_") >= 0) { i--; continue; }   // P-HR-05: rays are their own layer, same law
             //--- P-SESS-43 (2026-10-31) — THE SESSION FAMILY IS SELF-OWNED, AND THIS PASS
             //--- WAS DELETING IT. The rule below is "everything under inpObjectPrefix that
             //--- is not the level family and is older than an hour is garbage" — and a
@@ -300,27 +317,30 @@ void RunIncrementalObjectCleanup()
             //--- "حذف و رسم" report: two writers, one family. The family declares and
             //--- sweeps itself (P-SESS-37), so this pass has no opinion about it — the
             //--- same exemption `_BK_`, `_HRAY_` and `TH3_Structure_` already carry.
-            if(StringFind(objName, indicatorPrefix + SESS_TAG) == 0) continue;   // P-SESS-43
+            if(StringFind(objName, indicatorPrefix + SESS_TAG) == 0) { i--; continue; }   // P-SESS-43
 
-            if(StringFind(objName, "TH3_Structure_") == 0) continue;
-            if(StringLen(objName) >= currentPrefixLen && StringSubstr(objName, 0, currentPrefixLen) == objectPrefix) continue;
+            if(StringFind(objName, "TH3_Structure_") == 0) { i--; continue; }
+            if(StringLen(objName) >= currentPrefixLen && StringSubstr(objName, 0, currentPrefixLen) == objectPrefix) { i--; continue; }
 
             datetime objTime = (datetime)ObjectGetInteger(0, objName, OBJPROP_TIME);
             if(objTime > 0 && objTime < cutoffTime) {
-                CacheRemoveObject(objName);
                 g_suppressDeleteEvents = true;
                 g_suppressDeleteEventsUntilMs = GetTickCount() + 250;
-                ObjectDelete(0, objName);
+                deleted = ObjectDelete(0, objName);
                 g_suppressDeleteEvents = false;
+                if(deleted) CacheRemoveObject(objName);
             }
+            if(!deleted) i--;
         }
 
-        if(i < 0) s_cleanupCursor = currentObjectCount - 1;
-        else s_cleanupCursor = i;
+        s_cleanupCursor = i;
+        s_cleanupPending = (i >= 0);
     }
+    else s_cleanupPending = false;
 
     g_objectCountLast = currentObjectCount;
     g_lastObjectCleanup = currentTime;
+    s_cleanupNextMs = cleanupNowMs;
     TH3_PROF_END(ObjectCleanup);
 }
 

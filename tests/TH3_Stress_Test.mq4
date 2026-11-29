@@ -69,10 +69,12 @@
 //| it did not name.                                                   |
 //+------------------------------------------------------------------+
 #property strict
+#property script_show_inputs
 #property description "Drives the real event chain under the worst loads and prices every action"
 
 // EXACTLY the indicator's include chain (Biotak Trigger TH3.mq4) — a harness
 // compiles the real production modules, never a hand-picked subset.
+#define BTRS_TEST_HOOKS
 #include "..\Biotak\BuildConfig.mqh"
 #include "..\Biotak\MathConstants.mqh"
 #include "..\Biotak\Logger.mqh"
@@ -80,6 +82,9 @@
 #include "..\Biotak\Profiler.mqh"
 #endif
 #include "..\Biotak\PropertiesAndInputs.mqh"
+// Test-only mutable mirror: MQL input variables cannot be reassigned.
+string g_stressObjectPrefix = inpObjectPrefix;
+#define inpObjectPrefix g_stressObjectPrefix
 #include "..\Biotak\ConstantsAndEnums.mqh"
 #include "..\Biotak\ProjectConstants.mqh"
 #include "..\Biotak\InputValidator.mqh"
@@ -133,6 +138,7 @@
 #include "..\Biotak\BiotakKit.mqh"
 #include "..\Biotak\BiotakMenu.mqh"
 #include "..\Biotak\BiotakPanels.mqh"
+#undef inpObjectPrefix
 
 //--- THE BUDGETS. `WARN` is the number the live ledger already uses for one
 //--- event (P_P4_EVENT_WARN_MS); `HANG` is the point where the user's screen
@@ -143,6 +149,12 @@
 #define STRESS_FOREIGN   400
 #define STRESS_OURS      300
 #define STRESS_MOVES     300
+
+input int  STRESS_TICK_COUNT = 250;
+input bool STRESS_CALC_TICKS  = false;
+input bool STRESS_GUI_STORM  = false;
+#define STRESS_CONTROL_TICKS 50
+#define STRESS_CONTROL_GAP_MS 60
 
 int  g_stFail = 0;
 int  g_stWarn = 0;
@@ -223,6 +235,9 @@ void StDispatch(const int id, const long &lparam, const double &dparam, const st
    DrawStripSurfaceClear();
    if(g_PalOpen && PalKindIsDrawing(g_PalKind) && DrawStripPalTargetLive())
       DrawStripSurfacePublish(g_PalX, g_PalY, PalW(), PalH());
+   g_inChartEvent = false;
+   CoopPump();
+   UISyncDrain();
    g_inChartEvent = wasInEvent;
 }
 
@@ -278,6 +293,21 @@ int PfxCountStress(const string pfx)
    return n;
 }
 
+void StressDeleteOwnedPrefix(const string prefix)
+{
+   int i = ObjectsTotal(0, -1, -1) - 1;
+   while(i >= 0)
+   {
+      const string nm = ObjectName(0, i, -1, -1);
+      if(StringFind(nm, prefix) == 0 && ObjectDelete(0, nm))
+      {
+         CacheRemoveObject(nm);
+         continue;
+      }
+      i--;
+   }
+}
+
 void SweepStress()
 {
    int total = ObjectsTotal(0, -1, -1);
@@ -285,13 +315,65 @@ void SweepStress()
    for(int i = total - 1; i >= 0; i--)
    {
       string nm = ObjectName(0, i, -1, -1);
-      if(StringFind(nm, "THStress_") == 0 || StringFind(nm, "THLevels_Stress_") == 0)
+      if(StringFind(nm, "THStress_") == 0 || StringFind(nm, "THLevels_Stress") == 0)
       {
          ObjectDelete(0, nm);
          gone++;
          if((gone % 100) == 0) StW("SWEEP gone=" + IntegerToString(gone) + " of " + IntegerToString(total));
       }
    }
+}
+
+bool StressSnapshotDedicated(string &names[])
+{
+   const int total = ObjectsTotal(0, -1, -1);
+   ArrayResize(names, total);
+   for(int i = 0; i < total; i++)
+   {
+      names[i] = ObjectName(0, i, -1, -1);
+      if(names[i] != "") return false;
+   }
+   return true;
+}
+
+bool StressNameExisted(const string nm, const string &names[])
+{
+   for(int i = 0; i < ArraySize(names); i++)
+      if(names[i] == nm) return true;
+   return false;
+}
+
+void StressDeleteNewObjects(const string &before[], const string preservePrefix)
+{
+   int i = ObjectsTotal(0, -1, -1) - 1;
+   while(i >= 0)
+   {
+      const string nm = ObjectName(0, i, -1, -1);
+      if(nm != "" && !StressNameExisted(nm, before) &&
+         (preservePrefix == "" || StringFind(nm, preservePrefix) != 0))
+      {
+         if(ObjectDelete(0, nm))
+         {
+            CacheRemoveObject(nm);
+            continue;
+         }
+      }
+      i--;
+   }
+}
+
+int StressCountNewObjects(const string &before[], const string preservePrefix)
+{
+   int count = 0;
+   const int total = ObjectsTotal(0, -1, -1);
+   for(int i = 0; i < total; i++)
+   {
+      const string nm = ObjectName(0, i, -1, -1);
+      if(nm != "" && !StressNameExisted(nm, before) &&
+         (preservePrefix == "" || StringFind(nm, preservePrefix) != 0))
+         count++;
+   }
+   return count;
 }
 
 // One rectangle of our own making, at a seat no live drawing occupies.
@@ -937,6 +1019,201 @@ void SColorPick()
 }
 
 //+------------------------------------------------------------------+
+void SCalculatedTicks()
+{
+   if(!STRESS_CALC_TICKS)
+   {
+      StW("S12 calc-ticks SKIP: disabled (enable only on a dedicated empty chart)");
+      return;
+   }
+   if(STRESS_TICK_COUNT <= 0 || Bars < 60)
+   {
+      StW("S12 calc-ticks SKIP: count=" + IntegerToString(STRESS_TICK_COUNT) +
+          " bars=" + IntegerToString(Bars));
+      return;
+   }
+
+   string before[];
+   if(!StressSnapshotDedicated(before))
+   {
+      StW("S12 calc-ticks SKIP: chart is not dedicated/empty; live objects were not touched");
+      return;
+   }
+
+   const int rates = Bars;
+   datetime time[];
+   double open[], high[], low[], close[];
+   long tick_volume[], volume[];
+   int spread[];
+   ArrayResize(time, rates); ArrayResize(open, rates); ArrayResize(high, rates);
+   ArrayResize(low, rates); ArrayResize(close, rates); ArrayResize(tick_volume, rates);
+   ArrayResize(volume, rates); ArrayResize(spread, rates);
+   for(int i = 0; i < rates; i++)
+   {
+      const int j = rates - 1 - i;
+      time[i] = Time[j]; open[i] = Open[j]; high[i] = High[j]; low[i] = Low[j];
+      close[i] = Close[j]; tick_volume[i] = iVolume(Symbol(), Period(), j);
+      volume[i] = Volume[j]; spread[i] = (int)MarketInfo(Symbol(), MODE_SPREAD);
+   }
+   ArraySetAsSeries(time, false); ArraySetAsSeries(open, false);
+   ArraySetAsSeries(high, false); ArraySetAsSeries(low, false);
+   ArraySetAsSeries(close, false); ArraySetAsSeries(tick_volume, false);
+   ArraySetAsSeries(volume, false); ArraySetAsSeries(spread, false);
+
+   const string savedPrefix = g_stressObjectPrefix;
+   const string calcPrefix = "THLevels_StressCalc_" + IntegerToString(GetTickCount()) + "_";
+   g_stressObjectPrefix = calcPrefix;
+   const bool savedInitialized = g_initialized;
+   const bool savedRedraw = g_redrawTHLevelsNeeded;
+   const bool savedForceClear = g_forceClearOnNextDraw;
+   g_initialized = true;
+   g_redrawTHLevelsNeeded = true;
+   g_forceClearOnNextDraw = true;
+   g_btrsCalcThrottleSkips = 0;
+
+   const double baseClose = close[rates - 1];
+   int prev = 0, bad = 0;
+   double worst = 0.0, first = -1.0;
+   double controlTotal = 0.0, stormTotal = 0.0;
+   int controlExpectedSkips = 0, stormExpectedSkips = 0;
+   int controlActualSkips = 0, stormActualSkips = 0;
+   int controlSub1Ms = 0, stormSub1Ms = 0;
+   uint lastCallMs = 0;
+
+   for(int phase = 0; phase < 2; phase++)
+   {
+      if(phase == 1)
+      {
+         g_initialized = true;
+         g_redrawTHLevelsNeeded = false;
+         g_forceClearOnNextDraw = false;
+         g_btrsCalcThrottleSkips = 0;
+      }
+      const int count = (phase == 0) ? MathMin(STRESS_TICK_COUNT, STRESS_CONTROL_TICKS)
+                                     : STRESS_TICK_COUNT;
+      for(int i = 0; i < count; i++)
+      {
+         if(phase == 0) Sleep(STRESS_CONTROL_GAP_MS);
+         close[rates - 1] = baseClose + ((i % 17) - 8) * Point * 0.25;
+         const uint callMs = GetTickCount();
+         const bool expectedSkip = (lastCallMs != 0 && callMs - lastCallMs < 50);
+         const ulong skipsBefore = g_btrsCalcThrottleSkips;
+         StBegin();
+         const int calc = OnCalculateHandler(rates, prev, time, open, high, low, close,
+                                             tick_volume, volume, spread);
+         RefreshKitOnBar();
+         const double ms = StEnd();
+         const int actualSkip = (int)(g_btrsCalcThrottleSkips - skipsBefore);
+         if(phase == 0)
+         {
+            controlTotal += ms;
+            if(expectedSkip) controlExpectedSkips++;
+            controlActualSkips += actualSkip;
+            if(ms < 1.0) controlSub1Ms++;
+         }
+         else
+         {
+            stormTotal += ms;
+            if(expectedSkip) stormExpectedSkips++;
+            stormActualSkips += actualSkip;
+            if(ms < 1.0) stormSub1Ms++;
+         }
+         if(ms > worst) worst = ms;
+         if(first < 0.0) first = ms;
+         if(calc < 0) bad++;
+         prev = rates - 1;
+         lastCallMs = callMs;
+      }
+   }
+
+   close[rates - 1] = baseClose;
+   g_initialized = savedInitialized;
+   g_redrawTHLevelsNeeded = savedRedraw;
+   g_forceClearOnNextDraw = savedForceClear;
+   StressDeleteOwnedPrefix(calcPrefix);
+   g_stressObjectPrefix = savedPrefix;
+   const int left = StressCountNewObjects(before, "");
+   const int controlN = MathMin(STRESS_TICK_COUNT, STRESS_CONTROL_TICKS);
+   const double controlAvg = controlTotal / controlN;
+   const double stormAvg = stormTotal / STRESS_TICK_COUNT;
+   const string throttle = (stormActualSkips > 0) ? "exercised" : "INCONCLUSIVE";
+   StW("S12 calc-ticks n=" + IntegerToString(STRESS_TICK_COUNT) +
+       " bars=" + IntegerToString(rates) + " first_ms=" + DoubleToString(first, 2) +
+       " worst_ms=" + DoubleToString(worst, 2) + " control_avg_ms=" + DoubleToString(controlAvg, 3) +
+       " storm_avg_ms=" + DoubleToString(stormAvg, 3) +
+       " control_expected_skips=" + IntegerToString(controlExpectedSkips) +
+       " storm_expected_skips=" + IntegerToString(stormExpectedSkips) +
+       " control_actual_skips=" + IntegerToString(controlActualSkips) +
+       " storm_actual_skips=" + IntegerToString(stormActualSkips) +
+       " control_sub1ms=" + IntegerToString(controlSub1Ms) +
+       " storm_sub1ms=" + IntegerToString(stormSub1Ms) +
+       " bad=" + IntegerToString(bad) + " left=" + IntegerToString(left) +
+       " throttle=" + throttle);
+   if(bad > 0) { g_stFail += bad; StW("S12 verdict=FAIL OnCalculateHandler returned a negative count"); }
+   else if(left > 0) { g_stFail++; StW("S12 verdict=FAIL test-owned objects survived cleanup"); }
+   else if(worst >= STRESS_HANG_MS) { g_stFail++; StW("S12 verdict=HANG calculated-tick path crossed 2000 ms"); }
+   else if(worst >= STRESS_WARN_MS) { g_stWarn++; StW("S12 verdict=SLOW calculated-tick path crossed 40 ms"); }
+   else if(stormActualSkips == 0) StW("S12 verdict=INCONCLUSIVE actual throttle early-return not observed");
+   else StW("S12 verdict=OK throttle=exercised actual_skips=" + IntegerToString(stormActualSkips));
+}
+
+//+------------------------------------------------------------------+
+void SGuiStorm()
+{
+   if(!STRESS_GUI_STORM)
+   {
+      StW("S13 gui-storm SKIP: disabled");
+      return;
+   }
+   if(s_dsOpen || g_PnlOpen >= 0)
+   {
+      StW("S13 gui-storm SKIP: a live strip or settings panel is open");
+      return;
+   }
+   string before[];
+   if(!StressSnapshotDedicated(before))
+   {
+      StW("S13 gui-storm SKIP: chart is not dedicated/empty; live objects were not touched");
+      return;
+   }
+
+   const int cw = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS, 0);
+   const int ch = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS, 0);
+   const double zero = 0.0;
+   const string empty = "", pressed = "1", released = "0";
+   int events = 0;
+   double worst = 0.0, total = 0.0;
+   for(int i = 0; i < STRESS_MOVES; i++)
+   {
+      const long key = (i % 2 == 0 ? 16 : 0);
+      const long x = (i * 37 + 11) % MathMax(cw, 1);
+      const long y = (i * 53 + 17) % MathMax(ch, 1);
+      const double dy = (double)y;
+      StBegin();
+      StDispatch(CHARTEVENT_KEYDOWN, key, zero, empty); events++;
+      StDispatch(CHARTEVENT_MOUSE_MOVE, x, dy, pressed); events++;
+      const double ms = StEnd();
+      total += ms;
+      if(ms > worst) worst = ms;
+   }
+   const long rx = cw / 2, ry = ch / 2;
+   const double dry = (double)ry;
+   StBegin();
+   StDispatch(CHARTEVENT_MOUSE_MOVE, rx, dry, released); events++;
+   const double release = StEnd();
+   if(release > worst) worst = release;
+   total += release;
+   PnlCloseAll();
+   if(g_PalOpen) PalClose();
+   if(s_dsOpen) DrawStripClose();
+   CoopPump();
+   UISyncDrain();
+   const int left = StressCountNewObjects(before, "");
+   if(left > 0) { g_stFail++; StW("S13 gui-storm FAIL: " + IntegerToString(left) + " non-test objects remain; they were not deleted"); }
+   StReport("S13 gui-storm", events, worst, total, "left=" + IntegerToString(left));
+}
+
+//+------------------------------------------------------------------+
 void OnStart()
 {
    if(Bars < 60) { StW("SKIP: the chart has fewer than 60 bars"); StDone("SKIP: fewer than 60 bars"); return; }
@@ -951,6 +1228,7 @@ void OnStart()
        " objs=" + IntegerToString(ObjectsTotal(0, -1, -1)) +
        " prefix=" + inpObjectPrefix);
 
+   SCalculatedTicks();
    SCreate();
    SCtrlCopy();
    SCopyStorm();
@@ -962,9 +1240,10 @@ void OnStart()
    SColorPick();
    SAttachWalk();
    SHistoryPath();
+   SGuiStorm();
 
    ChartRedraw();
-   int left = PfxCountStress("THStress_") + PfxCountStress("THLevels_Stress_");
+   int left = PfxCountStress("THStress_") + PfxCountStress("THLevels_Stress");
    StW("RESULT fail=" + IntegerToString(g_stFail) + " slow=" + IntegerToString(g_stWarn) +
        " left=" + IntegerToString(left) +
        " objs=" + IntegerToString(ObjectsTotal(0, -1, -1)));

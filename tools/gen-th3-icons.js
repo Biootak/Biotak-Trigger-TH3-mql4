@@ -22,11 +22,11 @@ const path = require('path');
 // Warm Amber Professional Palette — high contrast on both dark & light charts.
 // Ring buttons use the orb's dark-glass identity: near-opaque slate core,
 // amber accent for ON. Icons stay legible on white AND black charts.
-const OFF = [205, 214, 228];   // #cdd6e4 inactive icon (bright silver — on dark glass)
-const ON  = [255, 200, 60];    // #ffc83c active icon (warm amber)
-const ORB = [255, 225, 120];   // #ffe178 orb icon (pale amber)
-const CYAN = [255, 171, 0];    // #ffab00 accent (amber — replaces cyan)
-const BADGE_RING = [18, 22, 33];    // #121621 deep navy ring
+const OFF = [214, 224, 238];   // cool silver: inactive/off
+const ON  = [255, 194, 71];    // warm gold: active/selected
+const ORB = [255, 225, 120];   // pale amber orb highlight
+const CYAN = [255, 171, 0];    // amber accent retained for existing skins
+const BADGE_RING = [17, 24, 34];    // deep navy ring
 
 // ---------------------------------------------------------------- shapes
 // L    = line segment {x1,y1,x2,y2,w}
@@ -57,6 +57,32 @@ function dashSegs(x1, y1, x2, y2, dash, gap, w) {
   return out;
 }
 
+function pl(points, w, color) { return { t: 'PL', pts: points, w, color }; }
+function poly(points, color) { return { t: 'POLY', pts: points, color }; }
+
+function arrowArt(x1, y1, x2, y2, w = 2.0, head = 4.0, both = false, color) {
+  const out = [seg(x1, y1, x2, y2, w)];
+  const a = Math.atan2(y2 - y1, x2 - x1);
+  const wing = (x, y, angle) => [
+    seg(x, y, x - head * Math.cos(angle - 0.55), y - head * Math.sin(angle - 0.55), w),
+    seg(x, y, x - head * Math.cos(angle + 0.55), y - head * Math.sin(angle + 0.55), w),
+  ];
+  out.push(...wing(x2, y2, a));
+  if (both) out.push(...wing(x1, y1, a + Math.PI));
+  return color ? out.map(s => Object.assign({ color }, s)) : out;
+}
+
+function gearArt(cx = 16, cy = 16, r = 6.2, color) {
+  const out = [];
+  for (let i = 0; i < 8; i++) {
+    const a = i * Math.PI / 4;
+    out.push(seg(cx + Math.cos(a) * (r - 0.8), cy + Math.sin(a) * (r - 0.8),
+                 cx + Math.cos(a) * (r + 2.6), cy + Math.sin(a) * (r + 2.6), 2.5));
+  }
+  out.push(ring(cx, cy, r, 2.4), ring(cx, cy, 2.3, 1.8));
+  return color ? out.map(s => Object.assign({ color }, s)) : out;
+}
+
 // ---------------------------------------------------------------- icon art (32x32 space)
 // Semantic icon set — each glyph IS the Ichimoku component it toggles:
 //   tenkan : fast conversion wave + momentum arrow + pivot dots
@@ -72,16 +98,18 @@ function dashSegs(x1, y1, x2, y2, dash, gap, w) {
 //            tools/orb/make-orb-bow.ps1). No yy overlay anymore (retired).
 const ART = {
   zone: [
-    // zone — trigger/zone levels: two level lines joined by step ticks
-    seg(5, 11, 27, 11, 2.0), seg(5, 21, 27, 21, 2.0),
-    seg(9, 11, 9, 21, 1.5), seg(16, 11, 16, 21, 1.5), seg(23, 11, 23, 21, 1.5),
+    // Trigger ladder: three price rails on a shared axis, not a filled band.
+    seg(5, 7, 5, 25, 1.8),
+    seg(5, 8, 27, 8, 2.0), seg(5, 16, 27, 16, 2.0), seg(5, 24, 27, 24, 2.0),
+    seg(9, 8, 9, 12, 1.4), seg(16, 16, 16, 20, 1.4), seg(23, 24, 23, 20, 1.4),
   ],
   zones: [
-    // zones — MID-ZONE BAND: the translucent area between two step levels.
-    // (dashed level lines + side brackets — the actual chart object it edits)
+    // Mid-zone band: two dashed boundaries with open side brackets.
     ...dashSegs(6, 10, 26, 10, 3, 2, 1.8),
     ...dashSegs(6, 22, 26, 22, 3, 2, 1.8),
-    seg(6, 10, 6, 22, 1.5), seg(26, 10, 26, 22, 1.5),
+    seg(6, 10, 6, 22, 1.6), seg(26, 10, 26, 22, 1.6),
+    seg(3.5, 10, 6, 10, 1.6), seg(3.5, 22, 6, 22, 1.6),
+    seg(26, 10, 28.5, 10, 1.6), seg(26, 22, 28.5, 22, 1.6),
   ],
   ssls: [
     // ssls — SS/LS STEP LINES: short (SS) level over long (LS) level with ticks.
@@ -101,13 +129,11 @@ const ART = {
     seg(22, 8, 17.6, 9.4, 1.8), seg(22, 8, 20.6, 12.4, 1.8),
   ],
   atr: [
-    // atr — RANGE BRACKET: high/low ticks joined by a vertical double arrow.
-    // Reads as "measure the range" = what the ATR labels card shows.
-    seg(8, 7, 24, 7, 2.0),
-    seg(8, 25, 24, 25, 2.0),
-    seg(16, 8.5, 16, 23.5, 2.0),
-    seg(16, 8.5, 12.6, 12.2, 1.8), seg(16, 8.5, 19.4, 12.2, 1.8),
-    seg(16, 23.5, 12.6, 19.8, 1.8), seg(16, 23.5, 19.4, 19.8, 1.8),
+    // ATR: a measured high/low range beside a compact volatility trace.
+    seg(5, 6, 5, 26, 1.8),
+    seg(2.5, 6, 8.5, 6, 1.8), seg(2.5, 26, 8.5, 26, 1.8),
+    ...arrowArt(5, 8, 5, 24, 1.6, 2.8, true),
+    pl([[10, 19], [13, 12], [16, 17], [20, 8], [24, 14], [28, 10]], 1.9),
   ],
   dots: [
     // dots — TH DOTTED LEVELS: three harmonic price levels measured from a
@@ -130,52 +156,36 @@ const ART = {
     cfill(16, 19.5, 1.7),
   ],
   ruler: [
-    // ruler — the Base / Knot MEASUREMENT tool, read the same way as the panel
-    // row glyph `ruler` (tools/glyphs.js) so ring and cards speak one language.
-    // Proportions matter more than detail at 28px: a CHUNKY lozenge (1.7:1)
-    // with TWO short ticks hanging off ONE edge. Rendered and rejected first:
-    // a thin bar's outline eats its own body (reads as a feather), and ticks
-    // that cross the whole bar turn it into a herringbone (reads as a leaf).
-    seg(3.4, 19.4, 12.6, 28.6, 2.0),     // lower-left end cap
-    seg(12.6, 28.6, 28.6, 12.6, 2.0),    // long edge (lower-right)
-    seg(28.6, 12.6, 19.4, 3.4, 2.0),     // upper-right end cap
-    seg(19.4, 3.4, 3.4, 19.4, 2.0),      // long edge (upper-left) — the tick edge
-    seg(9.2, 14.3, 13.1, 18.2, 1.8),     // two graduation ticks, inward from it
-    seg(14.3, 9.2, 18.2, 13.1, 1.8),
+    // Base / Knot measurement: one horizontal scale with clear graduations.
+    ...rect(3.5, 10, 28.5, 22, 1.9),
+    seg(8, 10, 8, 15, 1.5), seg(12.5, 10, 12.5, 13.5, 1.4),
+    seg(17, 10, 17, 16, 1.5), seg(21.5, 10, 21.5, 13.5, 1.4), seg(26, 10, 26, 15, 1.5),
   ],
   leg: [
-    // leg — LEG MEASURE tool: diagonal trendline from bottom-left to top-right,
-    // filled dots at both ends, and a vertical bracket in the middle showing
-    // the price range. Reads as "measure this leg" at 28px.
-    seg(5, 24, 23, 6, 2.2),          // the trendline itself
-    cfill(5, 24, 2.2),               // start dot (bottom-left)
-    cfill(23, 6, 2.2),               // end dot (top-right)
-    seg(15, 9, 15, 21, 1.6),         // vertical bracket (center)
-    seg(12, 9, 18, 9, 1.6),          // top tick of bracket
-    seg(12, 21, 18, 21, 1.6),        // bottom tick of bracket
+    // Leg measure: a three-node leg with a separate vertical range bracket.
+    seg(5, 23, 13, 13, 2.1), seg(13, 13, 26, 6, 2.1),
+    cfill(5, 23, 2.4), cfill(13, 13, 2.4), cfill(26, 6, 2.4),
+    seg(20, 9, 20, 20, 1.5), seg(17, 9, 23, 9, 1.5), seg(17, 20, 23, 20, 1.5),
   ],
   custom: [
-    // custom — TH3 tool: analysis trend with markers
-    seg(4, 21, 10, 13, 2.2), seg(10, 13, 15, 17, 2.2), seg(15, 17, 22, 7, 2.2),
-    seg(24, 20, 24, 28, 2.0), seg(20, 24, 28, 24, 2.0),
-    cfill(10, 13, 1.5), cfill(22, 7, 1.5),
+    // Legacy TH3 analysis tool: chart axes, a measured leg and two pivots.
+    seg(4, 27, 4, 5, 1.4), seg(4, 27, 28, 27, 1.4),
+    seg(7, 22, 13, 14, 2.1), seg(13, 14, 18, 18, 2.1), seg(18, 18, 25, 7, 2.1),
+    cfill(13, 14, 2.0), cfill(25, 7, 2.0),
   ],
   basemark: [
-    // basemark — P-BASEMARK-01 (2026-11-19): THE B-KEY BASE MARK. The object the
-    // two clicks commit is the editor BAND — a box whose anchor drag IS the
-    // resize — so the glyph is that box with its middle level dashed inside it:
-    // the price height the band stores as BASE PIPS. No other ring cell is a
-    // closed rectangle (`zones` is an OPEN band of dashed rails + side caps,
-    // `atr` is a bracket with an arrow), so the measurement cells stay three
-    // different silhouettes at 28px.
-    ...rect(5, 8.5, 27, 23.5, 1.9),
-    ...dashSegs(5, 16, 27, 16, 2.4, 2.2, 1.4),
+    // B-key base mark: the committed box with its middle level.
+    ...rect(5.5, 8.5, 26.5, 23.5, 1.8),
+    seg(5.5, 16, 26.5, 16, 1.6),
+    seg(9, 11.5, 9, 20.5, 1.3), seg(23, 11.5, 23, 20.5, 1.3),
+    cfill(5.5, 8.5, 1.7), cfill(26.5, 8.5, 1.7),
+    cfill(5.5, 23.5, 1.7), cfill(26.5, 23.5, 1.7),
   ],
   htf: [
-    // htf — three candles with wicks (higher timeframe)
-    seg(8, 4, 8, 9, 1.6), rfill(5.5, 9, 10.5, 19), seg(8, 19, 8, 25, 1.6),
-    seg(16, 6, 16, 11, 1.6), rfill(13.5, 11, 18.5, 23), seg(16, 23, 16, 28, 1.6),
-    seg(24, 3, 24, 8, 1.6), rfill(21.5, 8, 26.5, 18), seg(24, 18, 24, 24, 1.6),
+    // Higher timeframe: two full candles inside a stacked-frame hint.
+    ...rect(4, 5, 28, 27, 1.4),
+    seg(10, 8, 10, 13, 1.4), rfill(7.5, 13, 12.5, 21), seg(10, 21, 10, 25, 1.4),
+    seg(21, 7, 21, 11, 1.4), rfill(18.5, 11, 23.5, 19), seg(21, 19, 21, 24, 1.4),
   ],
   pin: [
     // pin — map pin: halo head, tapered tip, anchor dot
@@ -184,10 +194,9 @@ const ART = {
     cfill(16, 11.5, 2.6),
   ],
   tools: [
-    // tools — tools menu: three rows of sliders/knobs
-    seg(4, 9, 28, 9, 1.8), cfill(10, 9, 2.2),
-    seg(4, 16, 28, 16, 1.8), cfill(20, 16, 2.2),
-    seg(4, 23, 28, 23, 1.8), cfill(14, 23, 2.2),
+    // Tools: an open-end wrench, distinct from the settings gear.
+    pl([[8, 25], [18, 15], [22, 11], [20, 7], [22, 4], [27, 7], [24, 11], [20, 14], [11, 23]], 2.6),
+    ring(10, 22, 2.5, 1.6),
   ],
   step: [
     // step — step-mode override: ascending staircase
@@ -207,23 +216,14 @@ const ART = {
     cfill(5, 23, 2.2), cfill(12, 11, 2.2), cfill(20, 19, 2.2), cfill(27, 7, 2.2),
   ],
   scale: [
-    // scale — CHART SCALE (P-UI-159): MT4's own scale-fix mode as one click.
-    // The PRICE AXIS itself: a vertical bar with a head at each end (the axis
-    // is draggable once fixed) and graduation ticks on its right — the third
-    // vertical family in the fan next to ruler's diagonal lozenge and step's
-    // stairs, so every cell stays a different silhouette.
-    seg(16, 6.5, 16, 21.5, 2.0),
-    seg(16, 6.5, 12.8, 9.7, 1.7), seg(16, 6.5, 19.2, 9.7, 1.7),
-    seg(16, 21.5, 12.8, 18.3, 1.7), seg(16, 21.5, 19.2, 18.3, 1.7),
-    seg(16, 10.5, 22.5, 10.5, 1.6),
-    seg(16, 14, 20.5, 14, 1.6),
-    seg(16, 17.5, 22.5, 17.5, 1.6),
+    // Chart scale: a vertical price axis with right-side graduations.
+    seg(9, 4, 9, 28, 2.0),
+    seg(9, 7, 15, 7, 1.6), seg(9, 11, 13, 11, 1.4),
+    seg(9, 16, 15, 16, 1.6), seg(9, 20, 13, 20, 1.4), seg(9, 25, 15, 25, 1.6),
+    pl([[18, 22], [21, 16], [24, 18], [28, 10]], 1.7),
   ],
   eye: [
-    // eye — HIDE / SHOW ALL (P-UI-160): the F-key master mute as one Tools cell.
-    // An open eye — a lid lens bowed around iris + pupil. ONE shape in two inks,
-    // like every toggle (P-UI-131 item 5): silver OFF = objects visible, amber
-    // ON = the mute is on. No other cell wears this silhouette at 28px.
+    // OFF = visible. The ON face adds a slash below because ON means hidden.
     seg(3.6, 16, 8.6, 10.9, 1.9), seg(8.6, 10.9, 16, 8.0, 1.9),
     seg(16, 8.0, 23.4, 10.9, 1.9), seg(23.4, 10.9, 28.4, 16, 1.9),
     seg(3.6, 16, 8.6, 21.1, 1.9), seg(8.6, 21.1, 16, 24.0, 1.9),
@@ -250,6 +250,7 @@ const ART = {
     cfill(16, 16, 2.2),
   ],
 };
+const EYE_HIDDEN_SLASH = [seg(5, 26, 27, 6, 2.6)];
 
 // ---------------------------------------------------------------- Base Box MINI strip icons
 // R-BKSTRIP 2026-09-07 — TradingView-style icon set for the floating strip
@@ -273,25 +274,18 @@ const ART = {
 //                     short "Npx" rows only, content 120x192)
 // Obsidian 2026-09-11 — the strip left the white TV family with the cards:
 // light icon ink on the dark glass (was near-black on white).
-const BK_DARK = [203, 212, 226];        // light icon ink for the obsidian strip
-const BK_AMBER = [255, 171, 0];      // locked padlock body / selected accents
+const BK_DARK = [218, 228, 242];        // cool silver ink for the obsidian strip
+const BK_AMBER = [255, 194, 71];      // selected/locked accent
 const BK_STYLES = [
-  // Solid — strong full line
-  [ seg(4, 16, 28, 16, 3.4) ],
-  // Dash — evenly spaced dashes
-  [ ...dashSegs(4, 16, 28, 16, 4.0, 3.0, 2.8) ],
-  // Dot — round dots
-  [ cfill(8, 16, 1.9), cfill(14, 16, 1.9), cfill(20, 16, 1.9), cfill(26, 16, 1.9) ],
-  // Dash-Dot — dash then a dot
-  [ ...dashSegs(4, 16, 18, 16, 3.6, 2.6, 2.6), cfill(24.5, 16, 2.0) ],
-  // Dash-Dot-Dot — dash then two dots
-  [ ...dashSegs(4, 16, 14, 16, 3.6, 2.6, 2.6), cfill(20.5, 16, 1.9), cfill(26.5, 16, 1.9) ],
+  [ seg(4, 16, 28, 16, 3.0) ],
+  [ ...dashSegs(4, 16, 28, 16, 4.2, 3.0, 2.6) ],
+  [ cfill(7, 16, 1.9), cfill(13.5, 16, 1.9), cfill(20, 16, 1.9), cfill(26.5, 16, 1.9) ],
+  [ ...dashSegs(4, 16, 17, 16, 4.2, 3.0, 2.6), cfill(24, 16, 2.0) ],
+  [ ...dashSegs(4, 16, 12, 16, 4.2, 3.0, 2.6), cfill(19.5, 16, 1.9), cfill(26, 16, 1.9) ],
 ];
 function bkWidthArt(n) {
-  return [
-    seg(6.5, 16, 25.5, 16, 1.4 + (n - 1) * 0.9),   // the line itself, thickness 1..5
-    seg(6.5, 11.5, 6.5, 20.5, 1.5), seg(25.5, 11.5, 25.5, 20.5, 1.5),   // ruler end ticks
-  ];
+  // A vertical stroke makes width readable without echoing the horizontal ray samples.
+  return [seg(16, 6, 16, 26, 1.2 + (n - 1) * 1.15)];
 }
 const BK_BUCKET = [
   seg(7.5, 9.5, 24.5, 9.5, 1.9),                  // rim
@@ -352,30 +346,23 @@ const BK_DIRFLIP = [   // up/down double arrow - the side is the user's to turn
 // value (ray0..3 like w/style); pure glyphs are one raster and the gold face
 // carries the state. 16px for in-cell value samples, 24px for glyphs.
 const BK_RAYS = [
-  [ seg(5, 16, 27, 16, 3.0) ],                                            // 0 segment
-  [ seg(4, 16, 21, 16, 3.0), seg(21, 16, 27, 10.5, 2.6), seg(21, 16, 27, 21.5, 2.6) ],  // 1 ray right
-  [ seg(11, 16, 28, 16, 3.0), seg(11, 16, 5, 10.5, 2.6), seg(11, 16, 5, 21.5, 2.6) ],    // 2 ray left
-  [ seg(9, 16, 23, 16, 3.0), seg(23, 16, 28, 11.5, 2.4), seg(23, 16, 28, 20.5, 2.4),
-    seg(9, 16, 4, 11.5, 2.4), seg(9, 16, 4, 20.5, 2.4) ],                              // 3 both
+  [ seg(5, 16, 27, 16, 2.8), seg(5, 11, 5, 21, 1.8), seg(27, 11, 27, 21, 1.8) ],
+  [ cfill(5, 16, 2.2), ...arrowArt(8, 16, 28, 16, 2.6, 4.0) ],
+  [ cfill(27, 16, 2.2), ...arrowArt(24, 16, 4, 16, 2.6, 4.0) ],
+  [ ...arrowArt(5, 16, 27, 16, 2.6, 4.0, true) ],
 ];
-const BK_GLYPH = [   // arrow mark (generic; the code lives in the tooltip/rows)
-  seg(7, 6.5, 23, 16, 3.2),
-  seg(7, 25.5, 23, 16, 3.2),
-  seg(7, 6.5, 7, 25.5, 3.2),
+const BK_GLYPH = [   // character-code control: code brackets around a mark
+  seg(10, 7, 4, 16, 2.2), seg(4, 16, 10, 25, 2.2),
+  seg(22, 7, 28, 16, 2.2), seg(28, 16, 22, 25, 2.2),
+  poly([[16, 9], [20, 16], [16, 23], [12, 16]], null),
 ];
-const BK_LEVELS = [   // fibo level stack
-  seg(5, 9.5, 27, 9.5, 2.4),
-  seg(5, 16, 27, 16, 2.4),
-  seg(5, 22.5, 27, 22.5, 2.4),
-  seg(5, 9.5, 5, 13.5, 2.0), seg(27, 14.5, 27, 18.5, 2.0),
+const BK_LEVELS = [   // editable level list: three rows with selection nodes
+  cfill(7, 8, 2.0), seg(12, 8, 27, 8, 2.0),
+  cfill(7, 16, 2.0), seg(12, 16, 23, 16, 2.0),
+  cfill(7, 24, 2.0), seg(12, 24, 27, 24, 2.0),
+  seg(23, 13, 25, 15, 1.4), seg(25, 15, 29, 11, 1.4),
 ];
-const BK_GEAR = [   // full-settings gear
-  ring(16, 16, 6.5, 3.4),
-  seg(16, 4.5, 16, 8.5, 3.0), seg(16, 23.5, 16, 27.5, 3.0),
-  seg(4.5, 16, 8.5, 16, 3.0), seg(23.5, 16, 27.5, 16, 3.0),
-  seg(8.0, 8.0, 10.8, 10.8, 2.8), seg(21.2, 21.2, 24.0, 24.0, 2.8),
-  seg(24.0, 8.0, 21.2, 10.8, 2.8), seg(10.8, 21.2, 8.0, 24.0, 2.8),
-];
+const BK_GEAR = gearArt(16, 16, 6.4);
 // P-UI-131: the General Settings icon. The gear shape above already existed for
 // the strip's "..." cell (bk_gear.bmp); the ring family needs its own ON/OFF
 // pair at 28px, so it is folded into ART under its own name.
@@ -385,9 +372,10 @@ const BK_GRIP = [   // six-dot drag handle
   cfill(12, 16, 2.0), cfill(20, 16, 2.0),
   cfill(12, 24, 2.0), cfill(20, 24, 2.0),
 ];
-const BK_COPY = [   // duplicate: two overlapping rects
-  ...rect(6.5, 6.5, 19.5, 19.5, 2.2),
-  ...rect(12.5, 12.5, 25.5, 25.5, 2.2),
+const BK_COPY = [   // duplicate: two documents, the front one with text lines
+  ...rect(5, 5, 19, 21, 2.0),
+  pl([[19, 5], [23, 9], [27, 9], [27, 25], [11, 25], [11, 21]], 2.0),
+  seg(14, 13, 24, 13, 1.5), seg(14, 17, 22, 17, 1.5), seg(14, 21, 20, 21, 1.5),
 ];
 const BK_UNDO = [   // single-step undo: left arrow
   seg(13.5, 7.5, 6.5, 14.5, 2.8),
@@ -1040,7 +1028,7 @@ const ACCENTS = {
   rose:   { a1: [0xFF, 0xA7, 0xB6], soft: [240, 69, 95],  softA: 33, bdA: 107 },
 };
 const ACCENT_NAMES = Object.keys(ACCENTS);
-const GLYPH_MUTED = [0x8C, 0x96, 0xA6];
+const GLYPH_MUTED = [0x96, 0xA4, 0xB8];
 
 const CHIP_VIS = 22;                       // .gl width/height
 const CHIP_PAD = 2;                        // antialias room baked into the BMP
@@ -1966,7 +1954,23 @@ function dsSkinFiles() {
 }
 
 // ---------------------------------------------------------------- main
-const outDirs = [path.join(__dirname, '..', 'Files', 'Icons')];
+const outArg = process.argv.indexOf('--out');
+if (outArg >= 0 && (!process.argv[outArg + 1] || process.argv[outArg + 1].startsWith('--')))
+  throw new Error('--out needs a directory');
+const outDirs = outArg >= 0
+  ? [path.resolve(process.argv[outArg + 1])]
+  : [path.join(__dirname, '..', 'Files', 'Icons')];
+const iconsOnly = process.argv.includes('--icons-only');
+
+function isIconSystemAsset(name) {
+  if (name.startsWith('gl_')) return true;
+  if (name.startsWith('bk_') && !['bk_strip.bmp', 'bk_dds.bmp', 'bk_ddw.bmp'].includes(name)) return true;
+  if (/^(atr|basemark|custom|dots|eye|gear|hray|htf|leg|path|pin|ruler|scale|sessions|star|step|tools|zone|zones)_(off|on)\.bmp$/.test(name)) return true;
+  if (/^(cp_handle|s1_handle|zb_handle|path_mid_dot)\.bmp$/.test(name)) return true;
+  if (/^leg_handle_.*\.bmp$/.test(name)) return true;
+  if (/^pnl_(knob|cb_|chip|dsw_|keycap|secdot_|subdot_|sw_|xbtn|add_|chev|chevr).*\.bmp$/.test(name)) return true;
+  return name === 'pal_grip.bmp';
+}
 
 // ---------------------------------------------------------------- ICON-DIET (2026-09-12)
 // Only emit what a runtime path can load — every other file is dead bytes
@@ -1989,8 +1993,9 @@ const DEAD_ART = new Set(['ssls','chk','tl','factor','box']);
 const files = [];
 for (const [name, art] of Object.entries(ART)) {
   if (DEAD_ART.has(name)) continue;   // retired tools/glyphs, zero builders
+  const onArt = name === 'eye' ? [...art, ...EYE_HIDDEN_SLASH] : art;
   files.push([name + '_off.bmp', () => render(28, art, OFF)]);
-  files.push([name + '_on.bmp',  () => render(28, art, ON)]);
+  files.push([name + '_on.bmp',  () => render(28, onArt, ON)]);
 }
 
 // Leg-meter HANDLE RINGS (P-LM-14/17/19) — baked, not chart-space: MT4 does not
@@ -2008,18 +2013,22 @@ const LEG_DN_RGB    = [224, 64, 64];     // bearish, red — matches LEG_BEAR_IN
 files.push(['leg_handle_up.bmp', () => render(15, [
   Object.assign(ring(16, 16, 12.5, 7), { color: LEG_HALO_RGB }),
   Object.assign(cfill(16, 16, 10),     { color: LEG_UP_RGB }),
+  ...arrowArt(16, 20, 16, 12, 1.8, 3.0, false, LEG_HALO_RGB),
 ], LEG_UP_RGB)]);
 files.push(['leg_handle_up_mid.bmp', () => render(11, [
   Object.assign(ring(16, 16, 12.5, 7), { color: LEG_HALO_RGB }),
   Object.assign(cfill(16, 16,  9.5),   { color: LEG_UP_RGB }),
+  Object.assign(seg(16, 12.5, 16, 19.5, 1.6), { color: LEG_HALO_RGB }),
 ], LEG_UP_RGB)]);
 files.push(['leg_handle_dn.bmp', () => render(15, [
   Object.assign(ring(16, 16, 12.5, 7), { color: LEG_HALO_RGB }),
   Object.assign(cfill(16, 16, 10),     { color: LEG_DN_RGB }),
+  ...arrowArt(16, 12, 16, 20, 1.8, 3.0, false, LEG_HALO_RGB),
 ], LEG_DN_RGB)]);
 files.push(['leg_handle_dn_mid.bmp', () => render(11, [
   Object.assign(ring(16, 16, 12.5, 7), { color: LEG_HALO_RGB }),
   Object.assign(cfill(16, 16,  9.5),   { color: LEG_DN_RGB }),
+  Object.assign(seg(16, 12.5, 16, 19.5, 1.6), { color: LEG_HALO_RGB }),
 ], LEG_DN_RGB)]);
 // P-LM-18/P-LM-20 — the SELECTED pair: a RING AROUND A DOT — a thick
 // direction-coloured ring with a small solid core inside it — against the
@@ -2065,10 +2074,13 @@ const S1_HANDLE_RGB = [235, 67, 52];    // red   — the armed step-1 handles
 files.push(['cp_handle.bmp', () => render(19, [
   Object.assign(ring(16, 16, 12.5, 7), { color: LEG_HALO_RGB }),
   Object.assign(cfill(16, 16, 10),     { color: CP_HANDLE_RGB }),
+  Object.assign(seg(10, 16, 22, 16, 1.7), { color: LEG_HALO_RGB }),
+  Object.assign(seg(16, 10, 16, 22, 1.7), { color: LEG_HALO_RGB }),
 ], CP_HANDLE_RGB)]);
 files.push(['s1_handle.bmp', () => render(15, [
-  Object.assign(ring(16, 16, 12.5, 7), { color: LEG_HALO_RGB }),
-  Object.assign(cfill(16, 16, 10),     { color: S1_HANDLE_RGB }),
+  Object.assign(poly([[16, 2], [30, 16], [16, 30], [2, 16]]), { color: LEG_HALO_RGB }),
+  Object.assign(poly([[16, 6], [26, 16], [16, 26], [6, 16]]), { color: S1_HANDLE_RGB }),
+  Object.assign(pl([[10, 19], [13, 16], [16, 19], [19, 16], [22, 19]], 1.6), { color: LEG_HALO_RGB }),
 ], S1_HANDLE_RGB)]);
 // P-ZB-01 (2026-11-16) - THE ZONE BAND'S OWN HANDLE, blue as the user asked
 // («یک نقطه آبی بیاد»). ONE state: a solid blue core on the band's edge. P-ZB-07
@@ -2077,8 +2089,9 @@ files.push(['s1_handle.bmp', () => render(15, [
 // no second meaning to draw.
 const ZB_HANDLE_RGB = [52, 152, 235];   // blue - the zone band's edge
 files.push(['zb_handle.bmp', () => render(15, [
-  Object.assign(ring(16, 16, 12.5, 7), { color: LEG_HALO_RGB }),
-  Object.assign(cfill(16, 16, 10),     { color: ZB_HANDLE_RGB }),
+  Object.assign(poly([[16, 2], [30, 16], [16, 30], [2, 16]]), { color: LEG_HALO_RGB }),
+  Object.assign(poly([[16, 6], [26, 16], [16, 26], [6, 16]]), { color: ZB_HANDLE_RGB }),
+  Object.assign(seg(16, 10, 16, 22, 2.0), { color: LEG_HALO_RGB }),
 ], ZB_HANDLE_RGB)]);
 // Base Box MINI floating strip (item 13) — obsidian glass: light outlined
 // glyphs on the dark strip, amber only for the locked padlock.
@@ -2116,14 +2129,15 @@ files.push(['bk_undo.bmp',     () => render(24, BK_UNDO,     BK_DARK)]);
 // mean luminance is ~12 over a wash whose premultiplied mean is (33,22,0), so an
 // ON toggle showed NO glyph at all («کلیک میکنم روش تیره میشه و دیده نمیشه»).
 // The preview's rule is accent ink on the accent wash (`.scell.on{color:accent}`).
-const BK_GOLDINK = [255, 200, 60];   // ON ink: the accent amber on the accent wash
+const BK_GOLDINK = [255, 194, 71];   // ON ink: warm gold on the accent wash
 const BK_FILL_ON = [   // filled rect (twin of the bucket's "on" meaning)
   { ...rfill(7.5, 10.5, 24.5, 21.5), color: BK_GOLDINK },
   ...rect(7.5, 10.5, 24.5, 21.5, 2.2),
 ];
-const BK_BACK_ON = [   // layered rects
-  ...rect(6.5, 6.5, 18.5, 18.5, 2.4),
-  ...rect(13.5, 13.5, 25.5, 25.5, 2.4),
+const BK_BACK_ON = [   // two layers behind a foreground candle
+  ...rect(4, 8, 20, 24, 2.0),
+  ...rect(8, 4, 24, 20, 2.0),
+  seg(16, 7, 16, 11, 1.5), rfill(13.5, 11, 18.5, 21), seg(16, 21, 16, 25, 1.5),
 ];
 //--- P-UI-131 (2026-10-02): THE BACK SEAT'S OFF FACE IS A TWIN OF ITS ON FACE, not a
 //--- different glyph. MEASURED on the live witness (`[drawstrip] SLOT slot=9
@@ -2200,8 +2214,8 @@ files.push(['bk_mid_on.bmp',  () => render(24, BK_MID_ON,  BK_GOLDINK)]);
 // One shape, the halo that makes it read on white AND black charts, 11px — SMALLER
 // than the path's own vertex handles (19px), which is the whole ask.
 files.push(['path_mid_dot.bmp', () => render(11, [
-  Object.assign(ring(16, 16, 12.5, 7), { color: LEG_HALO_RGB }),
-  Object.assign(cfill(16, 16, 9.0),    { color: PATH_MID_INK_RGB }),
+  Object.assign(ring(16, 16, 13.0, 6.0), { color: LEG_HALO_RGB }),
+  Object.assign(ring(16, 16, 8.5, 5.0), { color: PATH_MID_INK_RGB }),
 ], PATH_MID_INK_RGB)]);
 //--- P-ANCHOR-LAST-MOVE (2026-10-22): THE ANCHOR SEAT. It replaced a row on the ATR
 //--- labels card, where the switch never belonged — its two owners are the BaseKnot
@@ -2210,10 +2224,11 @@ files.push(['path_mid_dot.bmp', () => render(11, [
 //--- shape in two inks like every other toggle on this row (bk_half, bk_mid, bk_back)
 //--- — OFF in the plate ink, ON in the amber ink the ON wash needs.
 const BK_ANCHOR = [
-  ring(16, 16, 10.0, 2.2),
-  cfill(16, 16, 2.6),
-  seg(16.0, 2.5, 16.0, 8.0, 2.2), seg(16.0, 24.0, 16.0, 29.5, 2.2),
-  seg(2.5, 16.0, 8.0, 16.0, 2.2), seg(24.0, 16.0, 29.5, 16.0, 2.2),
+  ring(16, 8.5, 3.2, 1.9),
+  seg(16, 11.5, 16, 27, 2.3),
+  seg(9, 16, 23, 16, 2.1),
+  pl([[10, 25], [16, 29], [22, 25]], 2.2),
+  cfill(16, 16, 2.3),
 ];
 files.push(['bk_anchor_off.bmp', () => render(24, BK_ANCHOR, BK_DARK)]);
 files.push(['bk_anchor_on.bmp',  () => render(24, BK_ANCHOR, BK_GOLDINK)]);
@@ -2425,6 +2440,7 @@ for (const v of tipFaceArt()) panelFiles.push(v);
 
 let count = 0;
 for (const [fname, make] of files) {
+  if (iconsOnly && !isIconSystemAsset(fname)) continue;
   const bgra = make();
   const side = Math.round(Math.sqrt(bgra.length / 4));   // all skins are square
   for (const dir of outDirs) {
@@ -2433,21 +2449,24 @@ for (const [fname, make] of files) {
   }
 }
 for (const pf of panelFiles) {
+  if (iconsOnly && !isIconSystemAsset(pf.name)) continue;
   for (const dir of outDirs) {
     writeBmp(path.join(dir, pf.name), pf.w, pf.h, pf.buf);
     count++;
   }
 }
-// Emit manifest: the EXACT runtime-reachable set. This file is the record of
-// what is live — a disk BMP outside this list is dead weight, a #resource
-// outside it embeds a ghost.
-// P-DRAW-29: the sliced wide-card body (pnl_cardWtop/mid/bot/fade.bmp) is
-// runtime-reachable but pixel-sliced offline, not drawn here — list it too, or
-// the wide cards' body is unaccounted for.
-const SLICED = ['pnl_cardWtop.bmp', 'pnl_cardWmid.bmp', 'pnl_cardWbot.bmp', 'pnl_cardWfade.bmp'];
-const manifest = [...files.map(f => f[0]), ...panelFiles.map(f => f.name), ...SLICED].sort();
-fs.writeFileSync(path.join(__dirname, 'icon-manifest.txt'),
-                 manifest.join('\n') + '\n');
-console.log('Manifest: ' + manifest.length + ' files -> tools/icon-manifest.txt');
-console.log('Generated ' + (files.length + panelFiles.length) + ' icons into:');
+if (!iconsOnly) {
+  // Emit manifest: the EXACT runtime-reachable set. This file is the record of
+  // what is live — a disk BMP outside this list is dead weight, a #resource
+  // outside it embeds a ghost.
+  // P-DRAW-29: the sliced wide-card body (pnl_cardWtop/mid/bot/fade.bmp) is
+  // runtime-reachable but pixel-sliced offline, not drawn here — list it too, or
+  // the wide cards' body is unaccounted for.
+  const SLICED = ['pnl_cardWtop.bmp', 'pnl_cardWmid.bmp', 'pnl_cardWbot.bmp', 'pnl_cardWfade.bmp'];
+  const manifest = [...files.map(f => f[0]), ...panelFiles.map(f => f.name), ...SLICED].sort();
+  fs.writeFileSync(path.join(__dirname, 'icon-manifest.txt'),
+                   manifest.join('\n') + '\n');
+  console.log('Manifest: ' + manifest.length + ' files -> tools/icon-manifest.txt');
+}
+console.log('Generated ' + count + ' icons into:');
 for (const dir of outDirs) console.log('  ' + dir);

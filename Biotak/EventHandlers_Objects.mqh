@@ -251,6 +251,10 @@ void BaseKnotEngPump()
      BaseKnotDirWitness();   // P-BK-111: the flip's record, reported on the flushed channel
 }
 
+#ifdef BTRS_TEST_HOOKS
+ulong g_btrsCalcThrottleSkips=0;
+#endif
+
 int OnCalculateHandler(const int rates_total, const int prev_calculated, const datetime &time[], const double &open[], const double &high[], const double &low[], const double &close[], const long &tick_volume[], const long &volume[], const int &spread[]) {
     static uint s_lastCPUTime = 0;
     static int s_cpuWarningCount = 0;
@@ -263,6 +267,48 @@ int OnCalculateHandler(const int rates_total, const int prev_calculated, const d
     if(IsIndicatorHidden())
     {
         return(rates_total);
+    }
+
+    static uint s_lastTickMs = 0;
+    static double s_lastPrice = 0;
+    static datetime s_lastBarTime = 0;
+    static int s_lastPeriod = -1;
+    static double s_lastCustomPrice = 0;
+
+    const uint nowMs = GetTickCount();
+    const double currentPrice = (rates_total > 0) ? close[rates_total-1] : 0;
+    const datetime currentBarTime = (rates_total > 0) ? time[rates_total-1] : (datetime)0;
+    const int currentPeriod = Period();
+    const double currentCustomPrice = g_customTHStartPrice;
+
+    double priceChangePercent = 0;
+    if(s_lastPrice > 0 && currentPrice > 0) {
+        priceChangePercent = MathAbs((currentPrice - s_lastPrice) / s_lastPrice) * 100.0;
+    }
+    const bool significantPriceChange = (priceChangePercent > 0.1);
+    const bool barsChanged = (currentBarTime != s_lastBarTime && s_lastBarTime != 0);
+    const bool isNewBar = barsChanged;
+    const bool timeframeChanged = (currentPeriod != s_lastPeriod && s_lastPeriod != -1);
+    bool customPriceChanged = false;
+    if(g_thStartPointType == TH_START_POINT_CUSTOM_PRICE) {
+        customPriceChanged = (MathAbs(currentCustomPrice - s_lastCustomPrice) > EPSILON_PRICE);
+    }
+
+    const bool tickThrottled = (nowMs - s_lastTickMs < 50 && s_lastTickMs != 0);
+    int invalidationFlags = CACHE_INV_NONE;
+    if(timeframeChanged) invalidationFlags |= CACHE_INV_TIMEFRAME;
+    if(barsChanged) invalidationFlags |= CACHE_INV_NEW_BAR;
+    if(customPriceChanged) invalidationFlags |= CACHE_INV_CUSTOM_PRICE;
+    if(invalidationFlags != CACHE_INV_NONE) {
+        ApplyCacheInvalidation(invalidationFlags, s_lastPeriod, currentPeriod, s_lastCustomPrice, currentCustomPrice);
+    }
+
+    if(rates_total > 0 && tickThrottled && !isNewBar && !g_redrawTHLevelsNeeded && g_initialized &&
+       !g_forceClearOnNextDraw && !significantPriceChange && !timeframeChanged && !customPriceChanged) {
+#ifdef BTRS_TEST_HOOKS
+        g_btrsCalcThrottleSkips++;
+#endif
+        return rates_total;
     }
 
     // PERF: Cache Bid/Ask once per tick (moved after hidden check)
@@ -297,45 +343,8 @@ int OnCalculateHandler(const int rates_total, const int prev_calculated, const d
     // UI half only — Lite compiles no renderer (P-BUILD-01).
 #ifndef BUILD_LITE
     TH3PivotMarkersUpdate();
-    TH3HitPivotForward();   // P-TH3-STEP-04: the active pattern's ladder follows its own reaction
+    TH3HitPivotForward(currentBarTime);   // P-TH3-STEP-04: the active pattern's ladder follows its own reaction
 #endif
-
-    static uint s_lastTickMs = 0;
-    static double s_lastPrice = 0;
-    static datetime s_lastBarTime = 0;
-    static int s_lastPeriod = -1;
-    static double s_lastCustomPrice = 0;
-
-    uint nowMs = GetTickCount();
-    double currentPrice = (rates_total > 0) ? close[rates_total-1] : 0;
-    datetime currentBarTime = (rates_total > 0) ? time[rates_total-1] : (datetime)0;
-    int currentPeriod = Period();
-    double currentCustomPrice = g_customTHStartPrice;
-
-    double priceChangePercent = 0;
-    if(s_lastPrice > 0 && currentPrice > 0) {
-        priceChangePercent = MathAbs((currentPrice - s_lastPrice) / s_lastPrice) * 100.0;
-    }
-    bool significantPriceChange = (priceChangePercent > 0.1);
-    bool barsChanged = (currentBarTime != s_lastBarTime && s_lastBarTime != 0);
-    bool isNewBar = barsChanged;
-    bool timeframeChanged = (currentPeriod != s_lastPeriod && s_lastPeriod != -1);
-    bool customPriceChanged = false;
-    if(g_thStartPointType == TH_START_POINT_CUSTOM_PRICE) {
-        customPriceChanged = (MathAbs(currentCustomPrice - s_lastCustomPrice) > EPSILON_PRICE);
-    }
-
-    // Tick throttle: skip redundant ticks within 50ms
-    bool tickThrottled = (nowMs - s_lastTickMs < 50 && s_lastTickMs != 0);
-
-    // Cache invalidation flags
-    int invalidationFlags = CACHE_INV_NONE;
-    if(timeframeChanged) invalidationFlags |= CACHE_INV_TIMEFRAME;
-    if(barsChanged) invalidationFlags |= CACHE_INV_NEW_BAR;
-    if(customPriceChanged) invalidationFlags |= CACHE_INV_CUSTOM_PRICE;
-    if(invalidationFlags != CACHE_INV_NONE) {
-        ApplyCacheInvalidation(invalidationFlags, s_lastPeriod, currentPeriod, s_lastCustomPrice, currentCustomPrice);
-    }
 
     // VIEWLOCK-OFF:
     //if(g_viewRestorePending) {
@@ -344,13 +353,6 @@ int OnCalculateHandler(const int rates_total, const int prev_calculated, const d
 
     if(rates_total > 0)
     {
-        // FIX: If not fully initialized, don't throttle redraws to ensure levels appear as soon as data is ready
-        if(tickThrottled && !isNewBar && !g_redrawTHLevelsNeeded && g_initialized &&
-           !g_forceClearOnNextDraw && !significantPriceChange &&
-           !timeframeChanged && !customPriceChanged) {
-            return rates_total;
-        }
-
         LogRedrawDecision(isNewBar, timeframeChanged, customPriceChanged,
                           g_redrawTHLevelsNeeded, g_forceClearOnNextDraw,
                           significantPriceChange, tickThrottled);
