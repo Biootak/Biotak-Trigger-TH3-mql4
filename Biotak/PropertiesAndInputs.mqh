@@ -412,7 +412,7 @@ input group "19) ADVANCED - HISTORY & LOG"
 input string S22 = "[19] ADVANCED / HISTORY & LOG";
 input ENUM_TIMEFRAMES inpHistoricalTimeframe = PERIOD_MN1;
 input int inpHistoricalPeriods = 0;
-input ENUM_LOG_LEVEL inpLogLevel = LOG_LEVEL_WARN;   // Minimum log level (TRACE=all, OFF=none)
+input ENUM_LOG_LEVEL inpLogLevel = LOG_LEVEL_OFF;   // Minimum log level (TRACE=all, OFF=none)
 
 // P-BK-116 (2026-10-21) — THE LINE-END INK'S OWN BASIS, AND IT LIVES AT THE END ON PURPOSE.
 // MT4 keeps an indicator's parameters BY ORDER in the chart/template, so an input inserted

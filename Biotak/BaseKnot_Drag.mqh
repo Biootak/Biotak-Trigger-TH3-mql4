@@ -1289,7 +1289,7 @@ if(shit != "" && BaseKnotFind(shit) >= 0 && !BaseKnotLocked(shit))
               // phase — the ledger that answers the next "the drag lags" with a
               // number (children/box writes vs the throttled repaint) instead of a
               // guess. One line per gesture, never per step.
-              Print("[BK] drag release sync box=", s_bkDragId, " native=", (s_bkNativeClaim ? 1 : 0),
+              _LOG_GATE_W Print("[BK] drag release sync box=", s_bkDragId, " native=", (s_bkNativeClaim ? 1 : 0),
                     " follow=", s_bkPerfPasses, " move=", (int)s_bkPerfMoveWorst, "ms paint=",
                     (int)s_bkPerfPaintWorst, "ms resize=", bkGripWas);   // diag: authoritative final
               bool painted = false;
