@@ -14050,6 +14050,46 @@ function main() {
     else
       console.log('[PASS] P-LBL-17 the TH caption sits on the topmost painted row: the offset is the block height minus one line (GetLabelLineHeight, one owner), both blocks pass it, and the old `targets ? 2 : 1` guess is gone - so TH: lands on its own values in all four switch states');
   }
+  // -- 79. P-LBL-18 (2026-12-10): THE LIVE BAR RIDES IN PARENTHESES ---------------
+  //
+  // User: «جلوی ای تی ار هر تایم مقدار کندل لایو همون تایم هم زده بشه ... داخل
+  // پرانتز جلوش برای ای تی ار». The ATR row prints an AVERAGE; the user wants the
+  // bar being built right now, per timeframe, so a 23.7 average can be read against
+  // a 14.2 live bar.
+  //
+  // What must hold, and what the inverse of each breaks:
+  //   - the live range is shift 0 of THAT timeframe (iHigh - iLow), not the chart TF
+  //   - the pips come from GetCachedPipSize (P-UI-52), the same owner the ATR figure
+  //     beside it uses, so a 2-digit symbol prints the same units
+  //   - a bar with no range yet prints NO parenthesis (an empty "()" is worse)
+  //   - both label modes (with and without the TF name) carry the suffix
+  {
+    const broken = [];
+    const la = linesOf(path.join(BIOTAK, 'Labels_A.mqh'));
+    if (!la) broken.push('Biotak/Labels_A.mqh is missing');
+    else {
+      const T = la.map(stripComment).join('\n');
+      if (!/double LiveCandlePips\(const int targetMinutes\)/.test(T))
+        broken.push('LiveCandlePips is gone - the ATR row has no live-bar figure');
+      if (!/iHigh\(Symbol\(\), tf, 0\)/.test(T) || !/iLow\(Symbol\(\), tf, 0\)/.test(T))
+        broken.push('the live range is not shift 0 of the column timeframe');
+      if (!/ENUM_TIMEFRAMES tf = CompatTF\(targetMinutes\)/.test(T))
+        broken.push('the live read does not resolve the column timeframe');
+      if (!/double pip = GetCachedPipSize\(\)/.test(T))
+        broken.push('the live range is not converted through GetCachedPipSize (P-UI-52)');
+      if (!/string liveSuffix = \(livePips > 0\.0\) \? StringFormat\(" \(%\.1f\)", livePips\) : "";/.test(T))
+        broken.push('the live suffix is not built from the live range, or an empty "()" can print');
+      const withSuffix = (T.match(/%s", timeframes\[i\], atrPips, liveSuffix\)/g) || []).length;
+      const bareSuffix = (T.match(/StringFormat\("%\.1f%s", atrPips, liveSuffix\)/g) || []).length;
+      if (withSuffix !== 1 || bareSuffix !== 1)
+        broken.push('the live suffix is missing from one of the two label modes (named ' + withSuffix + ', bare ' + bareSuffix + ')');
+    }
+    if (broken.length)
+      failures.push('P-LBL-18: ' + broken.join('; ') +
+        ' (Biotak/Labels_A.mqh) - the ATR row does not carry the live bar of its own timeframe');
+    else
+      console.log('[PASS] P-LBL-18 the ATR row carries the live bar of its own timeframe in parentheses: shift 0 of that TF, pips through GetCachedPipSize, no empty "()" when the bar has no range, and both label modes carry it');
+  }
   if (failures.length) {
     for (const f of failures) console.log(`[FAIL] ${f}`);
     console.log('');

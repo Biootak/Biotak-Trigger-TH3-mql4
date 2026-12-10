@@ -1,4 +1,4 @@
-// Labels_A.mqh - LabelFunctions.mqh split 2026-09-29: exact lines 3-1403, byte-identical, zero renames.
+﻿// Labels_A.mqh - LabelFunctions.mqh split 2026-09-29: exact lines 3-1403, byte-identical, zero renames.
 #ifndef LABELS_A_MQH
 #define LABELS_A_MQH
 
@@ -87,29 +87,21 @@ void InitATRChartLabel(const string name, ENUM_BASE_CORNER corner, ENUM_ANCHOR_P
     ObjectSetInteger(0, name, OBJPROP_HIDDEN, false);
     // P-UI-85 — THE CHART TEXT LAYER OWNS ITS RUNG (P-UI-31's ladder).
     //
-    // Everything this family draws is TEXT a human reads: the ATR columns, the
-    // TH columns, the bottom-right trade card and the countdown tag — and the
-    // ladder file has always declared exactly that rung for it
-    // (`Z_CHART_LABEL 100`, "price/level labels, view anchor, countdown tag").
-    // The family simply never WROTE it, so every one of these labels sat at
-    // ObjectCreate's default ZORDER 0 — the same rung the chart's own art uses
-    // (zones 0, level lines 1, box fills/edges 50-61) — and the winner was
-    // decided by CREATION ORDER plus whatever a given MT4 build does with
-    // OBJPROP_BACK (some builds flatten a rectangle whose FILL=false anyway —
-    // the same build quirk the zone code already documents). A drawn HTF candle
-    // or a zone edge could therefore sit on top of the ATR text, which is what
-    // the report's screenshot shows (white theme: a candle body over the
-    // top-left `M1:`/steps labels). Writing the rung here — the ONE funnel every
-    // label piece already passes through (CreateATRLabelSimple, the ATR trade
-    // pieces and CreateTRexPiece) — makes the order PROVABLE instead of
-    // incidental: text 100 is above every chart-space art rung and every box
-    // pill (<= 61), and still far below the ring menu (1004+) and the cards
-    // (1480+), which stay on top where the user asked for them.
+    // Everything this family draws is TEXT a human reads (the ATR and TH
+    // columns, the trade card, the countdown tag), and the ladder file already
+    // declared that rung for it (`Z_CHART_LABEL 100`). The family never WROTE
+    // it, so every label sat at ObjectCreate's default ZORDER 0 — the rung the
+    // chart's own art uses (zones 0, level lines 1, box fills 50-61) — and the
+    // winner was decided by CREATION ORDER plus whatever a build does with
+    // OBJPROP_BACK. A drawn HTF candle could therefore sit on top of the ATR
+    // text, which is what the report's screenshot shows. Writing the rung in
+    // the ONE funnel every label piece passes through makes the order
+    // PROVABLE: text 100 is above every chart-space art rung and every box pill
+    // (<= 61), and far below the ring (1004+) and the cards (1480+).
     //
-    // COST: one ObjectSetInteger on the CREATE path only, because that is the
-    // only place this function runs — the label family is recreated after every
-    // ClearAllLabels (relayout, TF switch, re-attach), so no steady-state frame
-    // pays for it.
+    // COST: one ObjectSetInteger on the CREATE path only, which is the only
+    // place this function runs (the family is recreated after every
+    // ClearAllLabels), so no steady-state frame pays for it.
     ObjectSetInteger(0, name, OBJPROP_ZORDER, Z_CHART_LABEL);   // P-UI-31 ladder
 }
 
@@ -267,9 +259,6 @@ bool CreateATRLabelSimple(const string objectPrefix, const string timeframeName,
 }
 
 //+------------------------------------------------------------------+
-//| Clear all labels to prevent ghosting or overlaps                |
-//+------------------------------------------------------------------+
-//+------------------------------------------------------------------+
 //| P-PERF-38g (2026-09-29): ONE PRODUCED-LIST SWEEP FOR THE `LBL_`    |
 //| NAMESPACE — the fix ClearAllLabels' own comment asked for.         |
 //|                                                                    |
@@ -284,13 +273,10 @@ bool CreateATRLabelSimple(const string objectPrefix, const string timeframeName,
 //| deletes exactly the names it wrote LAST pass and did not write now |
 //| — the per-timeframe rows of the previous TF, and nothing else.     |
 //|                                                                    |
-//| Two fences, both deliberate:                              |
+//| Two fences, both deliberate:                                       |
 //|  * `LblMark` outside an open window is DROPPED, so a label built   |
 //|    by a path that is not this pass can never enter either registry,|
-//|    and is therefore never deleted by this sweep. The fence's own   |
-//|    example used to be the level render's pip labels              |
-//|    (`CreatePipDistanceLabel`, retired by P-LBL-12, 2026-10-17) —  |
-//|    the guarantee is what mattered and it is unchanged.            |
+//|    and is therefore never deleted by this sweep (see P-LBL-12).   |
 //|  * a nested `LblSweepBegin` (a display function that clears on its |
 //|    own way out) does NOT rotate again and does NOT drop the marks  |
 //|    already made this pass.                                        |
@@ -450,32 +436,27 @@ bool CreateATRTradePiece(const string name, const string text, const color textC
 
 //+------------------------------------------------------------------+
 //| Bottom-right trade card geometry - ONE owner (P-LBL-06/07/08)    |
-//| The card is THREE rows, bottom to top: the blue `#TP1..TP4` row,  |
-//| the red `TRex / Trigger / Pricicle / Classic` row and the       |
-//| `TR|ex` brand with its live-spread superscript. Every row's Y    |
-//| AND X comes from here.                                           |
+//| THREE rows, bottom to top: the blue `#TP1..TP4` row, the red      |
+//| `TRex / Trigger / Pricicle / Classic` row, and the `TR|ex` brand  |
+//| with its live-spread superscript. Every row's Y AND X comes here. |
 //|                                                                  |
 //| Y: one PITCH between every pair, growing upward off the row that  |
 //|    owns `inpLabelsMarginBottom` (2026-09-14 user: "why are these   |
-//|    so far apart"). The first version stacked em+gap+rows*pitch,   |
-//|    which left a DOUBLE gap under the Hunter row and a single one  |
-//|    above it - a card where only one seam looks wrong.             |
+//|    so far apart"). Stacking em+gap+rows*pitch left a DOUBLE gap   |
+//|    under the Hunter row and a single one above it.                |
 //| X: every row is CENTRED on the widest row's axis (user: "TRex     |
-//|    should be in the middle"), because all three pieces are        |
-//|    ANCHOR_RIGHT_LOWER: x = rightEdge + (cardW - w)/2 puts every    |
-//|    row's centre on `rightEdge + cardW/2`. Widths are MEASURED     |
-//|    (PnlRawTextW over the raw-em owner), never guessed: the old    |
-//|    brand pair placed `TR` at `2.0 * brandSize * 0.7` px, which is |
-//|    ~2 px short of `ex` at 96 DPI and ~12 px short at 144 DPI - the |
-//|    letters read as one blob (user: "why is TRex stuck together"). |
+//|    should be in the middle"): all three are ANCHOR_RIGHT_LOWER, so |
+//|    x = rightEdge + (cardW - w)/2 centres each on `rightEdge +      |
+//|    cardW/2`. Widths are MEASURED (PnlRawTextW), never guessed -    |
+//|    the old `2.0 * brandSize * 0.7` was ~2 px short of `ex` at 96   |
+//|    DPI and ~12 px at 144, so the letters read as one blob.         |
 //| The row count is the INPUT (`inpTrexStampGapRows`), clamped twice: |
 //| the user bound, then the chart's own height, so no input can park  |
-//| the card off the top edge. The same three-input story owns the     |
-//| card's HEIGHT off the floor: `inpLabelsMarginBottom` (its floor,    |
-//| 8 px by default - 2026-09-14 user: "it sits too far from the        |
-//| bottom"), the row count and the seam, each with its own named bound.|
-//| Both clamps are named constants so the  |
-//| audit can read them instead of trusting a comment.                |
+//| the card off the top edge. The card's HEIGHT off the floor is the  |
+//| same story: `inpLabelsMarginBottom` (8 px by default - 2026-09-14  |
+//| user: "it sits too far from the bottom"), the row count and the    |
+//| seam, each with its own named bound so the audit reads constants   |
+//| instead of trusting a comment.                                    |
 //+------------------------------------------------------------------+
 struct STrexCardLayout {
    bool showTP, showSL;           // which rows this pass actually DRAWS
@@ -833,6 +814,25 @@ bool DisplayTRexTitleBlock(const string labelPrefix, const STrexCardLayout &L,
     return true;
 }
 
+//--- P-LBL-18 (2026-12-10, user: «جلوی ای تی ار هر تایم مقدار کندل لایو همون تایم هم
+//--- زده بشه ... داخل پرانتز جلوش») — THE LIVE BAR OF THAT TIMEFRAME, IN PIPS. Shift 0
+//--- of THAT timeframe is the bar in progress, so `iHigh - iLow` is its range so far and
+//--- it grows tick by tick — the number to read a 23.7 average against. Pips through
+//--- `GetCachedPipSize` (P-UI-52), the same owner the ATR figure beside it uses. No bar
+//--- yet (weekend gap, no history) answers 0.0 and the caller prints no parenthesis: an
+//--- empty "()" is worse than none. COST: two reads per column, on the pass that already
+//--- reads that column's ATR. No new loop, no new cache.
+double LiveCandlePips(const int targetMinutes) {
+   if(targetMinutes <= 0) return 0.0;
+   ENUM_TIMEFRAMES tf = CompatTF(targetMinutes);
+   double hi = iHigh(Symbol(), tf, 0);
+   double lo = iLow(Symbol(), tf, 0);
+   if(!IsValidPrice(hi, EPSILON_PRICE) || !IsValidPrice(lo, EPSILON_PRICE)) return 0.0;
+   if(IsLess(hi, lo, EPSILON_PRICE)) return 0.0;
+   double pip = GetCachedPipSize();
+   if(IsZero(pip, EPSILON_PRICE)) return 0.0;
+   return NormalizeDouble((hi - lo) / pip, 1);
+}
 void DisplayATRLabels(const string objectPrefix) {
     if(!g_atrLabelsVisible) {
         ClearAllLabels(objectPrefix);
@@ -862,15 +862,12 @@ void DisplayATRLabels(const string objectPrefix) {
     int startXPos = inpLabelsMarginLeft;
     int lineGap = rowSpacing;
     int singleLineHeight = inpFontSize + lineGap;
-    // P-UI-43 (2026-09-13, "the ATR labels drifted away from the ceiling"): the ATR block is the
-    // ONLY top-side section of a pass, so it OPENS the top side and therefore owns
-    // `inpLabelsMarginTop`. The position used to be `margin + g_currentLabelYOffset`,
-    // i.e. it trusted the stacking state a previous pass left behind - and with a
-    // stale offset the whole block landed one section-slot lower (3 rows x
-    // (fontSize + rowGap) + inpSectionGap = 108px at the defaults), which reads as
-    // "the ATR labels drifted away from the ceiling". Nothing below loses its place:
-    // the increment at the end of this function still feeds every later top-side
-    // consumer (`g_modeLabelYOffset` -> the overlay labels). Cost: one int write.
+    // P-UI-43 (2026-09-13, "the ATR labels drifted away from the ceiling"): the ATR block
+    // is the ONLY top-side section of a pass, so it OPENS the top side and owns
+    // `inpLabelsMarginTop`. It used to trust the offset a previous pass left behind, and
+    // a stale one landed the whole block a section-slot lower (3 rows x (fontSize +
+    // rowGap) + inpSectionGap = 108px at the defaults). The increment at the end still
+    // feeds every later top-side consumer (`g_modeLabelYOffset`). Cost: one int write.
     g_currentLabelYOffset = 0;
     int titleYPos = inpLabelsMarginTop + g_currentLabelYOffset;
     int startYPos = isVerticalLayout ? (titleYPos + singleLineHeight) : titleYPos;
@@ -913,9 +910,12 @@ void DisplayATRLabels(const string objectPrefix) {
         double atrPips = NormalizeDouble(atrValue / pipSize, 1);
         color labelColor = STANDARD_COLORS[i];
     
+        // P-LBL-18: the ATR figure, then the live bar of the SAME timeframe in parentheses.
+        double livePips = LiveCandlePips(tfMinutes[i]);
+        string liveSuffix = (livePips > 0.0) ? StringFormat(" (%.1f)", livePips) : "";
         string mainText = inpShowTimeframeInLabels ?
-            StringFormat("%s: %.1f", timeframes[i], atrPips) :
-            DoubleToString(atrPips, 1);
+            StringFormat("%s: %.1f%s", timeframes[i], atrPips, liveSuffix) :
+            StringFormat("%.1f%s", atrPips, liveSuffix);
         string stepsText = StringFormat("(%.1f - %.1f - %.1f)", atrPips * 1.5, atrPips * 1.75, atrPips * 2.0);
         string targetsText = StringFormat("%.0f - %.0f - %.0f", MathFloor(atrPips * 3.0), MathFloor(atrPips * 5.0), MathFloor(atrPips * 15.0));
         int labelWidth = GetLabelBlockWidth(mainText, stepsText, targetsText, inpShowATRTargets, inpShowATRSteps);

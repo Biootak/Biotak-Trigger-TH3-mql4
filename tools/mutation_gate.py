@@ -8315,6 +8315,19 @@ MUTATIONS = [
         "find": "ObjectSetInteger(0, thTitleObjName, OBJPROP_YDISTANCE, titleYPos + blockLineHeight - singleLineHeight);",
         "replace": "ObjectSetInteger(0, thTitleObjName, OBJPROP_YDISTANCE, titleYPos + (inpShowTHTargets ? singleLineHeight * 2 : singleLineHeight));",
         "expect": "the old `targets ? 2 : 1` offset is back",
+    },
+    #--- P-LBL-18 (2026-12-10) — THE LIVE BAR OF THE COLUMN'S OWN TIMEFRAME. Shift 1
+    #--- is the PREVIOUS bar, so a mutation that reads it prints a closed bar as if it
+    #--- were the one being built - the exact number the user did not ask for.
+    {
+        "id": "P-LBL-18",
+        "gate": "regression",
+        "rule": "the ATR row carries the live bar of its own timeframe",
+        "what": "the live range reads the PREVIOUS bar instead of the one being built",
+        "file": "Biotak/Labels_A.mqh",
+        "find": "   double hi = iHigh(Symbol(), tf, 0);",
+        "replace": "   double hi = iHigh(Symbol(), tf, 1);",
+        "expect": "the live range is not shift 0 of the column timeframe",
     },]
 
 #--- the register's own entries, so "no mutation yet" is a NUMBER and not a feeling.
