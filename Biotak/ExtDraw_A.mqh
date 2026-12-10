@@ -826,7 +826,7 @@ double GetTimeframeTHForPeriod(const ENUM_TIMEFRAMES period) {
 //|                  Sub (1/4      -                )                |
 //+------------------------------------------------------------------+
 ENUM_TIMEFRAMES GetSubTimeframe() {
-    int currentMinutes = Period();
+    int currentMinutes = GetEffectiveTimeframe();
     int subMinutes = currentMinutes / 4;
     
     // SAFETY: Minimum is M1
@@ -865,7 +865,7 @@ ENUM_TIMEFRAMES GetTimeframeByType(const ENUM_COMBO_TIMEFRAME_TYPE tfType) {
         #ifdef ENABLE_DEBUG_LOGS
         Print("  GetTimeframeByType: Invalid tfType=", tfType, ", using current period");
         #endif
-        return CompatTF(Period());  // GOLD FIX: Use Period() instead of PERIOD_CURRENT (0)
+        return CompatTF(GetEffectiveTimeframe());  // GOLD FIX: Use Period() instead of PERIOD_CURRENT (0)
     }
     
     ENUM_TIMEFRAMES result;
@@ -874,7 +874,7 @@ ENUM_TIMEFRAMES GetTimeframeByType(const ENUM_COMBO_TIMEFRAME_TYPE tfType) {
         case COMBO_TF_SUB:
             // User Request: Sub = 2 Fractals Lower (Current / 16)
             {
-                int currentMinutes = Period();
+                int currentMinutes = GetEffectiveTimeframe();
                 int subMinutes = currentMinutes / 16;
                 if(subMinutes < 1) subMinutes = 1;
                 
@@ -898,7 +898,7 @@ ENUM_TIMEFRAMES GetTimeframeByType(const ENUM_COMBO_TIMEFRAME_TYPE tfType) {
 
         case COMBO_TF_PATTERN:
             // User Request: Pattern = Current Timeframe
-            result = CompatTF(Period());
+            result = CompatTF(GetEffectiveTimeframe());
             break;
 
         case COMBO_TF_STRUCTURE:
@@ -910,7 +910,7 @@ ENUM_TIMEFRAMES GetTimeframeByType(const ENUM_COMBO_TIMEFRAME_TYPE tfType) {
             #ifdef ENABLE_DEBUG_LOGS
             Print("   GetTimeframeByType: Unexpected tfType=", tfType, ", using current period");
             #endif
-            result = CompatTF(Period());
+            result = CompatTF(GetEffectiveTimeframe());
             break;
     }
     
@@ -919,7 +919,7 @@ ENUM_TIMEFRAMES GetTimeframeByType(const ENUM_COMBO_TIMEFRAME_TYPE tfType) {
         #ifdef ENABLE_DEBUG_LOGS
         Print("  GetTimeframeByType: Invalid result=", result, " for tfType=", tfType);
         #endif
-        return CompatTF(Period());  // GOLD FIX: Use Period() instead of PERIOD_CURRENT (0)
+        return CompatTF(GetEffectiveTimeframe());  // GOLD FIX: Use Period() instead of PERIOD_CURRENT (0)
     }
     
     return result;
@@ -1213,7 +1213,7 @@ double ApplyComboOperation(const double value1, const double value2,
 }
 
 ENUM_TIMEFRAMES GetPatternTimeframe() {
-    int currentMinutes = Period();
+    int currentMinutes = GetEffectiveTimeframe();
     int patternMinutes = currentMinutes * 4;
     
     // SAFETY: Clamp to valid range
@@ -1245,7 +1245,7 @@ ENUM_TIMEFRAMES GetPatternTimeframe() {
 //| FIXED: Proper bounds checking and logging                        |
 //+------------------------------------------------------------------+
 ENUM_TIMEFRAMES GetStructureTimeframe() {
-    int currentMinutes = Period();
+    int currentMinutes = GetEffectiveTimeframe();
     int structureMinutes = currentMinutes * 16;
     
     // SAFETY: Clamp to valid range

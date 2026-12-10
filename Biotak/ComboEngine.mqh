@@ -72,7 +72,7 @@ void SetComboComponent(SComboComponent &comp,
 //+------------------------------------------------------------------+
 double GetComboComponentTHPercentageEx(const ENUM_COMBO_TIMEFRAME_TYPE tf, const bool continuous)
 {
-    int currentMinutes = Period();
+    int currentMinutes = GetEffectiveTimeframe();
     if(currentMinutes <= 0) return 0;
 
     // Only the "below" components (Sub = /16, Trigger = /4) can land in
