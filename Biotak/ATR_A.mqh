@@ -385,7 +385,11 @@ double CalculateHybridATR(const int currentMinutes, const int targetMinutes) {
     }
     
     // Calculate weighted ATR for current timeframe (unlocked for consistent scaling)
-    double currentATR = CalculateWeightedATR(CompatTF(Period()));
+    // P-TF-LOCK-READ (2026-12-10): "current" is the LOCKED one when the lock is
+    // live. `Period()` here was the one raw read left in a function whose own
+    // callers pass `GetCurrentTimeframeMinutes()` as `currentMinutes` - so the
+    // two halves of the same ratio disagreed under a lock.
+    double currentATR = CalculateWeightedATR(CompatTF(GetEffectiveTimeframe()));
     
     // AUDIT FIX: Use IsZero for comparison
     if(IsZero(currentATR, EPSILON_PRICE)) {
@@ -435,7 +439,11 @@ double CalculateHybridATR(const int currentMinutes, const int targetMinutes) {
 //| AUDIT FIX: Added validation for Period()                         |
 //+------------------------------------------------------------------+
 int GetCurrentTimeframeMinutes() {
-    int period = Period();
+    // P-TF-LOCK-READ (2026-12-10): the same one owner as every other reader.
+    // This read `Period()` raw, so under a live lock the minutes answered the
+    // NEW chart period and the ATR/step arithmetic that consumes them (the
+    // hybrid fallback at :648, ATR_B's own test) moved off the pinned one.
+    int period = GetEffectiveTimeframe();
     
     // AUDIT FIX: Validate period
     if(period <= 0) {

@@ -720,7 +720,15 @@ bool IsTriggerLevelsEnabled() {
 //|                                                                  |
 //+------------------------------------------------------------------+
 string GetCurrentFractalTimeframe() {
-    int minutes = Period();
+    // P-TF-LOCK-READ (2026-12-10): THE LOCK IS THE CHART'S TIMEFRAME HERE TOO.
+    // The user: «تایم که عوض میکنم همون میشه سطوح ها که قفل شده تایم پایین
+    // همون مال خودش میاره». This read `Period()` raw, so with the lock ON the
+    // ladder's own TH came from the NEW chart period while every other reader
+    // (GetCurrentTimeframe, GetTimeframeTH, GetEffectiveTimeframe) honoured the
+    // pinned one - two answers for one question, and the pinned levels moved.
+    // `GetEffectiveTimeframe()` is the ONE owner of "which period is this chart
+    // working on": locked period when the lock is live, chart period otherwise.
+    int minutes = GetEffectiveTimeframe();
     
     // Map standard timeframes to fractal strings
     if(minutes == 1) return "M1";
