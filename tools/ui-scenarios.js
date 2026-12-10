@@ -202,7 +202,8 @@ const SURFACES = [
       S06: S('BaseKnotSyncBadges', 'Biotak/BaseKnot_Drag.mqh', 'if(id == CHARTEVENT_CHART_CHANGE)'),
       S07: S('BaseKnotSyncBadges', 'Biotak/BaseKnot_Drag.mqh', 'void BaseKnotSyncBadges()'),
       S08: S('BaseKnotOnDeinit', 'Biotak/EventHandlers_Deinit.mqh', 'BaseKnotOnDeinit(reason)'),
-      S09: null,   // OPEN: a deleted box is the router's cascade; the knot has no delete door of its own
+      S09: S('BaseKnotDelete', 'Biotak/EventHandlers_Router.mqh', 'BaseKnotOnChartEvent(id, lparam, dparam, sparam)',
+             { file: 'Biotak/EventHandlers.mqh', text: 'BaseKnotOnChartEvent(id, lparam, dparam, sparam)' }),   // the box's OBJECT_DELETE branch (BaseKnot_Drag:1098) cascades in that event; was OPEN with a stale comment
       S10: NA,
       S11: S('BaseKnotBoxAtPx', 'Biotak/BaseKnot_Drag.mqh', 'BaseKnotBoxAtPx('),
       S12: NA,
