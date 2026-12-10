@@ -343,7 +343,13 @@ int VisibilityShowAllCached(const bool atrShouldShow, const bool showAtrTargets,
             if(!atrShouldShow) {
                 ObjectSetInteger(0, nm, OBJPROP_TIMEFRAMES, OBJ_NO_PERIODS);
             } else {
-                if(StringFind(nm, "ATR_Targets_") >= 0 && !showAtrTargets)
+                // P-LBL-24 (2026-12-10): the STEP row answers its own flag here too.
+                // P-LBL-16 wired `showAtrSteps` into the legacy scan (line 218) and
+                // into both signatures, but missed this cached branch, so the F-show
+                // walk unmasked ATR_Steps_* while its switch said OFF — the legacy
+                // tail below re-masked it, which is the only reason the picture was
+                // right; a second writer with narrower inputs is the defect either way.
+                if((StringFind(nm, "ATR_Targets_") >= 0 && !showAtrTargets) || (StringFind(nm, "ATR_Steps_") >= 0 && !showAtrSteps))
                     ObjectSetInteger(0, nm, OBJPROP_TIMEFRAMES, OBJ_NO_PERIODS);
                 else
                     ObjectSetInteger(0, nm, OBJPROP_TIMEFRAMES, OBJ_ALL_PERIODS);

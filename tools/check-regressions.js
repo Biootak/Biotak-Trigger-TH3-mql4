@@ -13939,6 +13939,16 @@ function main() {
         if (/static bool g_th3Steps|static bool g_stepRowVisible/.test(src))
           broken.push('Biotak/' + f2 + ' declares a second step switch — one row, one flag');
       }
+      // 6. P-LBL-24 (2026-12-10): BOTH F-show walks judge the step row by its flag.
+      // P-LBL-16 wired showAtrSteps into the legacy scan and both signatures but
+      // missed the cached branch, which kept unmasking ATR_Steps_* while OFF (the
+      // legacy tail re-masked it, so the picture survived — a second writer with
+      // narrower inputs is the defect either way).
+      const vm16 = linesOf(path.join(BIOTAK, 'VisibilityManager.mqh'));
+      const cachedWalk = vm16 ? bodyOf(vm16, 'int VisibilityShowAllCached(') : null;
+      if (!cachedWalk) broken.push('VisibilityShowAllCached is gone — the F-show walk has no home');
+      else if (!/StringFind\(nm, "ATR_Steps_"\) >= 0 && !showAtrSteps/.test(cachedWalk.text))
+        broken.push('the cached F-show walk no longer masks ATR_Steps_ from showAtrSteps — the step row comes back while its switch says OFF (P-LBL-24)');
     }
     if (broken.length)
       failures.push('P-LBL-16: ' + broken.join('; ') +

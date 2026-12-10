@@ -899,6 +899,25 @@ int LabelBlockBaseY(const int side, const int stackOffset) {
 int LabelCaptionRowY(const int titleYPos, const int blockLineHeight, const int singleLineHeight) {
    return titleYPos + blockLineHeight - singleLineHeight;
 }
+//--- P-LBL-24 (2026-12-10) witness channel: `DrawStripDiagEmit` is macro-nopped in
+//--- production (DiagGate.mqh:73), so the label passes own the FibPen precedent's
+//--- direct flushed writer (FibPen.mqh:784) under a label name. One line per label
+//--- pass, never per tick: the pass that moved the block is the pass that names it.
+#ifdef DEBUG_BUILD
+#define LblDiagEmit(_line) DrawStripDiagEmit(_line)
+#else
+void LblDiagFlush(const string line)
+{
+   static int handle = INVALID_HANDLE;
+   if(handle == INVALID_HANDLE)
+      handle = FileOpen("biotak_diag_" + Symbol() + "_" + IntegerToString(ChartID()) + ".txt",
+                        FILE_WRITE | FILE_TXT | FILE_ANSI | FILE_SHARE_READ);
+   if(handle == INVALID_HANDLE) return;
+   FileWrite(handle, line);
+   FileFlush(handle);
+}
+#define LblDiagEmit(_line) LblDiagFlush(_line)
+#endif
 void DisplayATRLabels(const string objectPrefix) {
     if(!g_atrLabelsVisible) {
         ClearAllLabels(objectPrefix);
@@ -1003,7 +1022,23 @@ void DisplayATRLabels(const string objectPrefix) {
         }
         renderedCount++;
     }
-    
+
+    //--- P-LBL-24 witness: side/stack/flags as THIS pass read them, plus the first
+    //--- column's own read-back (Y/corner/mask). A switch pass (relayout=0, entered
+    //--- on !g_calculatedOnce) and a toggle pass (relayout=1) must name the same
+    //--- numbers; the first line that disagrees is the displaced seat's owner.
+    if(renderedCount > 0)
+    {
+        string probeNm = labelPrefix + "ATR_M1";
+        LblDiagEmit("[P-LBL-SW] fam=ATR side=" + IntegerToString(blockSide) +
+                    " stack=" + IntegerToString(stackOffset) + " titleY=" + IntegerToString(titleYPos) +
+                    " tgt=" + IntegerToString(inpShowATRTargets ? 1 : 0) + " stp=" + IntegerToString(inpShowATRSteps ? 1 : 0) +
+                    " lh=" + IntegerToString(lineHeight) + " relayout=" + IntegerToString(g_labelsRelayoutNeeded ? 1 : 0) +
+                    " y1=" + IntegerToString((int)ObjectGetInteger(0, probeNm, OBJPROP_YDISTANCE)) +
+                    " corner1=" + IntegerToString((int)ObjectGetInteger(0, probeNm, OBJPROP_CORNER)) +
+                    " tf1=" + IntegerToString((int)ObjectGetInteger(0, probeNm, OBJPROP_TIMEFRAMES)));
+    }
+
     // P-LBL-19: the height goes to the offset of the SIDE this block stood on, so a
     // block that moved to the bottom feeds the bottom stack and the top stays free.
     if(renderedCount > 0) {

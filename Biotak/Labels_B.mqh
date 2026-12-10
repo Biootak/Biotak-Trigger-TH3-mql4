@@ -464,6 +464,21 @@ void DisplayFractalTHs(const string objectPrefix, const double dailyPriceForTH, 
         }
     }
 
+    //--- P-LBL-24 witness: same shape as the ATR block's line (Labels_A), one per
+    //--- pass. mode names which of the two TH blocks painted.
+    if(painted > 0)
+    {
+        string probeNm = labelPrefix + "TH_M1";
+        LblDiagEmit("[P-LBL-SW] fam=TH mode=" + IntegerToString(g_thLabelsMode) +
+                    " side=" + IntegerToString(blockSide) +
+                    " stack=" + IntegerToString(stackOffset) + " titleY=" + IntegerToString(titleYPos) +
+                    " tgt=" + IntegerToString(inpShowTHTargets ? 1 : 0) + " stp=" + IntegerToString(inpShowTHSteps ? 1 : 0) +
+                    " lh=" + IntegerToString(lineHeight) + " relayout=" + IntegerToString(g_labelsRelayoutNeeded ? 1 : 0) +
+                    " y1=" + IntegerToString((int)ObjectGetInteger(0, probeNm, OBJPROP_YDISTANCE)) +
+                    " corner1=" + IntegerToString((int)ObjectGetInteger(0, probeNm, OBJPROP_CORNER)) +
+                    " tf1=" + IntegerToString((int)ObjectGetInteger(0, probeNm, OBJPROP_TIMEFRAMES)));
+    }
+
     // P-UI-43: a section owns a slot in the bottom stack ONLY when it painted a
     // column. This increment used to run unconditionally, so a section whose every
     // CreateTHLabel failed (chart object limit / transient create failure) still
@@ -560,6 +575,21 @@ void DisplayStandardTHs(const string objectPrefix, const double dailyPriceForTH,
             painted++;
             currentXPos += labelWidth + xStep;
         }
+    }
+
+    //--- P-LBL-24 witness: same shape as the ATR block's line (Labels_A), one per
+    //--- pass. mode names which of the two TH blocks painted.
+    if(painted > 0)
+    {
+        string probeNm = labelPrefix + "TH_M1";
+        LblDiagEmit("[P-LBL-SW] fam=TH mode=" + IntegerToString(g_thLabelsMode) +
+                    " side=" + IntegerToString(blockSide) +
+                    " stack=" + IntegerToString(stackOffset) + " titleY=" + IntegerToString(titleYPos) +
+                    " tgt=" + IntegerToString(inpShowTHTargets ? 1 : 0) + " stp=" + IntegerToString(inpShowTHSteps ? 1 : 0) +
+                    " lh=" + IntegerToString(lineHeight) + " relayout=" + IntegerToString(g_labelsRelayoutNeeded ? 1 : 0) +
+                    " y1=" + IntegerToString((int)ObjectGetInteger(0, probeNm, OBJPROP_YDISTANCE)) +
+                    " corner1=" + IntegerToString((int)ObjectGetInteger(0, probeNm, OBJPROP_CORNER)) +
+                    " tf1=" + IntegerToString((int)ObjectGetInteger(0, probeNm, OBJPROP_TIMEFRAMES)));
     }
 
     // P-UI-43: a section owns a slot in the bottom stack ONLY when it painted a

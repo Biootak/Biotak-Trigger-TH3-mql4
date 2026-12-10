@@ -8290,6 +8290,20 @@ MUTATIONS = [
         "replace": "long stepsTF = tf;   # MUTATION: the step row rides the value row",
         "expect": "rides the value row again",
     },
+    #--- P-LBL-24 (2026-12-10) — THE CACHED F-SHOW WALK JUDGES THE STEP ROW TOO.
+    #--- P-LBL-16 wired showAtrSteps into the legacy scan and both signatures but
+    #--- missed VisibilityShowAllCached's own branch, which kept unmasking
+    #--- ATR_Steps_* while the switch said OFF. Dropping the clause must fail.
+    {
+        "id": "P-LBL-24",
+        "gate": "regression",
+        "rule": "the cached F-show walk masks the step row from its own flag",
+        "what": "the cached F-show walk unmasks ATR_Steps_ while its switch says OFF - the step row comes back",
+        "file": "Biotak/VisibilityManager.mqh",
+        "find": "if((StringFind(nm, \"ATR_Targets_\") >= 0 && !showAtrTargets) || (StringFind(nm, \"ATR_Steps_\") >= 0 && !showAtrSteps))",
+        "replace": "if(StringFind(nm, \"ATR_Targets_\") >= 0 && !showAtrTargets)   // MUTATION: the step clause is dropped",
+        "expect": "the step row comes back while its switch says OFF (P-LBL-24)",
+    },
     #--- P-LBL-15 (2026-12-10) — THE TH AND ATR COLUMNS START OFF. The saved per-chart
     #--- state is re-applied on every attach, so a chart once ON came back ON for ever.
     #--- Deleting the key but leaving the mirror is the half-fix: the mirror keeps painting.
