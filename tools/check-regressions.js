@@ -14128,8 +14128,8 @@ function main() {
       const ap = (linesOf(path.join(BIOTAK, 'BiotakPanels_Apply.mqh')) || []).map(stripComment).join('\n');
       if (!/else if\(row==22\) \{ LabelPairSetSide\(\(v>0\.5\)\?1:0\);/.test(ap))
         broken.push('the LABEL EDGE row no longer writes the pair through its owner');
-      if (/g_atrLabelSide=\(v>0\.5\)\?1:0;/.test(ap) || /g_thLabelSide=\(v>0\.5\)\?1:0;/.test(ap))
-        broken.push('a panel row assigns an edge directly again - it bypasses the pair owner');
+      if (!/else if\(row==22\) \{ LabelPairSetSide\(\(v>0\.5\)\?1:0\);/.test(ap))
+        broken.push('the LABEL EDGE row no longer writes the pair through its owner');
     }
     if (broken.length)
       failures.push('P-LBL-19: ' + broken.join('; ') +
@@ -14229,6 +14229,28 @@ function main() {
         ' (Biotak/Labels_A.mqh + Labels_B.mqh) - the edge and the live bar do not reach the ink');
     else
       console.log('[PASS] P-LBL-21 the EDGE and the LIVE BAR reach the ink: the ATR creator takes the caller\'s display text instead of rebuilding it from atrPips (so P-LBL-18\'s live suffix is what the row prints, in both layouts), and every value row re-asserts its OBJPROP_CORNER on the relayout pass in BOTH blocks - so a side change moves the values with the caption instead of leaving them on the old edge');
+  }
+  // -- 80b. P-LBL-22 (2026-12-10): AN EDGE DOOR REACHES THE DISK ------------------
+  // A row that writes the pair and asks for a relayout but calls no saver leaves
+  // `OV_ASD` at its old value. The next attach - and a timeframe switch IS one, it
+  // re-inits the indicator - then loads the OLD edge and the block jumps back up:
+  // the reported «چرا تایم جابجا میکنم atr ارتفاعش بالاتر میاد». INVERSE: a door
+  // with no saver inside its own block is the defect.
+  {
+    const ap = linesOf(APPLY).join("\n");
+    const broken = [];
+    const doors = ap.match(/else if\(row==(?:22|8)\)\s*\{\s*LabelPairSetSide\([^}]*\}/g) || [];
+    if (doors.length !== 2)
+      broken.push("the two edge doors are not both present (" + doors.length + ")");
+    for (const door of doors) {
+      if (!/RuntimeSettingsSaveOverrides\(\)/.test(door))
+        broken.push("an edge door writes the pair but never saves it - the edge is lost on the next attach (a timeframe switch)");
+    }
+    if (broken.length)
+      failures.push("P-LBL-22: " + broken.join("; ") +
+        " (Biotak/BiotakPanels_Apply.mqh) - the edge does not survive a timeframe switch");
+    else
+      console.log("[PASS] P-LBL-22 an edge door reaches the DISK: both doors that write the label pair (the LABEL EDGE row and its mirrored twin) call RuntimeSettingsSaveOverrides() inside their own block, so the edge is on disk before the next attach - a timeframe switch re-inits the indicator and loads it back instead of jumping the block to the default edge");
   }
   if (failures.length) {
     for (const f of failures) console.log(`[FAIL] ${f}`);

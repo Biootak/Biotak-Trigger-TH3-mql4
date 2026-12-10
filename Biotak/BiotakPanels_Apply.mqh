@@ -742,7 +742,16 @@ int PnlApplySet(const int item,const int row,const double v)
          // P-LBL-19: the EDGE. The block that stands on an edge OPENS it, so the
          // relayout is the whole change — no margin is written, and the block that
          // left the other edge leaves no gap behind it.
-         else if(row==22) { LabelPairSetSide((v>0.5)?1:0);   // P-LBL-20: the ONE door — TH follows
+         else if(row==22) { LabelPairSetSide((v>0.5)?1:0);   // P-LBL-20: the ONE door - TH follows
+                            // P-LBL-22: AND IT REACHES THE DISK. This row wrote the
+                            // pair and asked for a relayout, but called no saver - so
+                            // `OV_ASD` kept its OLD value, and the next attach (a
+                            // timeframe switch re-inits the indicator) loaded the old
+                            // edge and the block jumped back up: the reported
+                            // «چرا تایم جابجا میکنم atr ارتفاعش بالاتر میاد». A switch
+                            // is ONE event, never a drag, so it takes the immediate
+                            // write every other switch takes (P-SESS-34 rule).
+                            RuntimeSettingsSaveOverrides();
                             g_labelsRelayoutNeeded=true; flags=REFRESH_ALL; }
          else if(row==6)  { g_showATRTradeLabels=(v>0.5);
                             string opC=GetLevelObjectPrefix();
@@ -864,6 +873,7 @@ int PnlApplySet(const int item,const int row,const double v)
          // P-LBL-19: the TH block's EDGE, same rule as the ATR one above — the block
          // that stands on an edge opens it, so the relayout is the whole change.
          else if(row==8)  { LabelPairSetSide((v>0.5)?0:1);   // P-LBL-20: the retired row still answers, mirrored
+                            RuntimeSettingsSaveOverrides();   // P-LBL-22: same disk write as the pair row
                             g_labelsRelayoutNeeded=true; flags=REFRESH_ALL; }
          // P-TH-01: row 4 (MARGIN BOTTOM) is spelled out rather than left to the
          // trailing `else` below, because the wiring audit reads the trailing

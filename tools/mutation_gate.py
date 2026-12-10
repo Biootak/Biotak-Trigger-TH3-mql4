@@ -8350,6 +8350,16 @@ MUTATIONS = [
         "replace": "    if(mainCreated) {   // MUTATION: the corner is written at birth only",
         "expect": "the TH corner is written only at birth for mainObjName",
     },
+    {
+        "id": "P-LBL-22",
+        "gate": "regression",
+        "rule": "an edge door reaches the disk, not only the relayout",
+        "what": "the mirrored edge door writes the pair and asks for a relayout but never saves it - the edge is lost on the next attach (a timeframe switch), the reported «چرا تایم جابجا میکنم atr ارتفاعش بالاتر میاد»",
+        "file": "Biotak/BiotakPanels_Apply.mqh",
+        "find": "                            RuntimeSettingsSaveOverrides();   // P-LBL-22: same disk write as the pair row",
+        "replace": "                            // MUTATION: the door never reaches the disk",
+        "expect": "an edge door writes the pair but never saves it",
+    },
     #--- P-LBL-18 (2026-12-10) — THE LIVE BAR OF THE COLUMN'S OWN TIMEFRAME. Shift 1
     #--- is the PREVIOUS bar, so a mutation that reads it prints a closed bar as if it
     #--- were the one being built - the exact number the user did not ask for.
