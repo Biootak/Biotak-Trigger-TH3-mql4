@@ -748,6 +748,19 @@ int OnInitHandler() {
     // it. The branch's own cost is one prefix test per foreign create, which is
     // exactly what the flag limits it to — our own objects never reach it.
     ChartSetInteger(0, CHART_EVENT_OBJECT_CREATE, true);
+    // P-EXT-02 (2026-12-10, ported from the MT5 tree): A CHART PROPERTY WE TURN
+    // OFF IS HANDED BACK. The ladder wants no grid, and the line below is how it
+    // gets one - but a REMOVE never put the user's grid back, so the chart kept
+    // OUR look after our code was gone. MEASURED before this fix: CHART_SHOW_GRID
+    // had exactly ONE writer in the whole MT4 tree (this line) and no reader, so
+    // the bit could never be restored. The value the chart had is remembered once
+    // per chart; the REMOVE branch of the teardown restores it (see P-EXT-02
+    // there). Cost: one GlobalVariableCheck per attach, zero per frame.
+    {
+        string gridWasKey = "Biotak_GridWasOn_" + GetCachedChartIdStr();
+        if(!GlobalVariableCheck(gridWasKey))
+            GlobalVariableSet(gridWasKey, (ChartGetInteger(0, CHART_SHOW_GRID) != 0) ? 1.0 : 0.0);
+    }
     ChartSetInteger(0, CHART_SHOW_GRID, false);
     // 250 ms cadence (not 1 s): hold-to-open polling + hint pumps stay
     // responsive on tick-less charts (weekends). Every OnTimer callee is

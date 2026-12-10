@@ -645,7 +645,16 @@ bool LegMeasureMouseMove(int mx, int my, const string buttons)
         // قرمز؟» before the release, from the same two prices the committed leg
         // will hold, so what the hand is drawing is what the eye is reading.
         color preCol = LegInkFor(g_legSess.t1, g_legSess.p1, curT, curP);   // P-TH3-LEG-02: preview wears the commit's own rule
-        if(ObjectFind(0, "LM_prev_Line") < 0) {
+        // P-EXT-03 (2026-12-10): THE PREVIEW'S NAME IS FIXED AND OUTSIDE EVERY
+        // PREFIX, so `ObjectFind` answers for the WHOLE CHART. A second indicator
+        // that happens to own a `LM_prev_Line` (the name is generic enough that a
+        // leg-measure tool of someone else's can) was found here, and the branch
+        // below then MOVED their line on every mouse-move of our drag - we edited a
+        // foreign object and never created one. The type is the ownership proof we
+        // have: ours is always OBJ_TREND. Anything else is not ours to touch.
+        bool preForeign = (ObjectFind(0, "LM_prev_Line") >= 0 &&
+                           (ENUM_OBJECT)ObjectGetInteger(0, "LM_prev_Line", OBJPROP_TYPE) != OBJ_TREND);
+        if(ObjectFind(0, "LM_prev_Line") < 0 || preForeign) {
             if(ObjectCreate(0, "LM_prev_Line", OBJ_TREND, 0,
                             g_legSess.t1, g_legSess.p1, curT, curP)) {
                 ObjectSetInteger(0, "LM_prev_Line", OBJPROP_COLOR,     preCol);

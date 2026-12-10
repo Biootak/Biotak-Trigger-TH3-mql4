@@ -220,6 +220,20 @@ void OnDeinitHandler(const int reason) {
         // chart - once per attach, never on a timeframe switch (a switch is
         // REASON_CHARTCHANGE and keeps the stamp).
         GlobalVariableDel(NameSchemeStampName());
+        // P-EXT-02 (2026-12-10, ported from the MT5 tree): the grid we turned off
+        // goes back to the value the chart had before us. Only when the chart is
+        // still carrying OUR state (grid off) - a user who turned it back on keeps
+        // their choice. The key is deleted either way, so a re-attach re-reads the
+        // chart instead of trusting a stamp from a previous life.
+        {
+            string gridWasKey = "Biotak_GridWasOn_" + GetCachedChartIdStr();
+            if(GlobalVariableCheck(gridWasKey))
+            {
+                if(GlobalVariableGet(gridWasKey) > 0.5 && ChartGetInteger(0, CHART_SHOW_GRID) == 0)
+                    ChartSetInteger(0, CHART_SHOW_GRID, true);
+                GlobalVariableDel(gridWasKey);
+            }
+        }
         CleanupAllGlobalVariables();
         DeleteAllIndicatorObjects(true);
         ObjectsDeleteAll(0, "TH3_Structure_");
