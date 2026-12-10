@@ -824,6 +824,15 @@ void RedrawAllObjects(bool force_redraw=false)
         // `<line>_Label` as produced - since P-LBL-12 retired the pip labels,
         // that sweep was their one-time net). Only then may the clear go, and
         // the ledger: `clear=` must fall to 0 ms on a switch while `atr`/`th`/`trade` stay put.
+        // P-LBL-24c (2026-12-10): THE RE-ENTRANCY GUARD. MEASURED on the flushed
+        // channel: a nested pass between this pass's ATR and TH displays books its
+        // slot (+56) and the outer TH block then paints at stack=56,112,...,448
+        // (titleY to 478) while ATR stays 0 — the nested pass paints labels the
+        // outer pass is already painting, at seats the outer pass captured. A
+        // nested label pass now paints NOTHING (both owners share the guard).
+        if(!g_lblPassBusy)
+        {
+            g_lblPassBusy = true;
         ClearAllLabels(objectPrefix);
 
         // P-LBL-24: THE ZEROING — after the clear (see the note at the head of this
@@ -852,6 +861,8 @@ void RedrawAllObjects(bool force_redraw=false)
         // deletes only what the previous pass produced and this one did not.
         LblSweepEnd(objectPrefix);
         TH3_PROF_END(Labels);
+            g_lblPassBusy = false;
+        }
 
         if(!g_calculatedOnce && inpShowTHLevels) g_redrawTHLevelsNeeded = true;
         g_calculatedOnce = true;

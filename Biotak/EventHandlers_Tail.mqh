@@ -347,6 +347,10 @@ void RunIncrementalObjectCleanup()
 // Lightweight label-only redraw (no level recalculation)
 void RedrawLabelsOnly() {
     if(IsIndicatorHidden()) return;
+    // P-LBL-24c: the re-entrancy guard (twin of the Calc owner) — a nested label
+    // pass paints nothing; the outer pass is already painting every label.
+    if(g_lblPassBusy) return;
+    g_lblPassBusy = true;
     datetime currentTime = TimeGMT();
     string objectPrefix = GetLevelObjectPrefix();
 
@@ -404,6 +408,7 @@ void RedrawLabelsOnly() {
     RepositionAllOverlayLabels();
     LabelPushBaseNoteSlotTop();   // BKCORNER-ON: the note's slot, after the mode rows' offset is known
     ThrottledChartRedraw();
+    g_lblPassBusy = false;
     uint p49tail = GetTickCount() - p49t;
 
     // Same gate and the same shape as every other ledger here: nothing is printed
