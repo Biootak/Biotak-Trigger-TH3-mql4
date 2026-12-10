@@ -127,6 +127,14 @@ static bool g_showATRTargets = false;                            // [03] inpShow
 // that missing control, one per family, default OFF like every other label row.
 static bool g_showATRSteps = false;                              // P-LBL-16 (default OFF)
 static bool g_showTHSteps  = false;                              // P-LBL-16 (default OFF)
+// P-LBL-19 (2026-12-10, user: «بشه جابجا کرد لیبل های th و atr رو ... اگر atr پایین
+// صفحه بود th بالا باز بشه») — WHICH EDGE EACH LABEL BLOCK STANDS ON. 0 = top,
+// 1 = bottom; the shipped look is ATR on top and TH on the bottom, so a chart that
+// never touches this row draws exactly what it drew before. The side decides the
+// CORNER and the MARGIN together (LabelBlockCorner / LabelBlockBaseY, Labels_A), so
+// a block can never be anchored to one edge and pitched off the other.
+static int g_atrLabelSide = 0;                                   // P-LBL-19 (0 = top)
+static int g_thLabelSide  = 1;                                   // P-LBL-19 (1 = bottom)
 static bool g_showATRTradeLabels = true;                         // [03] inpShowATRTradeLabels
 static bool g_showATRTradeSLLabels = true;                       // [03] inpShowATRTradeSLLabels
 static bool g_showATRTradeTPLabels = true;                       // [03] inpShowATRTradeTPLabels
@@ -371,6 +379,10 @@ enum FactorySetting
      // APPENDED here so every address above keeps its number.
      FF_ATR_STEPS,
      FF_TH_STEPS,
+     // P-LBL-19 (2026-12-10): the two label blocks' EDGE. APPENDED here so every
+     // address above keeps its number.
+     FF_ATR_SIDE,
+     FF_TH_SIDE,
      FF_COUNT
 };
 static double g_factoryDefaults[FF_COUNT];
@@ -450,6 +462,9 @@ void RuntimeSettingsInit()
     // path can put the columns back to two lines.
     g_factoryDefaults[FF_ATR_STEPS]           = 0.0;
     g_factoryDefaults[FF_TH_STEPS]            = 0.0;
+    // P-LBL-19: the shipped edges — ATR on top, TH on the bottom.
+    g_factoryDefaults[FF_ATR_SIDE]            = 0.0;
+    g_factoryDefaults[FF_TH_SIDE]             = 1.0;
 #ifndef BUILD_LITE
     // TH3TOOL-ON (2026-09-19): restored from TH3TOOL-OFF.
     g_factoryDefaults[FF_ENABLE_TH3]          = inpEnableTH3Tool;
@@ -540,6 +555,8 @@ void RuntimeSettingsInit()
    g_showATRTargets = inpShowATRTargets;
    g_showATRSteps = false;   // P-LBL-16: the step triplet starts OFF with the rest of the label rows
    g_showTHSteps  = false;   // P-LBL-16
+   g_atrLabelSide = 0;       // P-LBL-19: the shipped edges
+   g_thLabelSide  = 1;       // P-LBL-19
    g_showATRTradeLabels = inpShowATRTradeLabels;
    g_showATRTradeSLLabels = inpShowATRTradeSLLabels;
    g_showATRTradeTPLabels = inpShowATRTradeTPLabels;
@@ -1029,6 +1046,8 @@ void RuntimeSettingsSaveOverrides()
    RSSetNext(p + "TS2", g_showStandardTHs ? 1 : 0);
    RSSetNext(p + "TG",  g_showTHTargets ? 1 : 0);
    RSSetNext(p + "TS1", g_showTHSteps ? 1 : 0);    // P-LBL-16 (TG taken: the target row)
+   RSSetNext(p + "ASD", g_atrLabelSide);           // P-LBL-19 (the ATR block's edge)
+   RSSetNext(p + "TSD", g_thLabelSide);            // P-LBL-19 (the TH block's edge)
    RSSetNext(p + "TB",  g_thLabelsMarginBottom);
    RSSetNext(p + "E3",  g_enableTH3Tool ? 1 : 0);
    RSSetNext(p + "D3",  g_th3DrawingMode);
@@ -1293,6 +1312,8 @@ void RuntimeSettingsLoadOverrides()
    if(GlobalVariableCheck(p + "TS2")) g_showStandardTHs = (GlobalVariableGet(p + "TS2") > 0.5);
    if(GlobalVariableCheck(p + "TG"))  g_showTHTargets = (GlobalVariableGet(p + "TG") > 0.5);
    if(GlobalVariableCheck(p + "TS1")) g_showTHSteps = (GlobalVariableGet(p + "TS1") > 0.5);    // P-LBL-16
+   if(GlobalVariableCheck(p + "ASD")) g_atrLabelSide = (int)ClampSettingInt((int)GlobalVariableGet(p + "ASD"), 0, 1);   // P-LBL-19
+   if(GlobalVariableCheck(p + "TSD")) g_thLabelSide  = (int)ClampSettingInt((int)GlobalVariableGet(p + "TSD"), 0, 1);   // P-LBL-19
    if(GlobalVariableCheck(p + "TB"))  g_thLabelsMarginBottom = ClampSettingInt((int)GlobalVariableGet(p + "TB"), 10, 200);
    // P-TH-01 retired 2026-10-08: the knob is gone, so its old spelling is
    // swept instead of read — an orphan `TPC` must not outlive the setting.

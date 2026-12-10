@@ -147,6 +147,11 @@ void PnlSpecBuild(const int item)
       // dual row, so addresses 4/5 keep their meaning and the persisted OV_ keys
       // stay readable; the address itself is 21 (see the descriptor).
       PnlSpecAdd(2, PNL_K_LEGACY, 21, 1, "steps");
+      // P-LBL-19 (2026-12-10): which EDGE the ATR block stands on. APPENDED as
+      // address 22 so rows 0..21 keep their meaning and the persisted OV_ keys
+      // stay readable. The block that stands on an edge OPENS it (Labels_A,
+      // LabelBlockBaseY), so moving it leaves no gap behind.
+      PnlSpecAdd(2, PNL_K_LEGACY, 22, 1, "valign");
       PnlSpecAdd(2, PNL_K_SEC, -1, 0, "", "", "TRADE PLAN ROWS", 3);
       PnlSpecAdd(2, PNL_K_LEGACY, 6, 1, "tag", "T");
       PnlSpecAdd(2, PNL_K_LEGACY, 7, 1, "crosshair", "H");
@@ -192,6 +197,8 @@ void PnlSpecBuild(const int item)
        // P-LBL-16 (2026-12-10): the step triplet's switch, APPENDED as address 7 so
        // rows 0..6 keep their meaning and the persisted OV_ keys stay readable.
        PnlSpecAdd(3, PNL_K_LEGACY, 7, 1, "steps");
+       // P-LBL-19 (2026-12-10): the TH block's own EDGE, APPENDED as address 8.
+       PnlSpecAdd(3, PNL_K_LEGACY, 8, 1, "valign");
        PnlSpecAdd(3, PNL_K_SEC, -1, 0, "", "", "LAYOUT", 1);
        PnlSpecAdd(3, PNL_K_LEGACY, 6, 1, "wave");
     }

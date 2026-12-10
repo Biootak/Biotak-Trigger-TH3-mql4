@@ -8309,12 +8309,26 @@ MUTATIONS = [
     {
         "id": "P-LBL-17",
         "gate": "regression",
-        "rule": "the TH caption sits on the topmost painted row",
-        "what": "the caption offset is the old targets ? 2 : 1 guess again - TH: floats a line above its values",
+        "rule": "the TH caption sits on the topmost painted row of the edge it stands on",
+        "what": "the caption stops deriving its row from the block height - a bottom block floats TH: a line above its values",
         "file": "Biotak/Labels_B.mqh",
-        "find": "ObjectSetInteger(0, thTitleObjName, OBJPROP_YDISTANCE, titleYPos + blockLineHeight - singleLineHeight);",
-        "replace": "ObjectSetInteger(0, thTitleObjName, OBJPROP_YDISTANCE, titleYPos + (inpShowTHTargets ? singleLineHeight * 2 : singleLineHeight));",
-        "expect": "the old `targets ? 2 : 1` offset is back",
+        "find": "int titleRowY = (blockSide == LABEL_SIDE_BOTTOM) ? (titleYPos + blockLineHeight - singleLineHeight) : titleYPos;",
+        "replace": "int titleRowY = titleYPos;   // MUTATION: the edge forgets its own height",
+        "expect": "the caption offset is not derived from blockLineHeight",
+    },
+    #--- P-LBL-19 (2026-12-10) — THE BLOCK THAT STANDS ON AN EDGE OPENS IT. The pass
+    #--- zeroes both stack offsets (EventHandlers_Calc:790 / Tail:369); a block that
+    #--- zeroed them AGAIN inside its own painter erased the block painted before it on
+    #--- the SAME edge, so "both on one edge" painted two blocks on top of each other.
+    {
+        "id": "P-LBL-19",
+        "gate": "regression",
+        "rule": "a block reads its own side stack offset, never zeroes it",
+        "what": "the ATR block zeroes the shared offsets again - a TH block on the same edge is erased by it",
+        "file": "Biotak/Labels_A.mqh",
+        "find": "int stackOffset = (blockSide == LABEL_SIDE_BOTTOM) ? g_currentLabelYOffsetBottom : g_currentLabelYOffset;",
+        "replace": "g_currentLabelYOffset = 0; g_currentLabelYOffsetBottom = 0; int stackOffset = 0;   // MUTATION: the block wipes the shared stack",
+        "expect": "P-LBL-19",
     },
     #--- P-LBL-18 (2026-12-10) — THE LIVE BAR OF THE COLUMN'S OWN TIMEFRAME. Shift 1
     #--- is the PREVIOUS bar, so a mutation that reads it prints a closed bar as if it

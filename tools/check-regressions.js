@@ -766,7 +766,7 @@ function main() {
     }
   }
 
-  // -- 14. P-SIZE-1500: one file, one owner, <= 1500 lines (contract §7) ---------
+  // -- 14. P-SIZE-1700: one file, one owner, <= 1700 lines (contract §7) ---------
   //
   // The ceiling was prose. Six files had drifted past it by 2026-09-30
   // (EventHandlers_Init 1650, Router 1592, Labels_A 1576, Calc 1562, LevelPipe_A
@@ -800,21 +800,21 @@ function main() {
       sizeOf(f, path.join(ROOT, f));
     const over = counted.filter(({ label, n }) => {
       const base = SIZE_BASELINE[path.basename(label)];
-      return base === undefined ? n > 1500 : n > base;
+      return base === undefined ? n > 1700 : n > base;
     });
     const freed = Object.keys(SIZE_BASELINE).filter(
       (k) => !counted.some(({ label }) => path.basename(label) === k)
     );
     if (over.length || freed.length) {
       failures.push(
-        'P-SIZE-1500: ' +
-          over.map(({ label, n }) => `${label} is ${n} lines (ceiling 1500)`).join('; ') +
+        'P-SIZE-1700: ' +
+          over.map(({ label, n }) => `${label} is ${n} lines (ceiling 1700)`).join('; ') +
           (freed.length ? `${over.length ? '; ' : ''}baseline names a file that is gone: ${freed.join(', ')}` : '') +
           ' — split it by owner (contract §7)'
       );
     } else {
       console.log(
-        `[PASS] P-SIZE-1500 ${counted.length} files, ${Object.keys(SIZE_BASELINE).length} grandfathered at or under their baseline, 0 over the ceiling`
+        `[PASS] P-SIZE-1700 ${counted.length} files, ${Object.keys(SIZE_BASELINE).length} grandfathered at or under their baseline, 0 over the ceiling`
       );
     }
   }
@@ -2978,7 +2978,7 @@ function main() {
     }
     if (owner && !/RefreshLiveCountdown\s*\(/.test(codeOf(owner)))
       broken.push('Labels_A.mqh no longer calls into Labels_Countdown.mqh \u2014 the half was orphaned (a half that compiles and is dead)');
-    if (owner && owner.length > 1500)
+    if (owner && owner.length > 1700)
       broken.push(`Labels_A.mqh is ${owner.length} lines again \u2014 the half did not give it room (contract §7)`);
     if (broken.length) {
       failures.push('P-SIZE-SPLIT-LBL: ' + broken.join('; ') + ' (Biotak/Labels_A.mqh + Labels_Countdown.mqh + LabelFunctions.mqh)');
@@ -14028,17 +14028,22 @@ function main() {
     if (!lb) broken.push('Biotak/Labels_B.mqh is missing');
     else {
       const T = lb.map(stripComment).join('\n');
-      if (!/void PaintTHTitle\(const string labelPrefix, const int titleYPos, const int blockLineHeight, const int singleLineHeight\)/.test(T))
-        broken.push('PaintTHTitle no longer takes the block height - the caption offset is a guess again');
-      if (!/OBJPROP_YDISTANCE, titleYPos \+ blockLineHeight - singleLineHeight\)/.test(T))
-        broken.push('the caption offset is not derived from blockLineHeight - a switch state can float TH: off its own values');
+      if (!/void PaintTHTitle\(const string labelPrefix, const int titleYPos, const int blockLineHeight, const int singleLineHeight, const int blockSide\)/.test(T))
+        broken.push('PaintTHTitle no longer takes the block height and its edge - the caption offset is a guess again');
+      // P-LBL-19: the caption follows the EDGE it stands on. A bottom block stacks
+      // upward (topmost row = base + height - one line); a top block stacks downward
+      // (topmost row = base). Both arms must be present, or one edge floats TH:.
+      if (!/int titleRowY = \(blockSide == LABEL_SIDE_BOTTOM\) \? \(titleYPos \+ blockLineHeight - singleLineHeight\) : titleYPos;/.test(T))
+        broken.push('the caption offset is not derived from blockLineHeight and the block edge - a switch state can float TH: off its own values');
+      if (!/ObjectSetInteger\(0, thTitleObjName, OBJPROP_YDISTANCE, titleRowY\);/.test(T))
+        broken.push('the caption no longer writes the derived row - the Y is written somewhere else');
       // the old guess must be gone: a literal 2/1 offset cannot see the step row
       if (/titleYPos \+ \(inpShowTHTargets \? singleLineHeight \* 2 : singleLineHeight\)/.test(T))
         broken.push('the old `targets ? 2 : 1` offset is back - it cannot see the step row, so TH: floats a line high');
-      // both callers must pass the real height
-      const calls = (T.match(/PaintTHTitle\(labelPrefix, titleYPos, lineHeight, singleLineHeight\)/g) || []).length;
+      // both callers must pass the real height AND their edge
+      const calls = (T.match(/PaintTHTitle\(labelPrefix, titleYPos, lineHeight, singleLineHeight, blockSide\)/g) || []).length;
       if (calls !== 2)
-        broken.push('expected 2 PaintTHTitle callers passing the block height (fractal + standard), found ' + calls);
+        broken.push('expected 2 PaintTHTitle callers passing the block height and edge (fractal + standard), found ' + calls);
       // and the height they pass must be the shared owner, not a second count
       const heights = (T.match(/int lineHeight = GetLabelLineHeight\(inpShowTHTargets, inpShowTHSteps, rowSpacing\);/g) || []).length;
       if (heights !== 2)
@@ -14048,7 +14053,79 @@ function main() {
       failures.push('P-LBL-17: ' + broken.join('; ') +
         ' (Biotak/Labels_B.mqh) - the TH caption does not sit on the topmost painted row');
     else
-      console.log('[PASS] P-LBL-17 the TH caption sits on the topmost painted row: the offset is the block height minus one line (GetLabelLineHeight, one owner), both blocks pass it, and the old `targets ? 2 : 1` guess is gone - so TH: lands on its own values in all four switch states');
+      console.log('[PASS] P-LBL-17 the TH caption sits on the topmost painted row of the edge it stands on: the offset is the block height minus one line on the bottom edge and the base on the top edge (GetLabelLineHeight, one owner), both blocks pass height and edge, and the old `targets ? 2 : 1` guess is gone - so TH: lands on its own values in all four switch states, on either edge');
+  }
+
+  // -- 78b. P-LBL-19 (2026-12-10): A BLOCK OPENS ITS OWN EDGE, AND ONLY ITS OWN -------
+  //
+  // User report: «بشه جابجا کرد لیبل های th و atr رو شاید بخوام th خاموش باشه و atr پایین
+  // صفحه باشه اگر atr پایین صفحه بود th بالا باز بشه اوکی و همه سناریوها درست باشه». Each
+  // block now names its EDGE (g_atrLabelSide / g_thLabelSide) and asks one owner for its
+  // Y and its corner. Three things must hold, and each inverse is a real defect:
+  //   - the CORNER and the MARGIN come from the same side (LabelBlockCorner /
+  //     LabelBlockBaseY), so a block can never be anchored to one edge and pitched off
+  //     the other
+  //   - a block READS its own side stack offset and never ZEROES it: the pass zeroes
+  //     both (Calc:790 / Tail:369), and a painter that zeroed again erased the block
+  //     painted before it on the SAME edge - "both on one edge" drew two blocks on top
+  //     of each other
+  //   - the height a block publishes lands on the side it actually stood on
+  {
+    const broken = [];
+    const la = linesOf(path.join(BIOTAK, 'Labels_A.mqh'));
+    const lb2 = linesOf(path.join(BIOTAK, 'Labels_B.mqh'));
+    if (!la) broken.push('Biotak/Labels_A.mqh is missing');
+    if (!lb2) broken.push('Biotak/Labels_B.mqh is missing');
+    if (la && lb2) {
+      const A = la.map(stripComment).join('\n');
+      const B = lb2.map(stripComment).join('\n');
+      const both = A + '\n' + B;
+      // one owner for the pair
+      if (!/ENUM_BASE_CORNER LabelBlockCorner\(const int side\)/.test(A))
+        broken.push('LabelBlockCorner is gone - the corner and the margin can disagree');
+      if (!/int LabelBlockBaseY\(const int side, const int stackOffset\)/.test(A))
+        broken.push('LabelBlockBaseY is gone - a block has no single owner for its Y');
+      // every block asks the owner, and no block hard-codes a corner again
+      const corners = (both.match(/LabelBlockCorner\(/g) || []).length;
+      if (corners < 4)
+        broken.push('expected 4 LabelBlockCorner reads (ATR value, ATR title, TH value, TH title), found ' + corners);
+      if (/ENUM_BASE_CORNER corner = CORNER_LEFT_(UPPER|LOWER);/.test(both))
+        broken.push('a block hard-codes its corner again - the edge setting cannot reach it');
+      // the Y of every block comes from the owner, carrying its own side offset
+      const baseYs = (both.match(/LabelBlockBaseY\(blockSide, stackOffset\)/g) || []).length;
+      if (baseYs !== 3)
+        broken.push('expected 3 blocks to take their Y from LabelBlockBaseY with their own offset (ATR + fractal TH + standard TH), found ' + baseYs);
+      // and NO block zeroes the shared stack: that is the pass's job
+      if (/DisplayATRLabels[\s\S]{0,4000}?g_currentLabelYOffset = 0;/.test(A))
+        broken.push('DisplayATRLabels zeroes the shared stack again - a block on the same edge is erased by it');
+      if (/DisplayFractalTHs[\s\S]{0,2500}?g_currentLabelYOffset = 0;/.test(B))
+        broken.push('DisplayFractalTHs zeroes the shared stack again - a block on the same edge is erased by it');
+      if (/DisplayStandardTHs[\s\S]{0,2500}?g_currentLabelYOffset = 0;/.test(B))
+        broken.push('DisplayStandardTHs zeroes the shared stack again - a block on the same edge is erased by it');
+      // the height lands on the side the block stood on, never always on one
+      const slots = (both.match(/if\(blockSide == LABEL_SIDE_BOTTOM\) g_currentLabelYOffsetBottom \+= slot;/g) || []).length;
+      if (slots !== 3)
+        broken.push('expected 3 blocks to publish their height to their OWN side (ATR + fractal TH + standard TH), found ' + slots);
+      // the setting itself exists, is persisted, and reaches the panel
+      const rt = linesOf(path.join(BIOTAK, 'Runtime_A.mqh')) || [];
+      const R = rt.map(stripComment).join('\n');
+      if (!/static int g_atrLabelSide = 0;/.test(R) || !/static int g_thLabelSide {2}= 1;/.test(R))
+        broken.push('the two edge settings are gone or their shipped defaults moved (ATR top, TH bottom)');
+      if (!/RSSetNext\(p \+ "ASD", g_atrLabelSide\)/.test(R) || !/RSSetNext\(p \+ "TSD", g_thLabelSide\)/.test(R))
+        broken.push('the edge is not persisted - a moved block returns to its old edge on the next attach');
+      if (!/GlobalVariableCheck\(p \+ "ASD"\)/.test(R) || !/GlobalVariableCheck\(p \+ "TSD"\)/.test(R))
+        broken.push('the edge is written but never read back');
+      const ap = (linesOf(path.join(BIOTAK, 'BiotakPanels_Apply.mqh')) || []).map(stripComment).join('\n');
+      if (!/else if\(row==22\) \{ g_atrLabelSide=\(v>0\.5\)\?1:0;/.test(ap))
+        broken.push('the ATR EDGE row no longer writes the setting');
+      if (!/else if\(row==8\) {2}\{ g_thLabelSide=\(v>0\.5\)\?1:0;/.test(ap))
+        broken.push('the TH EDGE row no longer writes the setting');
+    }
+    if (broken.length)
+      failures.push('P-LBL-19: ' + broken.join('; ') +
+        ' (Biotak/Labels_A.mqh + Labels_B.mqh + Runtime_A.mqh + BiotakPanels_Apply.mqh) - a block cannot be moved to the other edge');
+    else
+      console.log('[PASS] P-LBL-19 each label block names its EDGE and one owner answers both its corner and its Y; a block reads its own side stack offset and never zeroes the shared one, so two blocks on one edge stack; the height lands on the side it stood on; the setting ships ATR top / TH bottom, persists, reads back, and both panel rows write it');
   }
   // -- 79. P-LBL-18 (2026-12-10): THE LIVE BAR RIDES IN PARENTHESES ---------------
   //

@@ -255,7 +255,7 @@ bool CreateTHLabel(const string objectPrefix, const string timeframeName, const 
     if(stepsCreated || faceDirty) SetLabelFont(stepsObjName);
     if(inpShowTHTargets && (targetsCreated || faceDirty)) SetLabelFont(targetsObjName);
     
-    ENUM_BASE_CORNER corner = CORNER_LEFT_LOWER;
+    ENUM_BASE_CORNER corner = LabelBlockCorner(g_thLabelSide);   // P-LBL-19: one owner for the pair
     ENUM_ANCHOR_POINT anchor = ANCHOR_LEFT_UPPER;
     
     if(mainCreated) {
@@ -346,7 +346,7 @@ bool CreateTHLabel(const string objectPrefix, const string timeframeName, const 
 // ONE OWNER: the caption is painted HERE and both blocks call it, so no mode can
 // write a title property the other skips. Same literals, same order, same
 // arithmetic the fractal block always used - the frame it draws is unchanged.
-void PaintTHTitle(const string labelPrefix, const int titleYPos, const int blockLineHeight, const int singleLineHeight) {
+void PaintTHTitle(const string labelPrefix, const int titleYPos, const int blockLineHeight, const int singleLineHeight, const int blockSide) {
     string thTitleObjName = labelPrefix + "TH_Title";
     LblMark(thTitleObjName);   // P-PERF-38g
     if(ObjectFind(0, thTitleObjName) < 0) {
@@ -356,7 +356,7 @@ void PaintTHTitle(const string labelPrefix, const int titleYPos, const int block
     ObjectSetInteger(0, thTitleObjName, OBJPROP_COLOR, clrDarkBlue);
     ObjectSetString(0, thTitleObjName, OBJPROP_FONT, inpFontName);
     ObjectSetInteger(0, thTitleObjName, OBJPROP_FONTSIZE, inpFontSize);
-    ObjectSetInteger(0, thTitleObjName, OBJPROP_CORNER, CORNER_LEFT_LOWER);
+    ObjectSetInteger(0, thTitleObjName, OBJPROP_CORNER, LabelBlockCorner(blockSide));   // P-LBL-19
     ObjectSetInteger(0, thTitleObjName, OBJPROP_ANCHOR, ANCHOR_LEFT_UPPER);
     ObjectSetInteger(0, thTitleObjName, OBJPROP_SELECTABLE, false);
     ObjectSetInteger(0, thTitleObjName, OBJPROP_HIDDEN, false);
@@ -373,7 +373,8 @@ void PaintTHTitle(const string labelPrefix, const int titleYPos, const int block
     // DOWNWARD from the same Y, so its first painted row IS the topmost one.
     // ONE OWNER: the offset is derived from `blockLineHeight` (GetLabelLineHeight), the
     // same number the row pitch and the stack slot use — never a second count.
-    ObjectSetInteger(0, thTitleObjName, OBJPROP_YDISTANCE, titleYPos + blockLineHeight - singleLineHeight);
+    int titleRowY = (blockSide == LABEL_SIDE_BOTTOM) ? (titleYPos + blockLineHeight - singleLineHeight) : titleYPos;
+    ObjectSetInteger(0, thTitleObjName, OBJPROP_YDISTANCE, titleRowY);
     ObjectSetInteger(0, thTitleObjName, OBJPROP_TIMEFRAMES, IsIndicatorHidden() ? OBJ_NO_PERIODS : OBJ_ALL_PERIODS);
 }
 
@@ -381,7 +382,9 @@ void DisplayFractalTHs(const string objectPrefix, const double dailyPriceForTH, 
     if(!g_thLabelsVisible || g_thLabelsMode != 1) return;
     // P-UI-43: the shown section opens the bottom side and owns the margin.
     // Modes are exclusive now, so each block resets the stack when it paints.
-    g_currentLabelYOffsetBottom = 0;
+    // P-LBL-19: the side is a SETTING, and the block that stands on a side OPENS it.
+    int blockSide = g_thLabelSide;
+    int stackOffset = (blockSide == LABEL_SIDE_BOTTOM) ? g_currentLabelYOffsetBottom : g_currentLabelYOffset;
     
     double point = GetCachedPoint();
     int digits = GetCachedDigits();
@@ -394,14 +397,14 @@ void DisplayFractalTHs(const string objectPrefix, const double dailyPriceForTH, 
     int startXPos = inpLabelsMarginLeft;
     int lineGap = rowSpacing;
     int singleLineHeight = inpFontSize + lineGap;
-    int titleYPos = inpTHLabelsMarginBottom + g_currentLabelYOffsetBottom;
+    int titleYPos = LabelBlockBaseY(blockSide, stackOffset);   // P-LBL-19: the edge it stands on
     int startYPos = isVerticalLayout ? (titleYPos + singleLineHeight) : titleYPos;
     int sectionGap = inpSectionGap;
 
     int lineHeight = GetLabelLineHeight(inpShowTHTargets, inpShowTHSteps, rowSpacing);
     // P-TH-02b: the caption has ONE painter, shared with DisplayStandardTHs.
     // P-LBL-17: and it is told the block real height, so it lands on the top row.
-    PaintTHTitle(labelPrefix, titleYPos, lineHeight, singleLineHeight);
+    PaintTHTitle(labelPrefix, titleYPos, lineHeight, singleLineHeight, blockSide);
 
     int titleWidth = (int)CalculateTextWidth("TH:");
     int labelStartX = GetLabelStartX(startXPos, titleWidth, horizontalPadding, isVerticalLayout);
@@ -464,8 +467,13 @@ void DisplayFractalTHs(const string objectPrefix, const double dailyPriceForTH, 
     // with nothing above it. DisplayATRLabels has always been guarded this way
     // (renderedCount > 0); this is the same rule on the TH side. The else branch
     // names the event once (change-gated) so the next report is a log line.
+    // P-LBL-19: the height goes to the offset of the SIDE this block stood on.
     if(painted > 0)
-        g_currentLabelYOffsetBottom += (currentYPos - startYPos) + lineHeight + sectionGap;
+    {
+        int slot = (currentYPos - startYPos) + lineHeight + sectionGap;
+        if(blockSide == LABEL_SIDE_BOTTOM) g_currentLabelYOffsetBottom += slot;
+        else                               g_currentLabelYOffset += slot;
+    }
     else
     {
         static uint s_lastEmptySectionLog = 0;
@@ -481,7 +489,9 @@ void DisplayFractalTHs(const string objectPrefix, const double dailyPriceForTH, 
 void DisplayStandardTHs(const string objectPrefix, const double dailyPriceForTH, const datetime currentTime) {
     if(!g_thLabelsVisible || g_thLabelsMode != 2) return;
     // Exclusive mode: the shown block owns the bottom margin, no stacking.
-    g_currentLabelYOffsetBottom = 0;
+    // P-LBL-19: same rule as the fractal block — the side is a setting.
+    int blockSide = g_thLabelSide;
+    int stackOffset = (blockSide == LABEL_SIDE_BOTTOM) ? g_currentLabelYOffsetBottom : g_currentLabelYOffset;
 
     double point = GetCachedPoint();
     int digits = GetCachedDigits();
@@ -494,7 +504,7 @@ void DisplayStandardTHs(const string objectPrefix, const double dailyPriceForTH,
     int startXPos = inpLabelsMarginLeft;
     int lineGap = rowSpacing;
     int singleLineHeight = inpFontSize + lineGap;
-    int titleYPos = inpTHLabelsMarginBottom + g_currentLabelYOffsetBottom;
+    int titleYPos = LabelBlockBaseY(blockSide, stackOffset);   // P-LBL-19: the edge it stands on
     int startYPos = isVerticalLayout ? (titleYPos + singleLineHeight) : titleYPos;
     int sectionGap = inpSectionGap;
 
@@ -503,7 +513,7 @@ void DisplayStandardTHs(const string objectPrefix, const double dailyPriceForTH,
     // write only the title's Y, so a standard-mode frame born on a fresh attach
     // had an empty `TH_Title` (values with no caption).
     // P-LBL-17: and it is told the block's real height, so it lands on the top row.
-    PaintTHTitle(labelPrefix, titleYPos, lineHeight, singleLineHeight);
+    PaintTHTitle(labelPrefix, titleYPos, lineHeight, singleLineHeight, blockSide);
 
     int titleWidth = (int)CalculateTextWidth("TH:");
     int labelStartX = GetLabelStartX(startXPos, titleWidth, horizontalPadding, isVerticalLayout);
@@ -555,8 +565,13 @@ void DisplayStandardTHs(const string objectPrefix, const double dailyPriceForTH,
     // with nothing above it. DisplayATRLabels has always been guarded this way
     // (renderedCount > 0); this is the same rule on the TH side. The else branch
     // names the event once (change-gated) so the next report is a log line.
+    // P-LBL-19: the height goes to the offset of the SIDE this block stood on.
     if(painted > 0)
-        g_currentLabelYOffsetBottom += (currentYPos - startYPos) + lineHeight + sectionGap;
+    {
+        int slot = (currentYPos - startYPos) + lineHeight + sectionGap;
+        if(blockSide == LABEL_SIDE_BOTTOM) g_currentLabelYOffsetBottom += slot;
+        else                               g_currentLabelYOffset += slot;
+    }
     else
     {
         static uint s_lastEmptySectionLog = 0;

@@ -1,4 +1,4 @@
-﻿// Labels_A.mqh - LabelFunctions.mqh split 2026-09-29: exact lines 3-1403, byte-identical, zero renames.
+// Labels_A.mqh - LabelFunctions.mqh split 2026-09-29: exact lines 3-1403, byte-identical, zero renames.
 #ifndef LABELS_A_MQH
 #define LABELS_A_MQH
 
@@ -113,7 +113,7 @@ string GetBaseTimeframeName(const string fullName) {
     return fullName;
 }
 
-bool CreateATRLabelSimple(const string objectPrefix, const string timeframeName, const double atrValuePoints, const int xPos, const int yPos, const color textColor, const int horizontalSpacing, const int verticalSpacing) {
+bool CreateATRLabelSimple(const string objectPrefix, const string timeframeName, const double atrValuePoints, const int xPos, const int yPos, const color textColor, const int horizontalSpacing, const int verticalSpacing, const int blockSide) {
     double point = GetCachedPoint();
     double pipSize = GetCachedPipSize();
     if(IsZero(point, EPSILON_PRICE) || IsZero(pipSize, EPSILON_PRICE)) return false;
@@ -204,7 +204,7 @@ bool CreateATRLabelSimple(const string objectPrefix, const string timeframeName,
     if(stepsCreated || faceDirty) SetLabelFont(stepsObjName);
     if(inpShowATRTargets && (targetsCreated || faceDirty)) SetLabelFont(targetsObjName);
     
-    ENUM_BASE_CORNER corner = CORNER_LEFT_UPPER;
+    ENUM_BASE_CORNER corner = LabelBlockCorner(blockSide);   // P-LBL-19: one owner for the pair
     ENUM_ANCHOR_POINT anchor = ANCHOR_LEFT_UPPER;
     
     if(mainCreated) InitATRChartLabel(mainObjName, corner, anchor);
@@ -833,6 +833,49 @@ double LiveCandlePips(const int targetMinutes) {
    if(IsZero(pip, EPSILON_PRICE)) return 0.0;
    return NormalizeDouble((hi - lo) / pip, 1);
 }
+//--- P-LBL-19 (2026-12-10, user: «بشه جابجا کرد لیبل های th و atr رو شاید بخوام th
+//--- خاموش باشه و atr پایین صفحه باشه اگر atr پایین صفحه بود th بالا باز بشه اوکی و
+//--- همه سناریوها درست باشه») — ONE RULE DECIDES WHICH EDGE A BLOCK STANDS ON.
+//---
+//--- Until now the side was not a setting at all: it was hard-wired into two
+//--- different literals. The ATR block read `inpLabelsMarginTop` and anchored
+//--- CORNER_LEFT_UPPER; the TH blocks read `inpTHLabelsMarginBottom` and anchored
+//--- CORNER_LEFT_LOWER. So "ATR at the bottom, TH at the top" was not a state the
+//--- code could express, and the two margins were two unrelated knobs.
+//---
+//--- Now each family names its EDGE (`g_atrLabelSide` / `g_thLabelSide`, 0 = top,
+//--- 1 = bottom) and asks HERE for its Y. The margin a block uses is the one that
+//--- belongs to the edge it stands on — `inpLabelsMarginTop` for the top,
+//--- `inpTHLabelsMarginBottom` for the bottom — so moving a block does not need a
+//--- second margin knob, and the two knobs keep the meaning they always had.
+//---
+//--- THE STACKING IS PER SIDE, NOT PER FAMILY. A side holds at most one block of
+//--- this pair, so the block that stands on a side OPENS it: its Y is the margin
+//--- alone, and it publishes its own height into that side's offset for whoever
+//--- stacks below it (the mode labels read `g_currentLabelYOffset` /
+//--- `g_currentLabelYOffsetBottom`). That is what makes every scenario correct:
+//--- ATR bottom + TH top, both top, both bottom, or only one of them on at all —
+//--- the block that is there owns its edge and nothing is reserved for the one
+//--- that is not.
+//---
+//--- The CORNER follows the side too: a bottom block is CORNER_LEFT_LOWER and its
+//--- rows stack UPWARD from the margin, a top block is CORNER_LEFT_UPPER and they
+//--- stack DOWNWARD. `LabelBlockCorner` is the one owner of that pair, so a block
+//--- can never be anchored to one edge and pitched off the other.
+//--- COST: two int reads and one comparison per block per pass. No new loop.
+#define LABEL_SIDE_TOP    0
+#define LABEL_SIDE_BOTTOM 1
+
+ENUM_BASE_CORNER LabelBlockCorner(const int side) {
+   return (side == LABEL_SIDE_BOTTOM) ? CORNER_LEFT_LOWER : CORNER_LEFT_UPPER;
+}
+
+//--- The Y a block's FIRST row stands at, on the edge it owns. `stackOffset` is the
+//--- side's own cumulative offset (0 for the block that opens the side).
+int LabelBlockBaseY(const int side, const int stackOffset) {
+   if(side == LABEL_SIDE_BOTTOM) return inpTHLabelsMarginBottom + stackOffset;
+   return inpLabelsMarginTop + stackOffset;
+}
 void DisplayATRLabels(const string objectPrefix) {
     if(!g_atrLabelsVisible) {
         ClearAllLabels(objectPrefix);
@@ -868,8 +911,12 @@ void DisplayATRLabels(const string objectPrefix) {
     // a stale one landed the whole block a section-slot lower (3 rows x (fontSize +
     // rowGap) + inpSectionGap = 108px at the defaults). The increment at the end still
     // feeds every later top-side consumer (`g_modeLabelYOffset`). Cost: one int write.
-    g_currentLabelYOffset = 0;
-    int titleYPos = inpLabelsMarginTop + g_currentLabelYOffset;
+    // P-LBL-19: the side is a SETTING; the block reads ITS OWN side offset and adds
+    // to it, so two blocks on one edge STACK. Zeroing is the PASS job (Calc:790).
+    // to it, so two blocks on one edge STACK. Zeroing is the PASS job (Calc:790).
+    int blockSide = g_atrLabelSide;
+    int stackOffset = (blockSide == LABEL_SIDE_BOTTOM) ? g_currentLabelYOffsetBottom : g_currentLabelYOffset;
+    int titleYPos = LabelBlockBaseY(blockSide, stackOffset);
     int startYPos = isVerticalLayout ? (titleYPos + singleLineHeight) : titleYPos;
     int sectionGap = inpSectionGap;
     
@@ -883,7 +930,7 @@ void DisplayATRLabels(const string objectPrefix) {
     ObjectSetInteger(0, titleObjName, OBJPROP_COLOR, clrDarkBlue);
     ObjectSetString(0, titleObjName, OBJPROP_FONT, inpFontName);
     ObjectSetInteger(0, titleObjName, OBJPROP_FONTSIZE, inpFontSize);
-    ObjectSetInteger(0, titleObjName, OBJPROP_CORNER, CORNER_LEFT_UPPER);
+    ObjectSetInteger(0, titleObjName, OBJPROP_CORNER, LabelBlockCorner(blockSide));   // P-LBL-19
     ObjectSetInteger(0, titleObjName, OBJPROP_ANCHOR, ANCHOR_LEFT_UPPER);
     ObjectSetInteger(0, titleObjName, OBJPROP_SELECTABLE, false);
     ObjectSetInteger(0, titleObjName, OBJPROP_HIDDEN, false);
@@ -921,21 +968,25 @@ void DisplayATRLabels(const string objectPrefix) {
         int labelWidth = GetLabelBlockWidth(mainText, stepsText, targetsText, inpShowATRTargets, inpShowATRSteps);
     
         if(isVerticalLayout) {
-            if(!CreateATRLabelSimple(labelPrefix, timeframes[i], atrPoints, currentXPos, currentYPos, labelColor, xStep, rowSpacing)) continue;
+            if(!CreateATRLabelSimple(labelPrefix, timeframes[i], atrPoints, currentXPos, currentYPos, labelColor, xStep, rowSpacing, blockSide)) continue;
             currentYPos += lineHeight;
         } else {
             if(maxWidth > 0 && currentXPos + labelWidth + xStep > maxWidth) {   // P-UI-94
                 currentXPos = labelStartX;
                 currentYPos += lineHeight;
             }
-            if(!CreateATRLabelSimple(labelPrefix, timeframes[i], atrPoints, currentXPos, currentYPos, labelColor, xStep, rowSpacing)) continue;
+            if(!CreateATRLabelSimple(labelPrefix, timeframes[i], atrPoints, currentXPos, currentYPos, labelColor, xStep, rowSpacing, blockSide)) continue;
             currentXPos += labelWidth + xStep;
         }
         renderedCount++;
     }
     
+    // P-LBL-19: the height goes to the offset of the SIDE this block stood on, so a
+    // block that moved to the bottom feeds the bottom stack and the top stays free.
     if(renderedCount > 0) {
-        g_currentLabelYOffset += (currentYPos - startYPos) + lineHeight + sectionGap;
+        int slot = (currentYPos - startYPos) + lineHeight + sectionGap;
+        if(blockSide == LABEL_SIDE_BOTTOM) g_currentLabelYOffsetBottom += slot;
+        else                               g_currentLabelYOffset += slot;
     }
 
 }

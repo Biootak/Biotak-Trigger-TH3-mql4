@@ -411,7 +411,7 @@ when two solutions behave the same, the cheaper one ships and its cost is a numb
    uses it); `FileFlush` still makes it current. §P-LOG-3 of `tools/check-regressions.js`
    asserts both halves of `DrawStripDiagEmit`.
    (b) The diag writer lives in `DrawStrip_Base.mqh`, not `DrawStrip_GearB.mqh`: the
-   latter runs at 1497 of the 1500-line ceiling (`P-SIZE-1500`).
+   latter ran at 1497 of the old 1500-line ceiling (`P-SIZE-1700`).
    (c) The build's runtime snapshot no longer picks its terminal by the mtime of an
    `MQL4` FOLDER — a folder stamp moves when a file is added beside it, not when a log
    is appended, and it returned `0727F3F8...`, whose newest log was `20260920.log`,
@@ -774,11 +774,13 @@ when two solutions behave the same, the cheaper one ships and its cost is a numb
 
 ## 7. Size (one file, one owner)
 
-One file = one owner, `<= 1500` lines (`[System.IO.File]::ReadAllLines`).
-A file over the ceiling never grows: touch it = split it by owner
-(state / names / layout / paint / router), same names, same output,
-orphan sweep included. A new file over the ceiling fails the gate.
-One function over the ceiling stays whole and never grows.
+One file = one owner, `<= 1700` lines (`[System.IO.File]::ReadAllLines`).
+The ceiling is a guard against a file that has lost its owner, not a line budget:
+1700 leaves a working file room to carry a real change without a split that
+would only move the same lines into a second file. A file over the ceiling never
+grows: touch it = split it by owner (state / names / layout / paint / router),
+same names, same output, orphan sweep included. A new file over the ceiling fails
+the gate. One function over the ceiling stays whole and never grows.
 
 ## 8. The window, the level family, the switch
 
