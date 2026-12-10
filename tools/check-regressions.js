@@ -14177,6 +14177,59 @@ function main() {
     else
       console.log('[PASS] P-LBL-18 the ATR row carries the live bar of its own timeframe in parentheses: shift 0 of that TF, pips through GetCachedPipSize, no empty "()" when the bar has no range, and both label modes carry it');
   }
+  // -- 80. P-LBL-21 (2026-12-10): THE EDGE AND THE LIVE BAR REACH THE INK --------
+  //
+  // Two reports, one shape. User: «لایو ها هم که نزاشتی برای atr» and «جابجا
+  // میکنم مقدار ای تی ار جلوی th میاد».
+  //
+  // (a) P-LBL-18 built `mainText` WITH the live suffix in the caller, then
+  //     `CreateATRLabelSimple` REBUILT it from `atrPips` alone and wrote that -
+  //     so the width reservation counted the parentheses and the ink never had
+  //     them. The gate could not see it because it only read the caller.
+  //     INVERSE: a local `StringFormat("%s: %.1f", timeframeName, atrPips)` in
+  //     the creator is the defect, and it must fail here.
+  // (b) The caption wrote OBJPROP_CORNER every pass; the value rows wrote it only
+  //     at birth. A side change therefore moved `ATR:`/`TH:` and left every value
+  //     on the OLD edge - the two blocks then read as one mixed row.
+  //     INVERSE: `if(mainCreated)` (no `faceDirty`) on the corner write is the
+  //     defect, and it must fail here.
+  {
+    const broken = [];
+    const la = linesOf(path.join(BIOTAK, 'Labels_A.mqh'));
+    const lb = linesOf(path.join(BIOTAK, 'Labels_B.mqh'));
+    if (!la) broken.push('Biotak/Labels_A.mqh is missing');
+    if (!lb) broken.push('Biotak/Labels_B.mqh is missing');
+    if (la) {
+      const T = la.map(stripComment).join('\n');
+      // (a) the creator must take the caller's text and never rebuild it
+      if (!/bool CreateATRLabelSimple\([^)]*const int blockSide, const string mainText\)/.test(T))
+        broken.push('CreateATRLabelSimple does not take the caller\'s display text - it rebuilds it and drops the live suffix');
+      if (/string mainText = StringFormat\("%s: %\.1f", timeframeName, atrPips\)/.test(T))
+        broken.push('the ATR creator rebuilds mainText from atrPips - the live bar (P-LBL-18) never reaches the ink');
+      const atrCalls = (T.match(/CreateATRLabelSimple\(labelPrefix, timeframes\[i\], atrPoints, currentXPos, currentYPos, labelColor, xStep, rowSpacing, blockSide, mainText\)/g) || []).length;
+      if (atrCalls !== 2)
+        broken.push('the ATR value rows do not pass the caller\'s text in both layouts (named ' + atrCalls + ')');
+      // (b) the corner must reach the values on the relayout pass
+      for (const nm of ['mainObjName', 'stepsObjName', 'targetsObjName']) {
+        const created = nm.replace('ObjName', 'Created');
+        if (!new RegExp('if\\(' + created + ' \\|\\| faceDirty\\) InitATRChartLabel\\(' + nm + ', corner, anchor\\);').test(T))
+          broken.push('the ATR corner is written only at birth for ' + nm + ' - a side change leaves that row on the old edge');
+      }
+    }
+    if (lb) {
+      const T = lb.map(stripComment).join('\n');
+      for (const nm of ['mainObjName', 'stepsObjName', 'targetsObjName']) {
+        const created = nm.replace('ObjName', 'Created');
+        if (!new RegExp('if\\(' + created + ' \\|\\| faceDirty\\) \\{[^}]*OBJPROP_CORNER, corner').test(T))
+          broken.push('the TH corner is written only at birth for ' + nm + ' - a side change leaves that row on the old edge');
+      }
+    }
+    if (broken.length)
+      failures.push('P-LBL-21: ' + broken.join('; ') +
+        ' (Biotak/Labels_A.mqh + Labels_B.mqh) - the edge and the live bar do not reach the ink');
+    else
+      console.log('[PASS] P-LBL-21 the EDGE and the LIVE BAR reach the ink: the ATR creator takes the caller\'s display text instead of rebuilding it from atrPips (so P-LBL-18\'s live suffix is what the row prints, in both layouts), and every value row re-asserts its OBJPROP_CORNER on the relayout pass in BOTH blocks - so a side change moves the values with the caption instead of leaving them on the old edge');
+  }
   if (failures.length) {
     for (const f of failures) console.log(`[FAIL] ${f}`);
     console.log('');

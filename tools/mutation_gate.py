@@ -8330,6 +8330,26 @@ MUTATIONS = [
         "replace": "   g_thLabelSide  = 1;   // MUTATION: the TH side answers itself again",
         "expect": "the TH side is not derived from the ATR side",
     },
+    {
+        "id": "P-LBL-21",
+        "gate": "regression",
+        "rule": "the EDGE and the LIVE BAR reach the ink, not only the caller",
+        "what": "the ATR creator rebuilds mainText from atrPips again - the live suffix is reserved in the width and never printed (the reported «لایو ها هم که نزاشتی برای atr»)",
+        "file": "Biotak/Labels_A.mqh",
+        "find": "    // P-LBL-21: `mainText` is the CALLER's text, not a rebuild. It used to be",
+        "replace": "    string mainText = StringFormat(\"%s: %.1f\", timeframeName, atrPips);   // MUTATION: the live suffix is dropped",
+        "expect": "the ATR creator rebuilds mainText from atrPips",
+    },
+    {
+        "id": "P-LBL-21b",
+        "gate": "regression",
+        "rule": "a value row re-asserts its CORNER on the relayout pass, not only at birth",
+        "what": "the TH value rows keep their birth corner - a side change moves `TH:` and leaves the values on the old edge (the reported «مقدار ای تی ار جلوی th میاد»)",
+        "file": "Biotak/Labels_B.mqh",
+        "find": "    if(mainCreated || faceDirty) {",
+        "replace": "    if(mainCreated) {   // MUTATION: the corner is written at birth only",
+        "expect": "the TH corner is written only at birth for mainObjName",
+    },
     #--- P-LBL-18 (2026-12-10) — THE LIVE BAR OF THE COLUMN'S OWN TIMEFRAME. Shift 1
     #--- is the PREVIOUS bar, so a mutation that reads it prints a closed bar as if it
     #--- were the one being built - the exact number the user did not ask for.

@@ -258,19 +258,24 @@ bool CreateTHLabel(const string objectPrefix, const string timeframeName, const 
     ENUM_BASE_CORNER corner = LabelBlockCorner(g_thLabelSide);   // P-LBL-19: one owner for the pair
     ENUM_ANCHOR_POINT anchor = ANCHOR_LEFT_UPPER;
     
-    if(mainCreated) {
+    // P-LBL-21: the EDGE reaches the VALUES, not only the caption (same defect
+    // as Labels_A's twin). `PaintTHTitle` writes CORNER every pass; these rows
+    // wrote it once, at birth - so a side change moved `TH:` and left the values
+    // behind, which is the reported «مقدار ای تی ار جلوی th میاد». `faceDirty` is
+    // the one pass that rebuilds the grid, and a side change sets it.
+    if(mainCreated || faceDirty) {
         ObjectSetInteger(0, mainObjName, OBJPROP_CORNER, corner);
         ObjectSetInteger(0, mainObjName, OBJPROP_ANCHOR, anchor);
         ObjectSetInteger(0, mainObjName, OBJPROP_SELECTABLE, false);
         ObjectSetInteger(0, mainObjName, OBJPROP_HIDDEN, false);
     }
-    if(stepsCreated) {
+    if(stepsCreated || faceDirty) {
         ObjectSetInteger(0, stepsObjName, OBJPROP_CORNER, corner);
         ObjectSetInteger(0, stepsObjName, OBJPROP_ANCHOR, anchor);
         ObjectSetInteger(0, stepsObjName, OBJPROP_SELECTABLE, false);
         ObjectSetInteger(0, stepsObjName, OBJPROP_HIDDEN, false);
     }
-    if(targetsCreated) {
+    if(targetsCreated || faceDirty) {
         ObjectSetInteger(0, targetsObjName, OBJPROP_CORNER, corner);
         ObjectSetInteger(0, targetsObjName, OBJPROP_ANCHOR, anchor);
         ObjectSetInteger(0, targetsObjName, OBJPROP_SELECTABLE, false);

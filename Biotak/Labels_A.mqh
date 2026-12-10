@@ -113,7 +113,7 @@ string GetBaseTimeframeName(const string fullName) {
     return fullName;
 }
 
-bool CreateATRLabelSimple(const string objectPrefix, const string timeframeName, const double atrValuePoints, const int xPos, const int yPos, const color textColor, const int horizontalSpacing, const int verticalSpacing, const int blockSide) {
+bool CreateATRLabelSimple(const string objectPrefix, const string timeframeName, const double atrValuePoints, const int xPos, const int yPos, const color textColor, const int horizontalSpacing, const int verticalSpacing, const int blockSide, const string mainText) {
     double point = GetCachedPoint();
     double pipSize = GetCachedPipSize();
     if(IsZero(point, EPSILON_PRICE) || IsZero(pipSize, EPSILON_PRICE)) return false;
@@ -135,7 +135,10 @@ bool CreateATRLabelSimple(const string objectPrefix, const string timeframeName,
         ObjectDelete(0, targetsObjName);
     }
     string targetsText = StringFormat("%.0f - %.0f - %.0f", target3x, target5x, target15x);
-    string mainText = StringFormat("%s: %.1f", timeframeName, atrPips);
+    // P-LBL-21: `mainText` is the CALLER's text, not a rebuild. It used to be
+    // re-formatted here from `atrPips` alone, which threw away the live suffix the
+    // caller had just appended (P-LBL-18) - the width reservation counted the
+    // parentheses and the ink never carried them.
     string stepsText = StringFormat("(%.1f - %.1f - %.1f)", shortStepPips, midStepPips, longStepPips);
 
     // PERF: Only update text/color if changed (using Cache)
@@ -207,9 +210,14 @@ bool CreateATRLabelSimple(const string objectPrefix, const string timeframeName,
     ENUM_BASE_CORNER corner = LabelBlockCorner(blockSide);   // P-LBL-19: one owner for the pair
     ENUM_ANCHOR_POINT anchor = ANCHOR_LEFT_UPPER;
     
-    if(mainCreated) InitATRChartLabel(mainObjName, corner, anchor);
-    if(stepsCreated) InitATRChartLabel(stepsObjName, corner, anchor);
-    if(targetsCreated) InitATRChartLabel(targetsObjName, corner, anchor);
+    // P-LBL-21: the EDGE reaches the VALUES, not only the caption. This was
+    // `if(mainCreated)`, so a side change moved `ATR:` (its title writes CORNER
+    // every pass) and left every value row on the OLD edge - the reported
+    // «مقدار ای تی ار جلوی th میاد». `faceDirty` is the one pass that rebuilds
+    // the grid, and a side change is exactly what sets it.
+    if(mainCreated || faceDirty) InitATRChartLabel(mainObjName, corner, anchor);
+    if(stepsCreated || faceDirty) InitATRChartLabel(stepsObjName, corner, anchor);
+    if(targetsCreated || faceDirty) InitATRChartLabel(targetsObjName, corner, anchor);
 
     int baseY = MathAbs(yPos);
     int lineGap = inpLabelRowGap;
@@ -968,14 +976,14 @@ void DisplayATRLabels(const string objectPrefix) {
         int labelWidth = GetLabelBlockWidth(mainText, stepsText, targetsText, inpShowATRTargets, inpShowATRSteps);
     
         if(isVerticalLayout) {
-            if(!CreateATRLabelSimple(labelPrefix, timeframes[i], atrPoints, currentXPos, currentYPos, labelColor, xStep, rowSpacing, blockSide)) continue;
+            if(!CreateATRLabelSimple(labelPrefix, timeframes[i], atrPoints, currentXPos, currentYPos, labelColor, xStep, rowSpacing, blockSide, mainText)) continue;
             currentYPos += lineHeight;
         } else {
             if(maxWidth > 0 && currentXPos + labelWidth + xStep > maxWidth) {   // P-UI-94
                 currentXPos = labelStartX;
                 currentYPos += lineHeight;
             }
-            if(!CreateATRLabelSimple(labelPrefix, timeframes[i], atrPoints, currentXPos, currentYPos, labelColor, xStep, rowSpacing, blockSide)) continue;
+            if(!CreateATRLabelSimple(labelPrefix, timeframes[i], atrPoints, currentXPos, currentYPos, labelColor, xStep, rowSpacing, blockSide, mainText)) continue;
             currentXPos += labelWidth + xStep;
         }
         renderedCount++;
