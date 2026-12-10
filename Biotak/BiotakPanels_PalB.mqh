@@ -832,6 +832,9 @@ void PnlSetDef(const int item,const int row,int &kind,string &label,
       else if(row==3)  { label="COUNT GAP"; minV=0; maxV=40; unit="px"; }
       else if(row==4)  { kind=1; label="ATR LABELS"; }
       else if(row==5)  { kind=1; label="ATR TARGETS"; }
+      // P-LBL-16 (2026-12-10): the column's MIDDLE line — the `(short - mid - long)`
+      // triplet. It was the one row of the three with no switch of its own.
+      else if(row==21) { kind=1; label="ATR STEPS"; }
       else if(row==6)  { kind=1; label="TRADE LABELS"; }
       else if(row==7)  { kind=1; label="HUNTER ROW"; }
       else if(row==8)  { kind=1; label="TP ROW"; }
@@ -882,6 +885,9 @@ void PnlSetDef(const int item,const int row,int &kind,string &label,
        else if(row==1)  { kind=1; label="FRACTAL THs"; }
        else if(row==2)  { kind=1; label="STANDARD THs"; }
        else if(row==3)  { kind=1; label="TH TARGETS"; }
+       // P-LBL-16 (2026-12-10): the column's MIDDLE line — the `(short - mid - long)`
+       // triplet. It was the one row of the three with no switch of its own.
+       else if(row==7)  { kind=1; label="TH STEPS"; }
         else if(row==4)  { label="MARGIN BOTTOM"; minV=10; maxV=200; }
         // P-TH-VOLNORM: the price-only scale switch, as the block's trailing
        // fallthrough (the simulator counts preceding branches, so the appended

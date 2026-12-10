@@ -1398,6 +1398,7 @@ int ApplyHideAllState(const bool hide)
         // level writer all answer to, by design.
         bool atrShouldShowF = (g_atrLabelsVisible && inpShowATRLabels);
         int shownTouched = VisibilityShowAllCached(atrShouldShowF, inpShowATRTargets,
+                                                   inpShowATRSteps,
                                                    g_triggerLevelsEnabled, g_linesVisible,
                                                    inpShowMidZones);
         p31Touched = shownTouched;

@@ -150,6 +150,7 @@ double PnlDefValSet(const int item,const int row)
               if(row==3) return FactoryDefault(FF_COUNTDOWN_GAP);
               if(row==4) return (FactoryDefault(FF_SHOW_ATR)>0.5)?1.0:0.0;
               if(row==5) return (FactoryDefault(FF_ATR_TARGETS)>0.5)?1.0:0.0;
+              if(row==21) return (FactoryDefault(FF_ATR_STEPS)>0.5)?1.0:0.0;   // P-LBL-16
               if(row==6) return (FactoryDefault(FF_ATR_TRADE)>0.5)?1.0:0.0;
               if(row==7) return (FactoryDefault(FF_ATR_TRADE_SL)>0.5)?1.0:0.0;
               if(row==8) return (FactoryDefault(FF_ATR_TRADE_TP)>0.5)?1.0:0.0;
@@ -169,6 +170,7 @@ double PnlDefValSet(const int item,const int row)
               if(row==1) return (FactoryDefault(FF_TH_FRACTAL)>0.5)?1.0:0.0;
               if(row==2) return (FactoryDefault(FF_TH_STANDARD)>0.5)?1.0:0.0;
               if(row==3) return (FactoryDefault(FF_TH_TARGETS)>0.5)?1.0:0.0;
+              if(row==7) return (FactoryDefault(FF_TH_STEPS)>0.5)?1.0:0.0;   // P-LBL-16
               if(row==4) return 40;                    // default margin bottom
               if(row==6) return 0.0;                    // P-TH-VOLNORM — OFF = classic TH (address 5 retired with the knob)
               return 40;                               // default margin bottom
@@ -421,6 +423,7 @@ double PnlCurrentSet(const int item,const int row)
               // the F walk never reads (see PnlSettingIsMuteGated).
               if(row==4) return PnlMuteGatedValue(g_showATRLabels);
               if(row==5) return g_showATRTargets?1.0:0.0;
+              if(row==21) return g_showATRSteps?1.0:0.0;   // P-LBL-16 (a PIECE of the ATR block: no mute term, same as row 5)
               if(row==6) return PnlMuteGatedValue(g_showATRTradeLabels);
               if(row==7) return g_showATRTradeSLLabels?1.0:0.0;
               if(row==8) return g_showATRTradeTPLabels?1.0:0.0;
@@ -449,6 +452,7 @@ double PnlCurrentSet(const int item,const int row)
               if(row==1) return g_showFractalTHs?1.0:0.0;
               if(row==2) return g_showStandardTHs?1.0:0.0;
               if(row==3) return g_showTHTargets?1.0:0.0;
+              if(row==7) return g_showTHSteps?1.0:0.0;   // P-LBL-16 (a PIECE of the TH family: no mute term, same as row 3)
               // Row 4 is spelled out rather than left to the trailing
               // `return` below, because the wiring audit reads the trailing
               // statement as answering only the card's TOP address.
@@ -724,6 +728,11 @@ int PnlApplySet(const int item,const int row,const double v)
                             string opB=GetLevelObjectPrefix();
                             SetATRLabelsVisibility(opB,g_atrLabelsVisible);
                             g_labelsRelayoutNeeded=true; flags=REFRESH_ALL; }
+         // P-LBL-16: the step triplet owns its row; the mask writer places it.
+         else if(row==21) { g_showATRSteps=(v>0.5);
+                            string opS=GetLevelObjectPrefix();
+                            SetATRLabelsVisibility(opS,g_atrLabelsVisible);
+                            g_labelsRelayoutNeeded=true; flags=REFRESH_ALL; }
          else if(row==6)  { g_showATRTradeLabels=(v>0.5);
                             string opC=GetLevelObjectPrefix();
                             SetATRLabelsVisibility(opC,g_atrLabelsVisible);
@@ -833,6 +842,13 @@ int PnlApplySet(const int item,const int row,const double v)
          else if(row==3)  { g_showTHTargets=(v>0.5);
                             string opT3=GetLevelObjectPrefix();
                             SetTHLabelsVisibility(opT3,g_thLabelsMode);
+                            g_labelsRelayoutNeeded=true; flags=REFRESH_ALL; }
+         // P-LBL-16: the step triplet's own switch. The mask writer owns the row,
+         // so the press only moves the flag and asks for the relayout — the
+         // column's height is re-derived from the same flag.
+         else if(row==7)  { g_showTHSteps=(v>0.5);
+                            string opTS=GetLevelObjectPrefix();
+                            SetTHLabelsVisibility(opTS,g_thLabelsMode);
                             g_labelsRelayoutNeeded=true; flags=REFRESH_ALL; }
          // P-TH-01: row 4 (MARGIN BOTTOM) is spelled out rather than left to the
          // trailing `else` below, because the wiring audit reads the trailing

@@ -186,6 +186,7 @@ long VisibilityZoneMask(const string nm, const bool zonesVisible, const bool lin
 }
 
 void VisibilityShowAllLegacyScan(const bool atrShouldShow, const bool showAtrTargets,
+                                 const bool showAtrSteps,
                                  const bool triggersEnabled, const bool linesVisible,
                                  const bool zonesVisible)
 {
@@ -214,7 +215,7 @@ void VisibilityShowAllLegacyScan(const bool atrShouldShow, const bool showAtrTar
                 if(!atrShouldShow) {
                     ObjectSetInteger(0, objName, OBJPROP_TIMEFRAMES, OBJ_NO_PERIODS);
                 } else {
-                    if(StringFind(objName, "ATR_Targets_") >= 0 && !showAtrTargets)
+                    if((StringFind(objName, "ATR_Targets_") >= 0 && !showAtrTargets) || (StringFind(objName, "ATR_Steps_") >= 0 && !showAtrSteps))
                         ObjectSetInteger(0, objName, OBJPROP_TIMEFRAMES, OBJ_NO_PERIODS);
                     else
                         ObjectSetInteger(0, objName, OBJPROP_TIMEFRAMES, OBJ_ALL_PERIODS);
@@ -295,12 +296,13 @@ int VisibilityHideAllCached()
 // F-show over the cache: same decision tree the full-chart loop always had
 // (ATR state, trigger state, lines state), line test without probes.
 int VisibilityShowAllCached(const bool atrShouldShow, const bool showAtrTargets,
+                            const bool showAtrSteps,
                             const bool triggersEnabled, const bool linesVisible,
                             const bool zonesVisible)
 {
     if(g_objectCacheSize == 0)
     {
-        VisibilityShowAllLegacyScan(atrShouldShow, showAtrTargets, triggersEnabled, linesVisible,
+        VisibilityShowAllLegacyScan(atrShouldShow, showAtrTargets, showAtrSteps, triggersEnabled, linesVisible,
                                     zonesVisible);
         return -1;
     }
@@ -386,7 +388,7 @@ int VisibilityShowAllCached(const bool atrShouldShow, const bool showAtrTargets,
     // (P-BK-01). Cost: ONE ObjectsTotal+ObjectName pass per show TRANSITION
     // (P-PERF-02 — the caller is the F edge, never the per-frame path), i.e. the
     // same walk the lock pays, not the per-frame spray P-PERF-31 retired.
-    VisibilityShowAllLegacyScan(atrShouldShow, showAtrTargets, triggersEnabled,
+    VisibilityShowAllLegacyScan(atrShouldShow, showAtrTargets, showAtrSteps, triggersEnabled,
                                 linesVisible, zonesVisible);
     return touched;
 }

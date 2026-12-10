@@ -8277,7 +8277,32 @@ MUTATIONS = [
         "replace": "#define MAGNET_MAX_PX 100000\n",
         "expect": "[FAIL] P-TH3-BAND-09",
     },
-]
+    #--- P-LBL-16 (2026-12-10) — EACH LABEL ROW OWNS ITS SWITCH. The step triplet rode
+    #--- the value row's mask, so it could never be turned off on its own. Sending the
+    #--- mask writer back to the value row must fail the gate.
+    {
+        "id": "P-LBL-16",
+        "gate": "regression",
+        "rule": "each label row owns its switch",
+        "what": "the ATR step row rides the value row's mask again - the switch is painted and dead",
+        "file": "Biotak/Labels_B.mqh",
+        "find": "long stepsTF = (shouldShow && inpShowATRSteps) ? OBJ_ALL_PERIODS : OBJ_NO_PERIODS;",
+        "replace": "long stepsTF = tf;   # MUTATION: the step row rides the value row",
+        "expect": "rides the value row again",
+    },
+    #--- P-LBL-15 (2026-12-10) — THE TH AND ATR COLUMNS START OFF. The saved per-chart
+    #--- state is re-applied on every attach, so a chart once ON came back ON for ever.
+    #--- Deleting the key but leaving the mirror is the half-fix: the mirror keeps painting.
+    {
+        "id": "P-LBL-15",
+        "gate": "regression",
+        "rule": "the TH and ATR label columns start OFF",
+        "what": "the migration deletes the saved key but leaves the mirror ON - the retired state keeps painting",
+        "file": "Biotak/EventHandlers_Init.mqh",
+        "find": "        g_atrLabelsVisible = false;",
+        "replace": "        // MUTATION: the mirror keeps the retired ON state",
+        "expect": "leaves g_atrLabelsVisible ON",
+    },]
 
 #--- the register's own entries, so "no mutation yet" is a NUMBER and not a feeling.
 SECTION_RX = r"//\s*--\s*\d+\.\s*(P-[A-Z0-9]+(?:-\d+)?)"

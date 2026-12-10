@@ -118,6 +118,15 @@ static int   g_zoneEdgeBottomTransparency = 1;   // P-UI-143: card look as shipp
 static bool g_showPipDistanceLabels = true;                      // [03] inpShowPipDistanceLabels
 static bool g_showATRLabels = false;                             // [03] inpShowATRLabels
 static bool g_showATRTargets = false;                            // [03] inpShowATRTargets (default OFF)
+// P-LBL-16 (2026-12-10, user: «ما سه ردیف داریم دیگه برای هر ردیف دکمه جدا باشه
+// روشن و خاموش کردنش») — THE MIDDLE ROW OF EACH LABEL COLUMN WAS THE ONE ROW WITH
+// NO SWITCH. Every column paints three lines: the value, the step triplet
+// `(short - mid - long)` and the targets. Targets and the whole block had keys
+// (`A1`/`AL`, `TG`/`TH`); the STEP triplet had none, so it could only ever follow
+// its block — three rows on screen, two controls in the card. These two flags are
+// that missing control, one per family, default OFF like every other label row.
+static bool g_showATRSteps = false;                              // P-LBL-16 (default OFF)
+static bool g_showTHSteps  = false;                              // P-LBL-16 (default OFF)
 static bool g_showATRTradeLabels = true;                         // [03] inpShowATRTradeLabels
 static bool g_showATRTradeSLLabels = true;                       // [03] inpShowATRTradeSLLabels
 static bool g_showATRTradeTPLabels = true;                       // [03] inpShowATRTradeTPLabels
@@ -358,6 +367,10 @@ enum FactorySetting
      FF_USE_LEG_ATR,       // inpUseLegATR (P-LEGATR — appended: FF_ addresses never renumber)
      FF_TH_VOLNORM,   // inpTHVolNorm (P-TH-STEP-18 appended: FF_ addresses never renumber; FF_TH3_REGIME retired P-TH3-STEP-19 — it was last, nothing renumbered)
      FF_ZONE_LINK,    // inpZoneBandLink (P-ZB-13 appended: FF_ addresses never renumber)
+     // P-LBL-16 (2026-12-10): the STEP triplet's own switch, one per family.
+     // APPENDED here so every address above keeps its number.
+     FF_ATR_STEPS,
+     FF_TH_STEPS,
      FF_COUNT
 };
 static double g_factoryDefaults[FF_COUNT];
@@ -432,6 +445,11 @@ void RuntimeSettingsInit()
     g_factoryDefaults[FF_USE_LEG_ATR]         = inpUseLegATR;   // P-LEGATR (seeded HERE, above the #defines, like every mirror)
     g_factoryDefaults[FF_TH_VOLNORM]          = inpTHVolNorm;   // P-TH-VOLNORM (OFF = classic TH)
     g_factoryDefaults[FF_ZONE_LINK]           = inpZoneBandLink ? 1.0 : 0.0;   // P-ZB-13 (seeded HERE, above the #defines)
+    // P-LBL-16: the step triplet's switch. Factory default OFF — the same answer
+    // the input block gives for every other label row, and the reason the reset
+    // path can put the columns back to two lines.
+    g_factoryDefaults[FF_ATR_STEPS]           = 0.0;
+    g_factoryDefaults[FF_TH_STEPS]            = 0.0;
 #ifndef BUILD_LITE
     // TH3TOOL-ON (2026-09-19): restored from TH3TOOL-OFF.
     g_factoryDefaults[FF_ENABLE_TH3]          = inpEnableTH3Tool;
@@ -520,6 +538,8 @@ void RuntimeSettingsInit()
    g_showStandardTHs = inpShowStandardTHs;
    g_showATRLabels = inpShowATRLabels;
    g_showATRTargets = inpShowATRTargets;
+   g_showATRSteps = false;   // P-LBL-16: the step triplet starts OFF with the rest of the label rows
+   g_showTHSteps  = false;   // P-LBL-16
    g_showATRTradeLabels = inpShowATRTradeLabels;
    g_showATRTradeSLLabels = inpShowATRTradeSLLabels;
    g_showATRTradeTPLabels = inpShowATRTradeTPLabels;
@@ -703,6 +723,7 @@ void RuntimeSettingsInit()
 #define inpStepCalculationMode g_stepCalculationMode
 #define inpShowATRLabels g_showATRLabels
 #define inpShowATRTargets g_showATRTargets
+#define inpShowATRSteps   g_showATRSteps   // P-LBL-16
 #define inpShowATRTradeLabels g_showATRTradeLabels
 #define inpShowATRTradeSLLabels g_showATRTradeSLLabels
 #define inpShowATRTradeTPLabels g_showATRTradeTPLabels
@@ -742,6 +763,7 @@ string LabelFontName()
 #define inpTHVolNorm g_thVolNorm   // P-TH-VOLNORM
 #define inpZoneBandLink g_zoneBandLink   // P-ZB-13
 #define inpShowTHTargets g_showTHTargets
+#define inpShowTHSteps   g_showTHSteps     // P-LBL-16
 #define inpTHLabelsMarginBottom g_thLabelsMarginBottom
 #define inpEnableTH3Tool g_enableTH3Tool
 #define inpTH3DrawingMode g_th3DrawingMode
@@ -985,6 +1007,7 @@ void RuntimeSettingsSaveOverrides()
    RSSetNext(p + "PD",  g_showPipDistanceLabels ? 1 : 0);
    RSSetNext(p + "AL",  g_showATRLabels ? 1 : 0);
    RSSetNext(p + "A1",  g_showATRTargets ? 1 : 0);
+   RSSetNext(p + "AS1", g_showATRSteps ? 1 : 0);   // P-LBL-16 (A1 taken: the target row)
    RSSetNext(p + "A2",  g_showATRTradeLabels ? 1 : 0);
    RSSetNext(p + "A3",  g_showATRTradeSLLabels ? 1 : 0);
    RSSetNext(p + "A4",  g_showATRTradeTPLabels ? 1 : 0);
@@ -1005,6 +1028,7 @@ void RuntimeSettingsSaveOverrides()
    RSSetNext(p + "TF",  g_showFractalTHs ? 1 : 0);
    RSSetNext(p + "TS2", g_showStandardTHs ? 1 : 0);
    RSSetNext(p + "TG",  g_showTHTargets ? 1 : 0);
+   RSSetNext(p + "TS1", g_showTHSteps ? 1 : 0);    // P-LBL-16 (TG taken: the target row)
    RSSetNext(p + "TB",  g_thLabelsMarginBottom);
    RSSetNext(p + "E3",  g_enableTH3Tool ? 1 : 0);
    RSSetNext(p + "D3",  g_th3DrawingMode);
@@ -1224,6 +1248,7 @@ void RuntimeSettingsLoadOverrides()
    if(GlobalVariableCheck(p + "PD"))  g_showPipDistanceLabels = (GlobalVariableGet(p + "PD") > 0.5);
    if(GlobalVariableCheck(p + "AL"))  g_showATRLabels = (GlobalVariableGet(p + "AL") > 0.5);
    if(GlobalVariableCheck(p + "A1"))  g_showATRTargets = (GlobalVariableGet(p + "A1") > 0.5);
+   if(GlobalVariableCheck(p + "AS1")) g_showATRSteps = (GlobalVariableGet(p + "AS1") > 0.5);   // P-LBL-16
    if(GlobalVariableCheck(p + "A2"))  g_showATRTradeLabels = (GlobalVariableGet(p + "A2") > 0.5);
    if(GlobalVariableCheck(p + "A3"))  g_showATRTradeSLLabels = (GlobalVariableGet(p + "A3") > 0.5);
    if(GlobalVariableCheck(p + "A4"))  g_showATRTradeTPLabels = (GlobalVariableGet(p + "A4") > 0.5);
@@ -1267,6 +1292,7 @@ void RuntimeSettingsLoadOverrides()
    if(GlobalVariableCheck(p + "TF"))  g_showFractalTHs = (GlobalVariableGet(p + "TF") > 0.5);
    if(GlobalVariableCheck(p + "TS2")) g_showStandardTHs = (GlobalVariableGet(p + "TS2") > 0.5);
    if(GlobalVariableCheck(p + "TG"))  g_showTHTargets = (GlobalVariableGet(p + "TG") > 0.5);
+   if(GlobalVariableCheck(p + "TS1")) g_showTHSteps = (GlobalVariableGet(p + "TS1") > 0.5);    // P-LBL-16
    if(GlobalVariableCheck(p + "TB"))  g_thLabelsMarginBottom = ClampSettingInt((int)GlobalVariableGet(p + "TB"), 10, 200);
    // P-TH-01 retired 2026-10-08: the knob is gone, so its old spelling is
    // swept instead of read — an orphan `TPC` must not outlive the setting.

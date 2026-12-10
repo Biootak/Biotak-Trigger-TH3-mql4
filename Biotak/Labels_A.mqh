@@ -222,15 +222,16 @@ bool CreateATRLabelSimple(const string objectPrefix, const string timeframeName,
     int baseY = MathAbs(yPos);
     int lineGap = inpLabelRowGap;
     int singleLineHeight = inpFontSize + lineGap;
-    
-    if(inpShowATRTargets && ObjectFind(0, targetsObjName) >= 0) {
-        ObjectSetInteger(0, targetsObjName, OBJPROP_YDISTANCE, baseY);
-        ObjectSetInteger(0, stepsObjName, OBJPROP_YDISTANCE, baseY + singleLineHeight);
-        ObjectSetInteger(0, mainObjName, OBJPROP_YDISTANCE, baseY + singleLineHeight * 2);
-    } else {
-        ObjectSetInteger(0, stepsObjName, OBJPROP_YDISTANCE, baseY);
-        ObjectSetInteger(0, mainObjName, OBJPROP_YDISTANCE, baseY + singleLineHeight);
-    }
+
+    // P-LBL-16: each row owns a switch — the seat is the VISIBLE set (targets,
+    // steps, value) in screen order; an OFF row takes no slot, so no hole.
+    bool showT = (inpShowATRTargets && ObjectFind(0, targetsObjName) >= 0);
+    bool showS = inpShowATRSteps;
+    int rowY = baseY;
+    if(showT) { ObjectSetInteger(0, targetsObjName, OBJPROP_YDISTANCE, rowY); rowY += singleLineHeight; }
+    if(showS) { ObjectSetInteger(0, stepsObjName,   OBJPROP_YDISTANCE, rowY); rowY += singleLineHeight; }
+    ObjectSetInteger(0, mainObjName, OBJPROP_YDISTANCE, rowY);
+    long stepsTF = (showS && !IsIndicatorHidden()) ? OBJ_ALL_PERIODS : OBJ_NO_PERIODS;   // P-LBL-16: its OWN switch, not the value's mask
 
     int labelXDistance = MathAbs(xPos);
     // P-UI-42: the three lines are centred on the column's WIDEST line, and the
@@ -260,7 +261,7 @@ bool CreateATRLabelSimple(const string objectPrefix, const string timeframeName,
     } else {
         if(inpShowATRTargets && ObjectFind(0, targetsObjName) >= 0) ObjectSetInteger(0, targetsObjName, OBJPROP_TIMEFRAMES, OBJ_ALL_PERIODS);
         ObjectSetInteger(0, mainObjName, OBJPROP_TIMEFRAMES, OBJ_ALL_PERIODS);
-        ObjectSetInteger(0, stepsObjName, OBJPROP_TIMEFRAMES, OBJ_ALL_PERIODS);
+        ObjectSetInteger(0, stepsObjName, OBJPROP_TIMEFRAMES, stepsTF);   // P-LBL-16: the F edge must not resurrect an OFF row
     }
     return true;
 }
@@ -899,7 +900,7 @@ void DisplayATRLabels(const string objectPrefix) {
     int currentYPos = startYPos;
     int xStep = horizontalPadding;
     int maxWidth = LabelRowMaxWidth(startXPos);   // P-UI-94: one owner, never negative
-    int lineHeight = GetLabelLineHeight(inpShowATRTargets, rowSpacing);
+    int lineHeight = GetLabelLineHeight(inpShowATRTargets, inpShowATRSteps, rowSpacing);
     
     int renderedCount = 0;
     // The loop bound is the SMALLEST of the three sibling arrays, never `timeframes`' own.
@@ -917,7 +918,7 @@ void DisplayATRLabels(const string objectPrefix) {
             DoubleToString(atrPips, 1);
         string stepsText = StringFormat("(%.1f - %.1f - %.1f)", atrPips * 1.5, atrPips * 1.75, atrPips * 2.0);
         string targetsText = StringFormat("%.0f - %.0f - %.0f", MathFloor(atrPips * 3.0), MathFloor(atrPips * 5.0), MathFloor(atrPips * 15.0));
-        int labelWidth = GetLabelBlockWidth(mainText, stepsText, targetsText, inpShowATRTargets);
+        int labelWidth = GetLabelBlockWidth(mainText, stepsText, targetsText, inpShowATRTargets, inpShowATRSteps);
     
         if(isVerticalLayout) {
             if(!CreateATRLabelSimple(labelPrefix, timeframes[i], atrPoints, currentXPos, currentYPos, labelColor, xStep, rowSpacing)) continue;

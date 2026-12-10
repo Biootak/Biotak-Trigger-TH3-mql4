@@ -4608,7 +4608,14 @@ function main() {
     // version of this check looked for `g_PalX+PAL_PAD+30` alone, and a mutation that
     // wrote `px+PAL_PAD+30` slipped past it: the rule died on the reader count while
     // the literal it exists to forbid was sitting right there (the P-DRAW-120 class).
-    const codeOnly = both.split('\n').map((l) => l.replace(/\/\/.*$/, '')).join('\n');
+    //
+    // P-UI-152b (2026-12-10): the strip used a hand-rolled slash-slash-dot-star-dollar
+    // over a split on '\n'. These files are CRLF, so the dollar anchor never matched
+    // before the carriage return, NO comment was stripped, and the check read its own
+    // quoted note as code - a gate that fails on the comment explaining it.
+    // stripComment is the file's one owner for this and it is CRLF-safe; a second
+    // spelling of "is this a comment" is a second format.
+    const codeOnly = both.split(/\r?\n/).map(stripComment).join('\n');
     const lits = codeOnly.match(/PAL_PAD\s*[+\-]\s*(?:30|34)\b/g) || [];
     if (lits.length)
       broken.push(`the mixer track is a literal again (${lits.length}: ${lits.join(', ')}) — the paint and its four readers must read ONE owner (P-UI-152)`);
@@ -13846,6 +13853,159 @@ function main() {
       console.log('[PASS] P-TH3-BAND-09 the B box edge snaps to the aimed bar\'s High/Low/Open/Close in PIXELS, on the release, through one owner and the box\'s own panel switch');
   }
 
+  // -- 76. P-LBL-16 (2026-12-10): EACH LABEL ROW OWNS ITS SWITCH -----------------
+  //
+  // User order: «ما سه ردیف داریم دیگه برای هر ردیف دکمه جدا باشه روشن و خاموش کردنش».
+  // The TH and ATR columns paint THREE lines (targets, the step triplet, the value),
+  // and only two of them had a switch. The step row was structurally unable to have
+  // one: its Y was written by the branch that placed the targets and its mask by the
+  // branch that placed the value, so it rode BOTH rows and could never be turned off
+  // on its own. A row that is painted and cannot be switched is the P-DRAW-84 class
+  // one row over: a control that is drawn is not a control that works.
+  //
+  // What must hold, and what the inverse of each breaks:
+  //   - one flag per family, defaulting OFF (the shipped state is the quiet one)
+  //   - the step row reads its OWN flag for the mask, in the mask writer AND in the
+  //     column writer (the F edge must not resurrect a row the user turned off)
+  //   - the column height/width count the rows that are actually PAINTED, so an OFF
+  //     row leaves no hole and no reserved width
+  //   - the card carries a row for each flag, wired read/apply/default (a painted
+  //     row with no writer is the defect this rule exists to stop)
+  {
+    const broken = [];
+    const rt = linesOf(path.join(BIOTAK, 'Runtime_A.mqh'));
+    const lb = linesOf(path.join(BIOTAK, 'Labels_B.mqh'));
+    const la = linesOf(path.join(BIOTAK, 'Labels_A.mqh'));
+    const ap = linesOf(path.join(BIOTAK, 'BiotakPanels_Apply.mqh'));
+    const sp = linesOf(path.join(BIOTAK, 'BiotakPanels_PalSpec.mqh'));
+    const pb = linesOf(path.join(BIOTAK, 'BiotakPanels_PalB.mqh'));
+    const need = {
+      'Runtime_A.mqh': rt,
+      'Labels_B.mqh': lb,
+      'Labels_A.mqh': la,
+      'BiotakPanels_Apply.mqh': ap,
+      'BiotakPanels_PalSpec.mqh': sp,
+      'BiotakPanels_PalB.mqh': pb,
+    };
+    for (const [n, v] of Object.entries(need)) if (!v) broken.push('Biotak/' + n + ' is missing');
+    if (!broken.length) {
+      const T = (l) => l.map(stripComment).join('\n');
+      const rtT = T(rt), lbT = T(lb), laT = T(la), apT = T(ap), spT = T(sp), pbT = T(pb);
+      // 1. one flag per family, OFF by default
+      for (const [flag, ff] of [['g_showATRSteps', 'FF_ATR_STEPS'], ['g_showTHSteps', 'FF_TH_STEPS']]) {
+        if (!new RegExp('static bool ' + flag + '\\s*=\\s*false').test(rtT))
+          broken.push(flag + ' does not start OFF — the quiet state is the shipped one');
+        if (!new RegExp('g_factoryDefaults\\[' + ff + '\\]\\s*=\\s*0\\.0').test(rtT))
+          broken.push(ff + ' is not seeded 0.0 — the factory default disagrees with the flag');
+      }
+      // 2. the mask writer answers the step row OWN flag, never the value row's
+      if (!/long stepsTF\s*=\s*\(shouldShow && inpShowATRSteps\)/.test(lbT))
+        broken.push('SetATRLabelsVisibility no longer masks the step row from inpShowATRSteps — it rides the value row again');
+      if (!/fractalStepsTF\s*=\s*\(shouldShow && showFractal\s*&& inpShowTHSteps\)/.test(lbT))
+        broken.push('SetTHLabelsVisibility lost the fractal step mask — the TH step row rides the value row again');
+      if (!/standardStepsTF\s*=\s*\(shouldShow && showStandard && inpShowTHSteps\)/.test(lbT))
+        broken.push('SetTHLabelsVisibility lost the standard step mask — the TH step row rides the value row again');
+      // 3. the column writers place only the rows they paint
+      if (!/bool showS = inpShowATRSteps;/.test(laT))
+        broken.push('CreateATRLabelSimple no longer reads the step flag — the seat is not the visible set');
+      if (!/bool showS = inpShowTHSteps;/.test(lbT))
+        broken.push('CreateTHLabel no longer reads the step flag — the seat is not the visible set');
+      if (!/int GetLabelLineHeight\(const bool showTargets, const bool showSteps, const int rowSpacing\)/.test(lbT))
+        broken.push('GetLabelLineHeight lost its showSteps parameter — the height is not the painted row count');
+      if (!/if\(showSteps\)\s+lines\+\+;/.test(lbT))
+        broken.push('GetLabelLineHeight no longer counts the step row — an OFF row keeps its slot');
+      if (!/int GetLabelBlockWidth\(const string mainText, const string stepsText, const string targetsText, const bool showTargets, const bool showSteps\)/.test(lbT))
+        broken.push('GetLabelBlockWidth lost its showSteps parameter — an OFF row still reserves its width');
+      // 4. the card: a row for each flag, wired read / apply / default
+      if (!/PnlSpecAdd\(2, PNL_K_LEGACY, 21, 1, "steps"\);/.test(spT))
+        broken.push('the ATR card has no step row (address 21) — the flag has no switch to flip it');
+      if (!/PnlSpecAdd\(3, PNL_K_LEGACY, 7, 1, "steps"\);/.test(spT))
+        broken.push('the TH card has no step row (address 7) — the flag has no switch to flip it');
+      if (!/else if\(row==21\) \{ kind=1; label="ATR STEPS"; \}/.test(pbT))
+        broken.push('the ATR step row has no descriptor — it is laid out and unnamed');
+      if (!/else if\(row==7\)\s+\{ kind=1; label="TH STEPS"; \}/.test(pbT))
+        broken.push('the TH step row has no descriptor — it is laid out and unnamed');
+      for (const [row, flag, ff] of [['21', 'g_showATRSteps', 'FF_ATR_STEPS'], ['7', 'g_showTHSteps', 'FF_TH_STEPS']]) {
+        if (!new RegExp('else if\\(row==' + row + '\\)\\s+\\{ ' + flag + '=\\(v>0\\.5\\);').test(apT))
+          broken.push('row ' + row + ' no longer writes ' + flag + ' — the row is painted and dead (P-DRAW-84)');
+        if (!new RegExp('if\\(row==' + row + '\\) return ' + flag + '\\?1\\.0:0\\.0;').test(apT))
+          broken.push('row ' + row + ' no longer reads its switch back — the card cannot show ON/OFF');
+        if (!new RegExp('if\\(row==' + row + '\\) return \\(FactoryDefault\\(' + ff + '\\)>0\\.5\\)\\?1\\.0:0\\.0;').test(apT))
+          broken.push('row ' + row + ' lost its factory default — «پیش‌فرض خاموش» is no longer the shipped state');
+      }
+      // 5. ONE OWNER: a second step switch would let the two surfaces disagree
+      for (const f2 of fs.readdirSync(BIOTAK).filter((n) => n.endsWith('.mqh'))) {
+        const src = fs.readFileSync(path.join(BIOTAK, f2), 'utf8');
+        if (/static bool g_th3Steps|static bool g_stepRowVisible/.test(src))
+          broken.push('Biotak/' + f2 + ' declares a second step switch — one row, one flag');
+      }
+    }
+    if (broken.length)
+      failures.push('P-LBL-16: ' + broken.join('; ') +
+        ' (Runtime_A / Labels_A / Labels_B / BiotakPanels_Apply / PalSpec / PalB) — a label row that is painted but cannot be switched');
+    else
+      console.log('[PASS] P-LBL-16 each label row owns its switch: the step triplet has its own flag per family (OFF by default), the mask writer and the column writer both answer it, the height and width count only the rows painted, and both cards carry a wired row');
+  }
+
+  // -- 77. P-LBL-15 (2026-12-10): THE TH AND ATR COLUMNS START OFF ---------------
+  //
+  // User order: the TH label column (short/long step and the rest) and the ATR one
+  // must be OFF by default. The INPUTS already default all four off, but the SAVED
+  // per-chart state is re-applied on every attach, so a chart that was once ON came
+  // back ON for ever. The migration is a ONE-TIME stamp keyed by CHART ID: it runs
+  // before the restore reads, deletes the two keys AND zeroes the mirrors (a bare
+  // delete would leave RestoreBoolGlobalVar answering its default, and the TH
+  // fallback THModeFromFlags() holding the very ON being retired).
+  //
+  // What must hold, and what the inverse of each breaks:
+  //   - the stamp is checked BEFORE the two restore reads (a migration that runs
+  //     after the restore has already painted the old state for one frame)
+  //   - the stamp carries the CHART ID, not the symbol (the keys it guards are per
+  //     chart, so a symbol stamp lets a second chart of the pair stay ON for ever)
+  //   - the block zeroes the mirrors as well as deleting the keys
+  //   - the witness goes through the flushed channel, never Print
+  {
+    const broken = [];
+    const init = linesOf(path.join(BIOTAK, 'EventHandlers_Init.mqh'));
+    if (!init) broken.push('Biotak/EventHandlers_Init.mqh is missing');
+    else {
+      const T = init.map(stripComment).join('\n');
+      const stampAt = T.indexOf('string labelsOffStamp = "Biotak_LabelsOffDefault_" + chartIdStr;');
+      if (stampAt < 0)
+        broken.push('the one-time labels-off stamp is gone - the saved ON state comes back on every attach');
+      else {
+        if (!/GlobalVariableCheck\(labelsOffStamp\)/.test(T))
+          broken.push('the stamp is declared but never checked - the migration runs on every attach');
+        // the stamp must be checked BEFORE the two restore reads
+        const atrRead = T.indexOf('RestoreBoolGlobalVar("Biotak_ATRLabels_" + chartIdStr');
+        const thRead  = T.indexOf('string thLabelsGvarName = "Biotak_THLabels_" + chartIdStr;');
+        if (atrRead < 0) broken.push('the ATR restore read is gone');
+        else if (atrRead < stampAt)
+          broken.push('the labels-off migration runs AFTER the ATR restore - one frame of the retired state is painted');
+        if (thRead < 0) broken.push('the TH restore read is gone');
+        else if (thRead < stampAt)
+          broken.push('the labels-off migration runs AFTER the TH restore - one frame of the retired state is painted');
+        // the mirrors must be zeroed, not just the keys deleted
+        const seg = T.slice(stampAt, stampAt + 1400);
+        if (!/g_atrLabelsVisible\s*=\s*false/.test(seg))
+          broken.push('the migration deletes the key but leaves g_atrLabelsVisible ON - the mirror keeps painting');
+        if (!/g_thLabelsMode\s*=\s*0/.test(seg))
+          broken.push('the migration deletes the key but leaves g_thLabelsMode ON - the TH fallback keeps the retired mode');
+        if (!/SyncTHFlagsFromMode\(\)/.test(seg))
+          broken.push('the migration zeroes g_thLabelsMode without publishing the other three TH mirrors');
+        if (!/GlobalVariableSet\(labelsOffStamp, 1\.0\)/.test(seg))
+          broken.push('the migration never sets its stamp - it runs on every attach and fights the user');
+        // the witness is the flushed channel, never Print
+        if (!/DrawStripDiagEmit\("\[P-LBL-15\]/.test(seg))
+          broken.push('the migration has no flushed witness - a Print witness answers "nothing happened" minutes late');
+      }
+    }
+    if (broken.length)
+      failures.push('P-LBL-15: ' + broken.join('; ') +
+        ' (Biotak/EventHandlers_Init.mqh) - the TH and ATR columns do not start OFF');
+    else
+      console.log('[PASS] P-LBL-15 the TH and ATR label columns start OFF: a one-time stamp keyed by CHART ID runs before both restore reads, deletes the two keys AND zeroes the mirrors (publishing the TH siblings), sets its stamp so it never fights the user, and witnesses through the flushed channel');
+  }
   if (failures.length) {
     for (const f of failures) console.log(`[FAIL] ${f}`);
     console.log('');

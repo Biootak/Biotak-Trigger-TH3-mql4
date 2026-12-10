@@ -18,10 +18,13 @@ void SetATRLabelsVisibility(const string objectPrefix, const bool visible) {
     ObjectSetInteger(0, uniquePrefix + "ATR_Title", OBJPROP_TIMEFRAMES, tf);
 
     long targetsTF = (shouldShow && inpShowATRTargets) ? OBJ_ALL_PERIODS : OBJ_NO_PERIODS;
+    // P-LBL-16: the step row owns its mask. It used to share `tf` with the value
+    // row, which is exactly why it could never be switched off on its own.
+    long stepsTF = (shouldShow && inpShowATRSteps) ? OBJ_ALL_PERIODS : OBJ_NO_PERIODS;
     for(int i = 0; i < ArraySize(allTimeframes); i++) {
         string tfName = allTimeframes[i];
         ObjectSetInteger(0, uniquePrefix + "ATR_" + tfName, OBJPROP_TIMEFRAMES, tf);
-        ObjectSetInteger(0, uniquePrefix + "ATR_Steps_" + tfName, OBJPROP_TIMEFRAMES, tf);
+        ObjectSetInteger(0, uniquePrefix + "ATR_Steps_" + tfName, OBJPROP_TIMEFRAMES, stepsTF);
         ObjectSetInteger(0, uniquePrefix + "ATR_Targets_" + tfName, OBJPROP_TIMEFRAMES, targetsTF);
     }
     // Retired M30 ATR column (2026-09-11, see DisplayATRLabels): DELETED, not
@@ -112,6 +115,10 @@ void SetTHLabelsVisibility(const string objectPrefix, const int mode) {
     bool showFractal = (mode == 1);
     bool showStandard = (mode == 2);
 
+    // P-LBL-16: the step row's own mask, per family (same rule as the ATR block).
+    long fractalStepsTF  = (shouldShow && showFractal  && inpShowTHSteps) ? OBJ_ALL_PERIODS : OBJ_NO_PERIODS;
+    long standardStepsTF = (shouldShow && showStandard && inpShowTHSteps) ? OBJ_ALL_PERIODS : OBJ_NO_PERIODS;
+
     long fractalTF = (shouldShow && showFractal) ? OBJ_ALL_PERIODS : OBJ_NO_PERIODS;
     long fractalTargetsTF = (shouldShow && showFractal && inpShowTHTargets) ? OBJ_ALL_PERIODS : OBJ_NO_PERIODS;
     int _nFractal = ArraySize(FRACTAL_TIMEFRAMES);
@@ -122,7 +129,7 @@ void SetTHLabelsVisibility(const string objectPrefix, const int mode) {
         if(ObjectSetInteger(0, nm, OBJPROP_TIMEFRAMES, fractalTF)) applied++;
         nm = StringFormat("%sTH_Steps_%s", uniquePrefix, timeframeName);
         aimed++;
-        if(ObjectSetInteger(0, nm, OBJPROP_TIMEFRAMES, fractalTF)) applied++;
+        if(ObjectSetInteger(0, nm, OBJPROP_TIMEFRAMES, fractalStepsTF)) applied++;
         nm = StringFormat("%sTH_Targets_%s", uniquePrefix, timeframeName);
         aimed++;
         if(ObjectSetInteger(0, nm, OBJPROP_TIMEFRAMES, fractalTargetsTF)) applied++;
@@ -137,7 +144,7 @@ void SetTHLabelsVisibility(const string objectPrefix, const int mode) {
         if(ObjectSetInteger(0, nm, OBJPROP_TIMEFRAMES, standardTF)) applied++;
         nm = StringFormat("%sTH_Steps_%s", uniquePrefix, timeframeName);
         aimed++;
-        if(ObjectSetInteger(0, nm, OBJPROP_TIMEFRAMES, standardTF)) applied++;
+        if(ObjectSetInteger(0, nm, OBJPROP_TIMEFRAMES, standardStepsTF)) applied++;
         nm = StringFormat("%sTH_Targets_%s", uniquePrefix, timeframeName);
         aimed++;
         if(ObjectSetInteger(0, nm, OBJPROP_TIMEFRAMES, standardTargetsTF)) applied++;
@@ -291,28 +298,34 @@ bool CreateTHLabel(const string objectPrefix, const string timeframeName, const 
     }
     
     int baseY = MathAbs(yPos) + bottomPadding;
-    if(inpShowTHTargets && ObjectFind(0, targetsObjName) >= 0) {
-        ObjectSetInteger(0, targetsObjName, OBJPROP_YDISTANCE, baseY);
-        ObjectSetInteger(0, stepsObjName, OBJPROP_YDISTANCE, baseY + singleLineHeight);
-        ObjectSetInteger(0, mainObjName, OBJPROP_YDISTANCE, baseY + singleLineHeight * 2);
-        ObjectSetInteger(0, targetsObjName, OBJPROP_XDISTANCE, labelXDistance + targetsOffset);
-    } else {
-        ObjectSetInteger(0, stepsObjName, OBJPROP_YDISTANCE, baseY);
-        ObjectSetInteger(0, mainObjName, OBJPROP_YDISTANCE, baseY + singleLineHeight);
-    }
-    
+    //--- P-LBL-16 (2026-12-10) — THE SAME SEAT RULE AS THE ATR COLUMN: the stack is
+    //    walked in screen order (targets, steps, value) and each visible row takes
+    //    the next slot, so a row that is off leaves no hole. The step row's mask is
+    //    written from its OWN switch below instead of riding the value's.
+    bool showT = (inpShowTHTargets && ObjectFind(0, targetsObjName) >= 0);
+    bool showS = inpShowTHSteps;
+    int rowY = baseY;
+    if(showT) { ObjectSetInteger(0, targetsObjName, OBJPROP_YDISTANCE, rowY); rowY += singleLineHeight; }
+    if(showS) { ObjectSetInteger(0, stepsObjName,   OBJPROP_YDISTANCE, rowY); rowY += singleLineHeight; }
+    ObjectSetInteger(0, mainObjName, OBJPROP_YDISTANCE, rowY);
+    if(showT) ObjectSetInteger(0, targetsObjName, OBJPROP_XDISTANCE, labelXDistance + targetsOffset);
+
     ObjectSetInteger(0, mainObjName, OBJPROP_XDISTANCE, labelXDistance + mainOffset);
     ObjectSetInteger(0, stepsObjName, OBJPROP_XDISTANCE, labelXDistance);
-    
+
+    // P-LBL-16: the step row answers its OWN switch, on the F edge as well — a
+    // row the user turned off must not come back when the indicator is unhidden.
+    long stepsTF = (showS && !IsIndicatorHidden()) ? OBJ_ALL_PERIODS : OBJ_NO_PERIODS;
+
     // Respect Hide state (F key)
     if(IsIndicatorHidden()) {
-        if(inpShowTHTargets && ObjectFind(0, targetsObjName) >= 0) ObjectSetInteger(0, targetsObjName, OBJPROP_TIMEFRAMES, OBJ_NO_PERIODS);
+        if(showT) ObjectSetInteger(0, targetsObjName, OBJPROP_TIMEFRAMES, OBJ_NO_PERIODS);
         ObjectSetInteger(0, mainObjName, OBJPROP_TIMEFRAMES, OBJ_NO_PERIODS);
         ObjectSetInteger(0, stepsObjName, OBJPROP_TIMEFRAMES, OBJ_NO_PERIODS);
     } else {
-        if(inpShowTHTargets && ObjectFind(0, targetsObjName) >= 0) ObjectSetInteger(0, targetsObjName, OBJPROP_TIMEFRAMES, OBJ_ALL_PERIODS);
+        if(showT) ObjectSetInteger(0, targetsObjName, OBJPROP_TIMEFRAMES, OBJ_ALL_PERIODS);
         ObjectSetInteger(0, mainObjName, OBJPROP_TIMEFRAMES, OBJ_ALL_PERIODS);
-        ObjectSetInteger(0, stepsObjName, OBJPROP_TIMEFRAMES, OBJ_ALL_PERIODS);
+        ObjectSetInteger(0, stepsObjName, OBJPROP_TIMEFRAMES, stepsTF);
     }
     
     return true;
@@ -382,7 +395,7 @@ void DisplayFractalTHs(const string objectPrefix, const double dailyPriceForTH, 
     int currentYPos = startYPos;
     int xStep = horizontalPadding;
     int maxWidth = LabelRowMaxWidth(startXPos);   // P-UI-94: one owner, never negative
-    int lineHeight = GetLabelLineHeight(inpShowTHTargets, rowSpacing);
+    int lineHeight = GetLabelLineHeight(inpShowTHTargets, inpShowTHSteps, rowSpacing);
 
     int _nFrac = ArraySize(FRACTAL_TIMEFRAMES);
     int painted = 0;   // P-UI-43: columns this section really painted (slot booking)
@@ -413,7 +426,7 @@ void DisplayFractalTHs(const string objectPrefix, const double dailyPriceForTH, 
         string mainText = inpShowTimeframeInLabels ? StringFormat("%s: %.1f", GetBaseTimeframeName(timeframeName), thPips10) : DoubleToString(thPips10, 1);
         string stepsText = StringFormat("(%.1f - %.1f - %.1f)", thPips10 * 1.5, thPips10 * 1.75, thPips10 * 2.0);
         string targetsText = StringFormat("%.0f - %.0f - %.0f", MathFloor(thPips10 * 3.0), MathFloor(thPips10 * 5.0), MathFloor(thPips10 * 15.0));
-        int labelWidth = GetLabelBlockWidth(mainText, stepsText, targetsText, inpShowTHTargets);
+        int labelWidth = GetLabelBlockWidth(mainText, stepsText, targetsText, inpShowTHTargets, inpShowTHSteps);
 
         if(isVerticalLayout) {
             if(!CreateTHLabel(labelPrefix, timeframeName, thPoints, currentXPos, currentYPos, labelColor, xStep, rowSpacing)) continue;
@@ -483,7 +496,7 @@ void DisplayStandardTHs(const string objectPrefix, const double dailyPriceForTH,
     int currentYPos = startYPos;
     int xStep = horizontalPadding;
     int maxWidth = LabelRowMaxWidth(startXPos);   // P-UI-94: one owner, never negative
-    int lineHeight = GetLabelLineHeight(inpShowTHTargets, rowSpacing);
+    int lineHeight = GetLabelLineHeight(inpShowTHTargets, inpShowTHSteps, rowSpacing);
 
     int _nStd = ArraySize(STANDARD_TIMEFRAMES);
     int painted = 0;   // P-UI-43: columns this section really painted (slot booking)
@@ -503,7 +516,7 @@ void DisplayStandardTHs(const string objectPrefix, const double dailyPriceForTH,
         string mainText = inpShowTimeframeInLabels ? StringFormat("%s: %.1f", timeframeName, thPips10) : DoubleToString(thPips10, 1);
         string stepsText = StringFormat("(%.1f - %.1f - %.1f)", thPips10 * 1.5, thPips10 * 1.75, thPips10 * 2.0);
         string targetsText = StringFormat("%.0f - %.0f - %.0f", MathFloor(thPips10 * 3.0), MathFloor(thPips10 * 5.0), MathFloor(thPips10 * 15.0));
-        int labelWidth = GetLabelBlockWidth(mainText, stepsText, targetsText, inpShowTHTargets);
+        int labelWidth = GetLabelBlockWidth(mainText, stepsText, targetsText, inpShowTHTargets, inpShowTHSteps);
 
         if(isVerticalLayout) {
             if(!CreateTHLabel(labelPrefix, timeframeName, thPoints, currentXPos, currentYPos, labelColor, xStep, rowSpacing)) continue;
@@ -679,15 +692,32 @@ void LabelPushBaseNoteSlotTop()
 //+------------------------------------------------------------------+
 //| Label layout helpers (ported from MT5)                            |
 //+------------------------------------------------------------------+
-int GetLabelLineHeight(const bool showTargets, const int rowSpacing) {
-    int lines = showTargets ? 3 : 2;
+//--- P-LBL-16 (2026-12-10, user: «ما سه ردیف داریم دیگه برای هر ردیف دکمه جدا
+//--- باشه روشن و خاموش کردنش») — THE HEIGHT IS THE NUMBER OF ROWS THE COLUMN
+//--- PAINTS, and each of the three rows now owns a switch. The old signature
+//--- could only see the targets row and assumed the step row was always there,
+//--- so a column with the step row off would still reserve three lines of pitch
+//--- and leave a hole where the switch was.
+//--- SWEEP (Touch rule 2): the three callers are Labels_A:902 (ATR column),
+//--- Labels_B:385 (fractal TH) and Labels_B:486 (standard TH) — all three are
+//--- label-column owners, all three now pass their family's own step flag.
+int GetLabelLineHeight(const bool showTargets, const bool showSteps, const int rowSpacing) {
+    int lines = 1;                       // the value row: the column's reason to exist
+    if(showTargets) lines++;
+    if(showSteps)   lines++;
     return (inpFontSize + rowSpacing) * lines;
 }
 
-int GetLabelBlockWidth(const string mainText, const string stepsText, const string targetsText, const bool showTargets) {
+//--- P-LBL-16: `showSteps` joins the measurement — a row that is off must not
+//--- reserve its width, or the column keeps the gap of a line nobody paints.
+//--- SWEEP: the two callers are Labels_A:920 (ATR column) and Labels_B:416
+//--- (fractal TH); the standard block measures through the same owner.
+int GetLabelBlockWidth(const string mainText, const string stepsText, const string targetsText, const bool showTargets, const bool showSteps) {
     int maxW = (int)CalculateTextWidth(mainText);
-    int stepsWidth = (int)CalculateTextWidth(stepsText);
-    if(stepsWidth > maxW) maxW = stepsWidth;
+    if(showSteps) {
+        int stepsWidth = (int)CalculateTextWidth(stepsText);
+        if(stepsWidth > maxW) maxW = stepsWidth;
+    }
     if(showTargets) {
         int targetsWidth = (int)CalculateTextWidth(targetsText);
         if(targetsWidth > maxW) maxW = targetsWidth;

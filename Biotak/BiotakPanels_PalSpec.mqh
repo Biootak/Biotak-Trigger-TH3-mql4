@@ -141,8 +141,12 @@ void PnlSpecBuild(const int item)
       PnlSpecAdd(2, PNL_K_LEGACY, 1, 1, "droplet");
       PnlSpecAdd(2, PNL_K_LEGACY, 2, 1, "textsize");
       PnlSpecAdd(2, PNL_K_LEGACY, 3, 1, "gap");
-      PnlSpecAdd(2, PNL_K_SEC, -1, 0, "", "", "ATR BLOCK", 2);
+      PnlSpecAdd(2, PNL_K_SEC, -1, 0, "", "", "ATR BLOCK", 3);
       PnlSpecAdd(2, PNL_K_DUAL, 4, 2, "gauge");   // ATR LABELS · ATR TARGETS in one row (15→14 rows)
+      // P-LBL-16 (2026-12-10): the STEP triplet's own switch. APPENDED past the
+      // dual row, so addresses 4/5 keep their meaning and the persisted OV_ keys
+      // stay readable; the address itself is 21 (see the descriptor).
+      PnlSpecAdd(2, PNL_K_LEGACY, 21, 1, "steps");
       PnlSpecAdd(2, PNL_K_SEC, -1, 0, "", "", "TRADE PLAN ROWS", 3);
       PnlSpecAdd(2, PNL_K_LEGACY, 6, 1, "tag", "T");
       PnlSpecAdd(2, PNL_K_LEGACY, 7, 1, "crosshair", "H");
@@ -185,6 +189,9 @@ void PnlSpecBuild(const int item)
        PnlSpecAdd(3, PNL_K_LEGACY, 2, 1, "wave");
        PnlSpecAdd(3, PNL_K_SEC, -1, 0, "", "", "TARGETS", 1);
        PnlSpecAdd(3, PNL_K_LEGACY, 3, 1, "target");
+       // P-LBL-16 (2026-12-10): the step triplet's switch, APPENDED as address 7 so
+       // rows 0..6 keep their meaning and the persisted OV_ keys stay readable.
+       PnlSpecAdd(3, PNL_K_LEGACY, 7, 1, "steps");
        PnlSpecAdd(3, PNL_K_SEC, -1, 0, "", "", "LAYOUT", 1);
        PnlSpecAdd(3, PNL_K_LEGACY, 6, 1, "wave");
     }
