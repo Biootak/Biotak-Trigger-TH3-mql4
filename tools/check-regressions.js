@@ -14006,6 +14006,50 @@ function main() {
     else
       console.log('[PASS] P-LBL-15 the TH and ATR label columns start OFF: a one-time stamp keyed by CHART ID runs before both restore reads, deletes the two keys AND zeroes the mirrors (publishing the TH siblings), sets its stamp so it never fights the user, and witnesses through the flushed channel');
   }
+  // -- 78. P-LBL-17 (2026-12-10): THE CAPTION SITS ON THE TOPMOST PAINTED ROW -----
+  //
+  // User report: «اون کلمه th وقتی که بقیه خاموش میشه بالاتر از بقیه میافته ... در همه
+  // سناریو ها در یک خط باشن». The TH block is anchored CORNER_LEFT_LOWER and its rows
+  // stack UPWARD from titleYPos, so the topmost row is the LAST one painted. The
+  // caption offset used to be `inpShowTHTargets ? singleLineHeight*2 : singleLineHeight`
+  // - a guess that could not see the step row. Two of the four switch states were
+  // wrong: targets ON + steps OFF reserved two lines where one was painted, and BOTH
+  // OFF reserved one where none was, so `TH:` floated a line above its own values.
+  //
+  // What must hold, and what the inverse of each breaks:
+  //   - the offset is derived from the block height (GetLabelLineHeight), never a
+  //     literal, so it cannot disagree with the row pitch or the stack slot
+  //   - the painter is TOLD that height by both callers (fractal and standard)
+  //   - the ATR block is untouched: LEFT_UPPER stacks downward, its first painted row
+  //     already is the topmost one
+  {
+    const broken = [];
+    const lb = linesOf(path.join(BIOTAK, 'Labels_B.mqh'));
+    if (!lb) broken.push('Biotak/Labels_B.mqh is missing');
+    else {
+      const T = lb.map(stripComment).join('\n');
+      if (!/void PaintTHTitle\(const string labelPrefix, const int titleYPos, const int blockLineHeight, const int singleLineHeight\)/.test(T))
+        broken.push('PaintTHTitle no longer takes the block height - the caption offset is a guess again');
+      if (!/OBJPROP_YDISTANCE, titleYPos \+ blockLineHeight - singleLineHeight\)/.test(T))
+        broken.push('the caption offset is not derived from blockLineHeight - a switch state can float TH: off its own values');
+      // the old guess must be gone: a literal 2/1 offset cannot see the step row
+      if (/titleYPos \+ \(inpShowTHTargets \? singleLineHeight \* 2 : singleLineHeight\)/.test(T))
+        broken.push('the old `targets ? 2 : 1` offset is back - it cannot see the step row, so TH: floats a line high');
+      // both callers must pass the real height
+      const calls = (T.match(/PaintTHTitle\(labelPrefix, titleYPos, lineHeight, singleLineHeight\)/g) || []).length;
+      if (calls !== 2)
+        broken.push('expected 2 PaintTHTitle callers passing the block height (fractal + standard), found ' + calls);
+      // and the height they pass must be the shared owner, not a second count
+      const heights = (T.match(/int lineHeight = GetLabelLineHeight\(inpShowTHTargets, inpShowTHSteps, rowSpacing\);/g) || []).length;
+      if (heights !== 2)
+        broken.push('expected 2 block-height reads (fractal + standard) through GetLabelLineHeight, found ' + heights);
+    }
+    if (broken.length)
+      failures.push('P-LBL-17: ' + broken.join('; ') +
+        ' (Biotak/Labels_B.mqh) - the TH caption does not sit on the topmost painted row');
+    else
+      console.log('[PASS] P-LBL-17 the TH caption sits on the topmost painted row: the offset is the block height minus one line (GetLabelLineHeight, one owner), both blocks pass it, and the old `targets ? 2 : 1` guess is gone - so TH: lands on its own values in all four switch states');
+  }
   if (failures.length) {
     for (const f of failures) console.log(`[FAIL] ${f}`);
     console.log('');

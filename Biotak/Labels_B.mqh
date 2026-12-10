@@ -346,7 +346,7 @@ bool CreateTHLabel(const string objectPrefix, const string timeframeName, const 
 // ONE OWNER: the caption is painted HERE and both blocks call it, so no mode can
 // write a title property the other skips. Same literals, same order, same
 // arithmetic the fractal block always used - the frame it draws is unchanged.
-void PaintTHTitle(const string labelPrefix, const int titleYPos, const int singleLineHeight) {
+void PaintTHTitle(const string labelPrefix, const int titleYPos, const int blockLineHeight, const int singleLineHeight) {
     string thTitleObjName = labelPrefix + "TH_Title";
     LblMark(thTitleObjName);   // P-PERF-38g
     if(ObjectFind(0, thTitleObjName) < 0) {
@@ -361,7 +361,19 @@ void PaintTHTitle(const string labelPrefix, const int titleYPos, const int singl
     ObjectSetInteger(0, thTitleObjName, OBJPROP_SELECTABLE, false);
     ObjectSetInteger(0, thTitleObjName, OBJPROP_HIDDEN, false);
     ObjectSetInteger(0, thTitleObjName, OBJPROP_XDISTANCE, inpLabelsMarginLeft);
-    ObjectSetInteger(0, thTitleObjName, OBJPROP_YDISTANCE, titleYPos + (inpShowTHTargets ? singleLineHeight * 2 : singleLineHeight));
+    // P-LBL-17 (2026-12-10, user: «اون کلمه th وقتی که بقیه خاموش میشه بالاتر از بقیه
+    // میافته ... در همه سناریو ها در یک خط باشن»): THE CAPTION SITS ON THE TOPMOST ROW
+    // THE COLUMN ACTUALLY PAINTS. This corner is LEFT_LOWER and the rows stack UPWARD
+    // from `titleYPos`, so the topmost row is the LAST one painted — `lineHeight -
+    // singleLineHeight` lines above the base. It used to be `targets ? 2 : 1`, a guess
+    // that could not see the step row: with the step row OFF and the targets ON it
+    // reserved two lines where one was painted, and with BOTH off it reserved one where
+    // none was — so `TH:` floated a line above its own values, which is the report.
+    // The ATR block needs no such offset: its corner is LEFT_UPPER and its rows stack
+    // DOWNWARD from the same Y, so its first painted row IS the topmost one.
+    // ONE OWNER: the offset is derived from `blockLineHeight` (GetLabelLineHeight), the
+    // same number the row pitch and the stack slot use — never a second count.
+    ObjectSetInteger(0, thTitleObjName, OBJPROP_YDISTANCE, titleYPos + blockLineHeight - singleLineHeight);
     ObjectSetInteger(0, thTitleObjName, OBJPROP_TIMEFRAMES, IsIndicatorHidden() ? OBJ_NO_PERIODS : OBJ_ALL_PERIODS);
 }
 
@@ -386,8 +398,10 @@ void DisplayFractalTHs(const string objectPrefix, const double dailyPriceForTH, 
     int startYPos = isVerticalLayout ? (titleYPos + singleLineHeight) : titleYPos;
     int sectionGap = inpSectionGap;
 
+    int lineHeight = GetLabelLineHeight(inpShowTHTargets, inpShowTHSteps, rowSpacing);
     // P-TH-02b: the caption has ONE painter, shared with DisplayStandardTHs.
-    PaintTHTitle(labelPrefix, titleYPos, singleLineHeight);
+    // P-LBL-17: and it is told the block real height, so it lands on the top row.
+    PaintTHTitle(labelPrefix, titleYPos, lineHeight, singleLineHeight);
 
     int titleWidth = (int)CalculateTextWidth("TH:");
     int labelStartX = GetLabelStartX(startXPos, titleWidth, horizontalPadding, isVerticalLayout);
@@ -395,7 +409,6 @@ void DisplayFractalTHs(const string objectPrefix, const double dailyPriceForTH, 
     int currentYPos = startYPos;
     int xStep = horizontalPadding;
     int maxWidth = LabelRowMaxWidth(startXPos);   // P-UI-94: one owner, never negative
-    int lineHeight = GetLabelLineHeight(inpShowTHTargets, inpShowTHSteps, rowSpacing);
 
     int _nFrac = ArraySize(FRACTAL_TIMEFRAMES);
     int painted = 0;   // P-UI-43: columns this section really painted (slot booking)
@@ -485,10 +498,12 @@ void DisplayStandardTHs(const string objectPrefix, const double dailyPriceForTH,
     int startYPos = isVerticalLayout ? (titleYPos + singleLineHeight) : titleYPos;
     int sectionGap = inpSectionGap;
 
+    int lineHeight = GetLabelLineHeight(inpShowTHTargets, inpShowTHSteps, rowSpacing);
     // P-TH-02b: the SAME painter the fractal block calls - this block used to
     // write only the title's Y, so a standard-mode frame born on a fresh attach
     // had an empty `TH_Title` (values with no caption).
-    PaintTHTitle(labelPrefix, titleYPos, singleLineHeight);
+    // P-LBL-17: and it is told the block's real height, so it lands on the top row.
+    PaintTHTitle(labelPrefix, titleYPos, lineHeight, singleLineHeight);
 
     int titleWidth = (int)CalculateTextWidth("TH:");
     int labelStartX = GetLabelStartX(startXPos, titleWidth, horizontalPadding, isVerticalLayout);
@@ -496,7 +511,6 @@ void DisplayStandardTHs(const string objectPrefix, const double dailyPriceForTH,
     int currentYPos = startYPos;
     int xStep = horizontalPadding;
     int maxWidth = LabelRowMaxWidth(startXPos);   // P-UI-94: one owner, never negative
-    int lineHeight = GetLabelLineHeight(inpShowTHTargets, inpShowTHSteps, rowSpacing);
 
     int _nStd = ArraySize(STANDARD_TIMEFRAMES);
     int painted = 0;   // P-UI-43: columns this section really painted (slot booking)

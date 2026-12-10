@@ -8302,6 +8302,19 @@ MUTATIONS = [
         "find": "        g_atrLabelsVisible = false;",
         "replace": "        // MUTATION: the mirror keeps the retired ON state",
         "expect": "leaves g_atrLabelsVisible ON",
+    },
+    #--- P-LBL-17 (2026-12-10) — THE CAPTION SITS ON THE TOPMOST PAINTED ROW. The TH
+    #--- block stacks UPWARD from a LEFT_LOWER anchor, so a fixed `targets ? 2 : 1`
+    #--- offset cannot see the step row and floats TH: a line above its own values.
+    {
+        "id": "P-LBL-17",
+        "gate": "regression",
+        "rule": "the TH caption sits on the topmost painted row",
+        "what": "the caption offset is the old targets ? 2 : 1 guess again - TH: floats a line above its values",
+        "file": "Biotak/Labels_B.mqh",
+        "find": "ObjectSetInteger(0, thTitleObjName, OBJPROP_YDISTANCE, titleYPos + blockLineHeight - singleLineHeight);",
+        "replace": "ObjectSetInteger(0, thTitleObjName, OBJPROP_YDISTANCE, titleYPos + (inpShowTHTargets ? singleLineHeight * 2 : singleLineHeight));",
+        "expect": "the old `targets ? 2 : 1` offset is back",
     },]
 
 #--- the register's own entries, so "no mutation yet" is a NUMBER and not a feeling.
