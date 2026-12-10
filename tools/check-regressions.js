@@ -13967,6 +13967,14 @@ function main() {
         if (!(zeroAt > clearAt && zeroAt < dispAt))
           broken.push(nm16 + ' zeroes the label stack BEFORE ClearAllLabels (or never) — a nested redraw during the clear spends the zero and the outer pass paints at the nested slot (P-LBL-24)');
       }
+      // 8. P-LBL-24c (2026-12-10): BOTH owners carry the re-entrancy guard. MEASURED:
+      // a nested pass between the outer pass's ATR and TH displays books its slot
+      // (+56 per nesting) and the outer TH block paints at stack=56,112,...,448
+      // while ATR (already captured) stays 0. A nested label pass paints nothing.
+      if (!calcBody || !/if\(!g_lblPassBusy\)/.test(calcBody.text))
+        broken.push('the calc owner lost the label-pass re-entrancy guard — a nested pass books its slot between the outer ATR and TH displays (P-LBL-24c)');
+      if (!tailBody || !/if\(g_lblPassBusy\) return;/.test(tailBody.text))
+        broken.push('the tail owner lost the label-pass re-entrancy guard — a nested pass books its slot between the outer ATR and TH displays (P-LBL-24c)');
     }
     if (broken.length)
       failures.push('P-LBL-16: ' + broken.join('; ') +

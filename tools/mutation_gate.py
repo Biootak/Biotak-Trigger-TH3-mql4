@@ -8318,6 +8318,20 @@ MUTATIONS = [
         "replace": "        // MUTATION: the zeroing after the clear is gone",
         "expect": "zeroes the label stack BEFORE ClearAllLabels (or never)",
     },
+    #--- P-LBL-24c (2026-12-10) — THE RE-ENTRANCY GUARD. MEASURED: a nested label
+    #--- pass between the outer ATR and TH displays booked +56 per nesting (TH at
+    #--- stack=56..448, titleY to 478) while ATR stayed 0. Dropping the calc guard
+    #--- must fail the gate.
+    {
+        "id": "P-LBL-24c",
+        "gate": "regression",
+        "rule": "a nested label pass paints nothing - both owners carry the guard",
+        "what": "the calc owner loses its guard - a nested pass books its slot between the outer ATR and TH displays",
+        "file": "Biotak/EventHandlers_Calc.mqh",
+        "find": "        if(!g_lblPassBusy)",
+        "replace": "        if(true)   // MUTATION: the guard is gone",
+        "expect": "the calc owner lost the label-pass re-entrancy guard",
+    },
     #--- P-LBL-15 (2026-12-10) — THE TH AND ATR COLUMNS START OFF. The saved per-chart
     #--- state is re-applied on every attach, so a chart once ON came back ON for ever.
     #--- Deleting the key but leaving the mirror is the half-fix: the mirror keeps painting.
