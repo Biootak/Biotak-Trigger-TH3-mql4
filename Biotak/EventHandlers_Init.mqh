@@ -604,6 +604,58 @@ int OnInitHandler() {
     g_triggerLevelsEnabled = RestoreBoolGlobalVar("Biotak_TriggerLevels_" + chartIdStr, inpShowTrigger);
     g_linesVisible = RestoreBoolGlobalVar("Biotak_LinesVisible_" + chartIdStr, inpShowLines);
 
+    //+------------------------------------------------------------------+
+    //| P-LBL-15 (2026-12-10) — THE TH AND ATR LABEL COLUMNS START OFF.   |
+    //|                                                                  |
+    //| User order: «این لیبل های th گام کوتاه وبلند و غیره هم پیش فرض      |
+    //| خاموش باشه و برای atr هم همین باشه». The INPUTS already default    |
+    //| all four off (PropertiesAndInputs.mqh:49-59); what kept painting  |
+    //| them is the SAVED state, which is re-applied on every attach.     |
+    //|                                                                  |
+    //| This is door (a): the two per-chart keys the restore below reads. |
+    //| It runs BEFORE those reads, once per chart, and it zeroes the     |
+    //| mirrors with the keys — because `RestoreBoolGlobalVar` answers    |
+    //| its DEFAULT when a key is absent, and the TH block's own fallback |
+    //| is `THModeFromFlags()` over `g_showFractalTHs`/`g_showStandardTHs`|
+    //| — i.e. deleting the key alone would leave the fallback holding    |
+    //| the very ON being retired.                                        |
+    //|                                                                  |
+    //| Door (b), the `OV_AL`/`TH`/`TF`/`TS2` overrides, is the sibling   |
+    //| owner's job (RuntimeSettingsLabelsOvForgetOnce, called from       |
+    //| RuntimeSettingsLoadOverrides): it needs the settings prefix,      |
+    //| which this early block runs before. Two stamps, two doors — a     |
+    //| single stamp here would make the kit's half skip for ever.        |
+    //|                                                                  |
+    //| The stamp carries the CHART ID, matching P-UI-119's own stamp eight |
+    //| lines below (`Biotak_LevelsOffDefault_` + chartIdStr) — the same job |
+    //| in the same shape, so the two migrations cannot disagree. It must be |
+    //| the chart id and not the symbol: the keys it guards are per CHART,   |
+    //| so a symbol stamp would let a second chart of the same pair keep its |
+    //| columns on for ever.                                                 |
+    //+------------------------------------------------------------------+
+    string labelsOffStamp = "Biotak_LabelsOffDefault_" + chartIdStr;
+    if(!GlobalVariableCheck(labelsOffStamp)) {
+        bool hadATR = GlobalVariableCheck("Biotak_ATRLabels_" + chartIdStr);
+        bool hadTH  = GlobalVariableCheck("Biotak_THLabels_"  + chartIdStr);
+        GlobalVariableDel("Biotak_ATRLabels_" + chartIdStr);
+        GlobalVariableDel("Biotak_THLabels_"  + chartIdStr);
+        g_atrLabelsVisible = false;
+        g_showATRLabels    = false;
+        g_thLabelsMode     = 0;
+        SyncTHFlagsFromMode();   // publishes the other three TH mirrors
+        GlobalVariableSet(labelsOffStamp, 1.0);
+        // THE WITNESS IS THE FLUSHED FILE, NEVER Print (contract: THE DEBUG LOOP,
+        // law 3): MT4 buffers the journal in RAM, so a Print witness answers
+        // «nothing happened» minutes after the attach did it. `had=` is what the
+        // OLD build left behind — the number that proves the migration had
+        // something to retire, not just that the line ran.
+        DrawStripDiagEmit("[P-LBL-15] labels-off once cid=" + chartIdStr +
+                          " hadATR=" + IntegerToString(hadATR ? 1 : 0) +
+                          " hadTH="  + IntegerToString(hadTH  ? 1 : 0) +
+                          " atr="    + IntegerToString(g_atrLabelsVisible ? 1 : 0) +
+                          " th="     + IntegerToString(g_thLabelsMode));
+    }
+
     // Restore ATR labels visibility (Default to OFF on first load)
     g_atrLabelsVisible = RestoreBoolGlobalVar("Biotak_ATRLabels_" + chartIdStr, false);
 

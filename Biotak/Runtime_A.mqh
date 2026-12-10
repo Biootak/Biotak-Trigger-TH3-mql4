@@ -1083,6 +1083,7 @@ void RuntimeSettingsLoadOverrides()
    if(StringLen(g_settingsGVPrefix) == 0) return;
    string p = g_settingsGVPrefix + "OV_";
    RuntimeSettingsTargetsForgetOnce(p);   // P-LBL-11: the OFF default must beat a stored OV_A1/OV_TG (owner: Runtime_Save.mqh)
+   RuntimeSettingsLabelsOvForgetOnce(p);  // P-LBL-15: and the same for OV_AL/TH/TF/TS2 (owner: Runtime_Save.mqh)
    if(GlobalVariableCheck(p + "ML"))  g_maxLevels = ClampSettingInt((int)GlobalVariableGet(p + "ML"), 1, MAX_SAFE_LEVELS);
    if(GlobalVariableCheck(p + "TW"))  g_triggerWidth = ClampSettingInt((int)GlobalVariableGet(p + "TW"), 1, 5);
    if(GlobalVariableCheck(p + "TS"))  g_triggerStyle = (ENUM_LINE_STYLE)ClampSettingInt((int)GlobalVariableGet(p + "TS"), 0, 4);
