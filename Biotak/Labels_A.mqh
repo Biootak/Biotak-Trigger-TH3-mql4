@@ -1030,7 +1030,7 @@ void DisplayATRLabels(const string objectPrefix) {
     if(renderedCount > 0)
     {
         string probeNm = labelPrefix + "ATR_M1";
-        LblDiagEmit("[P-LBL-SW] fam=ATR side=" + IntegerToString(blockSide) +
+        LblDiagEmit("[P-LBL-SW] fam=ATR src=" + g_lblPassSrc + " side=" + IntegerToString(blockSide) +
                     " stack=" + IntegerToString(stackOffset) + " titleY=" + IntegerToString(titleYPos) +
                     " tgt=" + IntegerToString(inpShowATRTargets ? 1 : 0) + " stp=" + IntegerToString(inpShowATRSteps ? 1 : 0) +
                     " lh=" + IntegerToString(lineHeight) + " relayout=" + IntegerToString(g_labelsRelayoutNeeded ? 1 : 0) +

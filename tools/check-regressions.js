@@ -13949,6 +13949,24 @@ function main() {
       if (!cachedWalk) broken.push('VisibilityShowAllCached is gone — the F-show walk has no home');
       else if (!/StringFind\(nm, "ATR_Steps_"\) >= 0 && !showAtrSteps/.test(cachedWalk.text))
         broken.push('the cached F-show walk no longer masks ATR_Steps_ from showAtrSteps — the step row comes back while its switch says OFF (P-LBL-24)');
+      // 7. P-LBL-24: the stack ZEROING runs AFTER ClearAllLabels in BOTH pass owners.
+      // MEASURED on the flushed channel ([P-LBL-SW]): `zero src=tail`, then a nested
+      // pass's two stack=0 displays, then the outer pass's displays at stack=56
+      // (titleY 40->96 / 30->86) — the bulk delete inside ClearAllLabels delivers
+      // OBJECT_DELETE inline, a nested redraw paints and books its slot, and a zero
+      // taken BEFORE the clear is spent by that nested pass.
+      const calc16 = linesOf(path.join(BIOTAK, 'EventHandlers_Calc.mqh'));
+      const tail16 = linesOf(path.join(BIOTAK, 'EventHandlers_Tail.mqh'));
+      const calcBody = calc16 ? bodyOf(calc16, 'void RedrawAllObjects(') : null;
+      const tailBody = tail16 ? bodyOf(tail16, 'void RedrawLabelsOnly(') : null;
+      for (const [nm16, b16] of [['calc', calcBody], ['tail', tailBody]]) {
+        if (!b16) { broken.push(nm16 + ' label pass owner is gone — the stack has no zeroing home'); continue; }
+        const zeroAt = b16.text.indexOf('g_currentLabelYOffset = 0');
+        const clearAt = b16.text.indexOf('ClearAllLabels(objectPrefix)');
+        const dispAt = b16.text.indexOf('DisplayATRLabels(objectPrefix)');
+        if (!(zeroAt > clearAt && zeroAt < dispAt))
+          broken.push(nm16 + ' zeroes the label stack BEFORE ClearAllLabels (or never) — a nested redraw during the clear spends the zero and the outer pass paints at the nested slot (P-LBL-24)');
+      }
     }
     if (broken.length)
       failures.push('P-LBL-16: ' + broken.join('; ') +

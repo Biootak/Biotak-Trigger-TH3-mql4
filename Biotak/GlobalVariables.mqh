@@ -46,6 +46,7 @@ bool g_adoptPreviousTopology = false;
 // g_viewportOnlyRedraw removed   scroll no longer triggers level redraw
 int g_currentLabelYOffset = 0;       // Cumulative Y offset for stacking top label sections (ATR)
 int g_currentLabelYOffsetBottom = 0;  // Cumulative Y offset for stacking bottom label sections (TH)
+string g_lblPassSrc = "none";          // P-LBL-24: last label-pass owner that zeroed the stack (witness only)
 int g_modeLabelYOffset = 0;           // Final Y offset after all labels rendered
 static bool g_redrawNeeded = true;
 

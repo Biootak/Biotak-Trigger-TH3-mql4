@@ -786,9 +786,14 @@ void RedrawAllObjects(bool force_redraw=false)
             g_dailyClosePriceForTH = thBasePrice;
         }
         
-        // CRITICAL: Reset stacking offsets and clear old labels for clean layout
-        g_currentLabelYOffset = 0;  // Reset top label stacking offset
-        g_currentLabelYOffsetBottom = 0;  // Reset bottom label stacking offset
+        // CRITICAL: Reset stacking offsets and clear old labels for clean layout.
+        // P-LBL-24 (2026-12-10): the ZEROING runs AFTER ClearAllLabels below, not
+        // here. MEASURED on the flushed channel: `zero src=calc` then a nested
+        // pass's two stack=0 displays, then THIS pass's displays at stack=56 -
+        // the bulk delete inside ClearAllLabels delivers OBJECT_DELETE inline and
+        // a nested redraw paints first, booking its slot; a zero taken before the
+        // clear is spent by that nested pass and this pass then reads the nested
+        // slot as its own stack (titleY 40->96 / 30->86, the displaced strips).
         // ══════════════════════════════════════════════════════════════════
         // P-PERF-38e (2026-09-29) — THE LABEL FAMILY, MEASURED, AND WHY THE CLEAR
         // BELOW IS **KEPT** (this is the note that stops the next reader from
@@ -820,6 +825,13 @@ void RedrawAllObjects(bool force_redraw=false)
         // that sweep was their one-time net). Only then may the clear go, and
         // the ledger: `clear=` must fall to 0 ms on a switch while `atr`/`th`/`trade` stay put.
         ClearAllLabels(objectPrefix);
+
+        // P-LBL-24: THE ZEROING — after the clear (see the note at the head of this
+        // block), immediately before the displays read the stack.
+        LblDiagEmit("[P-LBL-SW] zero src=calc topBefore=" + IntegerToString(g_currentLabelYOffset) + " botBefore=" + IntegerToString(g_currentLabelYOffsetBottom));   // P-LBL-24 witness
+        g_lblPassSrc = "calc";
+        g_currentLabelYOffset = 0;  // Reset top label stacking offset
+        g_currentLabelYOffsetBottom = 0;  // Reset bottom label stacking offset
 
         TH3_PROF_START(Labels);
         if(g_atrLabelsVisible) DisplayATRLabels(objectPrefix);

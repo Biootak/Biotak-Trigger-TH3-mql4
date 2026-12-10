@@ -8304,6 +8304,20 @@ MUTATIONS = [
         "replace": "if(StringFind(nm, \"ATR_Targets_\") >= 0 && !showAtrTargets)   // MUTATION: the step clause is dropped",
         "expect": "the step row comes back while its switch says OFF (P-LBL-24)",
     },
+    #--- P-LBL-24b (2026-12-10) — THE ZEROING RUNS AFTER THE CLEAR. MEASURED on the
+    #--- flushed channel: a nested redraw during ClearAllLabels' bulk delete books
+    #--- its slot, and a zero taken before the clear is spent by it — the outer pass
+    #--- then paints at stack=56 (titleY 40->96). Removing the calc zero must fail.
+    {
+        "id": "P-LBL-24b",
+        "gate": "regression",
+        "rule": "the label stack is zeroed after ClearAllLabels, before the displays, in both pass owners",
+        "what": "the calc owner stops zeroing after the clear - a nested redraw during the clear spends the slot",
+        "file": "Biotak/EventHandlers_Calc.mqh",
+        "find": "        g_currentLabelYOffset = 0;  // Reset top label stacking offset\n        g_currentLabelYOffsetBottom = 0;  // Reset bottom label stacking offset",
+        "replace": "        // MUTATION: the zeroing after the clear is gone",
+        "expect": "zeroes the label stack BEFORE ClearAllLabels (or never)",
+    },
     #--- P-LBL-15 (2026-12-10) — THE TH AND ATR COLUMNS START OFF. The saved per-chart
     #--- state is re-applied on every attach, so a chart once ON came back ON for ever.
     #--- Deleting the key but leaving the mirror is the half-fix: the mirror keeps painting.

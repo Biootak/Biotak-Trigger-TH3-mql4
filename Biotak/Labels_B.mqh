@@ -469,7 +469,7 @@ void DisplayFractalTHs(const string objectPrefix, const double dailyPriceForTH, 
     if(painted > 0)
     {
         string probeNm = labelPrefix + "TH_M1";
-        LblDiagEmit("[P-LBL-SW] fam=TH mode=" + IntegerToString(g_thLabelsMode) +
+        LblDiagEmit("[P-LBL-SW] fam=TH src=" + g_lblPassSrc + " mode=" + IntegerToString(g_thLabelsMode) +
                     " side=" + IntegerToString(blockSide) +
                     " stack=" + IntegerToString(stackOffset) + " titleY=" + IntegerToString(titleYPos) +
                     " tgt=" + IntegerToString(inpShowTHTargets ? 1 : 0) + " stp=" + IntegerToString(inpShowTHSteps ? 1 : 0) +
@@ -582,7 +582,7 @@ void DisplayStandardTHs(const string objectPrefix, const double dailyPriceForTH,
     if(painted > 0)
     {
         string probeNm = labelPrefix + "TH_M1";
-        LblDiagEmit("[P-LBL-SW] fam=TH mode=" + IntegerToString(g_thLabelsMode) +
+        LblDiagEmit("[P-LBL-SW] fam=TH src=" + g_lblPassSrc + " mode=" + IntegerToString(g_thLabelsMode) +
                     " side=" + IntegerToString(blockSide) +
                     " stack=" + IntegerToString(stackOffset) + " titleY=" + IntegerToString(titleYPos) +
                     " tgt=" + IntegerToString(inpShowTHTargets ? 1 : 0) + " stp=" + IntegerToString(inpShowTHSteps ? 1 : 0) +

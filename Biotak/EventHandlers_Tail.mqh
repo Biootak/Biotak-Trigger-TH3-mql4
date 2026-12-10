@@ -365,10 +365,17 @@ void RedrawLabelsOnly() {
     uint p49t = GetTickCount();
     uint p49clear = 0, p49atr = 0, p49th = 0, p49trade = 0;
 
-    // CRITICAL: Reset stacking offsets and clear old labels
+    // CRITICAL: Reset stacking offsets and clear old labels.
+    // P-LBL-24 (2026-12-10): the ZEROING runs AFTER ClearAllLabels, immediately
+    // before the displays read the stack — the bulk delete inside the clear can
+    // deliver OBJECT_DELETE inline and a nested redraw paints (and books its
+    // slot) before this pass's displays run; measured stack=56/titleY=96 on the
+    // outer pass. Twin of the Calc owner above.
+    ClearAllLabels(objectPrefix);
+    LblDiagEmit("[P-LBL-SW] zero src=tail topBefore=" + IntegerToString(g_currentLabelYOffset) + " botBefore=" + IntegerToString(g_currentLabelYOffsetBottom));   // P-LBL-24 witness
+    g_lblPassSrc = "tail";
     g_currentLabelYOffset = 0;
     g_currentLabelYOffsetBottom = 0;
-    ClearAllLabels(objectPrefix);
     p49clear = GetTickCount() - p49t; p49t = GetTickCount();
 
     if(g_atrLabelsVisible) {
