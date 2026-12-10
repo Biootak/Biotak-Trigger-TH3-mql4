@@ -14109,23 +14109,33 @@ function main() {
       // the setting itself exists, is persisted, and reaches the panel
       const rt = linesOf(path.join(BIOTAK, 'Runtime_A.mqh')) || [];
       const R = rt.map(stripComment).join('\n');
+      // P-LBL-20: the pair is ONE setting. `LabelPairSetSide` is its only writer and
+      // the TH side is DERIVED, so no door can put both blocks on the same edge.
       if (!/static int g_atrLabelSide = 0;/.test(R) || !/static int g_thLabelSide {2}= 1;/.test(R))
         broken.push('the two edge settings are gone or their shipped defaults moved (ATR top, TH bottom)');
-      if (!/RSSetNext\(p \+ "ASD", g_atrLabelSide\)/.test(R) || !/RSSetNext\(p \+ "TSD", g_thLabelSide\)/.test(R))
-        broken.push('the edge is not persisted - a moved block returns to its old edge on the next attach');
-      if (!/GlobalVariableCheck\(p \+ "ASD"\)/.test(R) || !/GlobalVariableCheck\(p \+ "TSD"\)/.test(R))
-        broken.push('the edge is written but never read back');
+      if (!/void LabelPairSetSide\(const int atrSide\)/.test(R))
+        broken.push('LabelPairSetSide is gone - the pair has no single writer');
+      if (!/g_thLabelSide {2}= 1 - g_atrLabelSide;/.test(R))
+        broken.push('the TH side is not derived from the ATR side - two rows can put both blocks on one edge again');
+      if (!/RSSetNext\(p \+ "ASD", g_atrLabelSide\)/.test(R))
+        broken.push('the pair is not persisted - a moved pair returns to its old edges on the next attach');
+      if (/RSSetNext\(p \+ "TSD"/.test(R))
+        broken.push('the retired TSD key is written again - a second owner waiting to disagree with the first');
+      if (!/GlobalVariableCheck\(p \+ "ASD"\)\)      LabelPairSetSide/.test(R))
+        broken.push('the pair is written but never read back');
+      if (!/GlobalVariableDel\(p \+ "TSD"\)/.test(R))
+        broken.push('the retired TSD key is not swept - an orphan key outlives the setting');
       const ap = (linesOf(path.join(BIOTAK, 'BiotakPanels_Apply.mqh')) || []).map(stripComment).join('\n');
-      if (!/else if\(row==22\) \{ g_atrLabelSide=\(v>0\.5\)\?1:0;/.test(ap))
-        broken.push('the ATR EDGE row no longer writes the setting');
-      if (!/else if\(row==8\) {2}\{ g_thLabelSide=\(v>0\.5\)\?1:0;/.test(ap))
-        broken.push('the TH EDGE row no longer writes the setting');
+      if (!/else if\(row==22\) \{ LabelPairSetSide\(\(v>0\.5\)\?1:0\);/.test(ap))
+        broken.push('the LABEL EDGE row no longer writes the pair through its owner');
+      if (/g_atrLabelSide=\(v>0\.5\)\?1:0;/.test(ap) || /g_thLabelSide=\(v>0\.5\)\?1:0;/.test(ap))
+        broken.push('a panel row assigns an edge directly again - it bypasses the pair owner');
     }
     if (broken.length)
       failures.push('P-LBL-19: ' + broken.join('; ') +
         ' (Biotak/Labels_A.mqh + Labels_B.mqh + Runtime_A.mqh + BiotakPanels_Apply.mqh) - a block cannot be moved to the other edge');
     else
-      console.log('[PASS] P-LBL-19 each label block names its EDGE and one owner answers both its corner and its Y; a block reads its own side stack offset and never zeroes the shared one, so two blocks on one edge stack; the height lands on the side it stood on; the setting ships ATR top / TH bottom, persists, reads back, and both panel rows write it');
+      console.log('[PASS] P-LBL-19 each label block names its EDGE and one owner answers both its corner and its Y; a block reads its own side stack offset and never zeroes the shared one, so two blocks on one edge stack; the height lands on the side it stood on; P-LBL-20: the pair is ONE setting (LabelPairSetSide, TH derived as 1 - ATR) so both blocks can never land on the same edge, shipped ATR top / TH bottom, persisted as one key with the retired TSD swept and migrated');
   }
   // -- 79. P-LBL-18 (2026-12-10): THE LIVE BAR RIDES IN PARENTHESES ---------------
   //

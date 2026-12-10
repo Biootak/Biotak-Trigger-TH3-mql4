@@ -837,7 +837,7 @@ void PnlSetDef(const int item,const int row,int &kind,string &label,
       else if(row==21) { kind=1; label="ATR STEPS"; }
       // P-LBL-19 (2026-12-10): the block's EDGE. Two pills, TOP or BOTTOM — the
       // block that stands on an edge opens it, so a moved block leaves no gap.
-      else if(row==22) { kind=2; label="ATR EDGE"; opts="TOP|BOTTOM"; minV=0; maxV=1; }
+      else if(row==22) { kind=2; label="LABEL EDGE"; opts="TOP|BOTTOM"; minV=0; maxV=1; }   // P-LBL-20: the PAIR, one row (TH takes the other edge)
       else if(row==6)  { kind=1; label="TRADE LABELS"; }
       else if(row==7)  { kind=1; label="HUNTER ROW"; }
       else if(row==8)  { kind=1; label="TP ROW"; }
@@ -892,7 +892,7 @@ void PnlSetDef(const int item,const int row,int &kind,string &label,
        // triplet. It was the one row of the three with no switch of its own.
        else if(row==7)  { kind=1; label="TH STEPS"; }
        // P-LBL-19 (2026-12-10): the TH block's own EDGE, same two pills.
-       else if(row==8)  { kind=2; label="TH EDGE"; opts="TOP|BOTTOM"; minV=0; maxV=1; }
+       else if(row==8)  { kind=2; label="TH EDGE"; opts="TOP|BOTTOM"; minV=0; maxV=1; }   // P-LBL-20: derived from LABEL EDGE, mirrored
         else if(row==4)  { label="MARGIN BOTTOM"; minV=10; maxV=200; }
         // P-TH-VOLNORM: the price-only scale switch, as the block's trailing
        // fallthrough (the simulator counts preceding branches, so the appended

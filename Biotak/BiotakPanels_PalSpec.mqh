@@ -198,7 +198,7 @@ void PnlSpecBuild(const int item)
        // rows 0..6 keep their meaning and the persisted OV_ keys stay readable.
        PnlSpecAdd(3, PNL_K_LEGACY, 7, 1, "steps");
        // P-LBL-19 (2026-12-10): the TH block's own EDGE, APPENDED as address 8.
-       PnlSpecAdd(3, PNL_K_LEGACY, 8, 1, "valign");
+       PnlSpecAdd(3, PNL_K_LEGACY, 8, 1, "valign");   // P-LBL-20: DERIVED from the pair (LABEL EDGE, card 2 row 22)
        PnlSpecAdd(3, PNL_K_SEC, -1, 0, "", "", "LAYOUT", 1);
        PnlSpecAdd(3, PNL_K_LEGACY, 6, 1, "wave");
     }

@@ -8323,12 +8323,12 @@ MUTATIONS = [
     {
         "id": "P-LBL-19",
         "gate": "regression",
-        "rule": "a block reads its own side stack offset, never zeroes it",
-        "what": "the ATR block zeroes the shared offsets again - a TH block on the same edge is erased by it",
-        "file": "Biotak/Labels_A.mqh",
-        "find": "int stackOffset = (blockSide == LABEL_SIDE_BOTTOM) ? g_currentLabelYOffsetBottom : g_currentLabelYOffset;",
-        "replace": "g_currentLabelYOffset = 0; g_currentLabelYOffsetBottom = 0; int stackOffset = 0;   // MUTATION: the block wipes the shared stack",
-        "expect": "P-LBL-19",
+        "rule": "the pair is ONE setting: TH is derived as the opposite edge",
+        "what": "the TH side is assigned on its own again - two rows can put BOTH blocks on one edge (the reported «هر دور اومده پایین»)",
+        "file": "Biotak/Runtime_A.mqh",
+        "find": "   g_thLabelSide  = 1 - g_atrLabelSide;   // the pair is mirrored by construction",
+        "replace": "   g_thLabelSide  = 1;   // MUTATION: the TH side answers itself again",
+        "expect": "the TH side is not derived from the ATR side",
     },
     #--- P-LBL-18 (2026-12-10) — THE LIVE BAR OF THE COLUMN'S OWN TIMEFRAME. Shift 1
     #--- is the PREVIOUS bar, so a mutation that reads it prints a closed bar as if it

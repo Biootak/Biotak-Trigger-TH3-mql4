@@ -172,7 +172,7 @@ double PnlDefValSet(const int item,const int row)
               if(row==2) return (FactoryDefault(FF_TH_STANDARD)>0.5)?1.0:0.0;
               if(row==3) return (FactoryDefault(FF_TH_TARGETS)>0.5)?1.0:0.0;
               if(row==7) return (FactoryDefault(FF_TH_STEPS)>0.5)?1.0:0.0;   // P-LBL-16
-              if(row==8) return FactoryDefault(FF_TH_SIDE);   // P-LBL-19 (1 = BOTTOM)
+              if(row==8) return 1.0 - FactoryDefault(FF_ATR_SIDE);   // P-LBL-20: the retired TH EDGE row mirrors the pair
               if(row==4) return 40;                    // default margin bottom
               if(row==6) return 0.0;                    // P-TH-VOLNORM — OFF = classic TH (address 5 retired with the knob)
               return 40;                               // default margin bottom
@@ -458,7 +458,7 @@ double PnlCurrentSet(const int item,const int row)
               if(row==2) return g_showStandardTHs?1.0:0.0;
               if(row==3) return g_showTHTargets?1.0:0.0;
               if(row==7) return g_showTHSteps?1.0:0.0;   // P-LBL-16 (a PIECE of the TH family: no mute term, same as row 3)
-              if(row==8) return g_thLabelSide;   // P-LBL-19 (the TH block's edge)
+              if(row==8) return g_thLabelSide;   // P-LBL-20: derived — the pair's opposite edge
               // Row 4 is spelled out rather than left to the trailing
               // `return` below, because the wiring audit reads the trailing
               // statement as answering only the card's TOP address.
@@ -742,7 +742,7 @@ int PnlApplySet(const int item,const int row,const double v)
          // P-LBL-19: the EDGE. The block that stands on an edge OPENS it, so the
          // relayout is the whole change — no margin is written, and the block that
          // left the other edge leaves no gap behind it.
-         else if(row==22) { g_atrLabelSide=(v>0.5)?1:0;
+         else if(row==22) { LabelPairSetSide((v>0.5)?1:0);   // P-LBL-20: the ONE door — TH follows
                             g_labelsRelayoutNeeded=true; flags=REFRESH_ALL; }
          else if(row==6)  { g_showATRTradeLabels=(v>0.5);
                             string opC=GetLevelObjectPrefix();
@@ -863,7 +863,7 @@ int PnlApplySet(const int item,const int row,const double v)
                             g_labelsRelayoutNeeded=true; flags=REFRESH_ALL; }
          // P-LBL-19: the TH block's EDGE, same rule as the ATR one above — the block
          // that stands on an edge opens it, so the relayout is the whole change.
-         else if(row==8)  { g_thLabelSide=(v>0.5)?1:0;
+         else if(row==8)  { LabelPairSetSide((v>0.5)?0:1);   // P-LBL-20: the retired row still answers, mirrored
                             g_labelsRelayoutNeeded=true; flags=REFRESH_ALL; }
          // P-TH-01: row 4 (MARGIN BOTTOM) is spelled out rather than left to the
          // trailing `else` below, because the wiring audit reads the trailing

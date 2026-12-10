@@ -128,13 +128,28 @@ static bool g_showATRTargets = false;                            // [03] inpShow
 static bool g_showATRSteps = false;                              // P-LBL-16 (default OFF)
 static bool g_showTHSteps  = false;                              // P-LBL-16 (default OFF)
 // P-LBL-19 (2026-12-10, user: «بشه جابجا کرد لیبل های th و atr رو ... اگر atr پایین
-// صفحه بود th بالا باز بشه») — WHICH EDGE EACH LABEL BLOCK STANDS ON. 0 = top,
-// 1 = bottom; the shipped look is ATR on top and TH on the bottom, so a chart that
-// never touches this row draws exactly what it drew before. The side decides the
-// CORNER and the MARGIN together (LabelBlockCorner / LabelBlockBaseY, Labels_A), so
-// a block can never be anchored to one edge and pitched off the other.
-static int g_atrLabelSide = 0;                                   // P-LBL-19 (0 = top)
-static int g_thLabelSide  = 1;                                   // P-LBL-19 (1 = bottom)
+// صفحه بود th بالا باز بشه») / P-LBL-20 (2026-12-10, user: «هر دور اومده پایین ... با
+// همه مقادیرش باید هر دو هماهنگ باشه که قاطی نشن») — THE PAIR IS ONE SETTING.
+//
+// The first pass gave each block its own edge row, and that is what the user saw:
+// ATR EDGE = BOTTOM moved ATR down and left TH down too, because TH still answered
+// its own row. Two independent rows can put BOTH blocks on one edge, which is the
+// "قاطی" in the report — and no arrangement of two rows can prevent it.
+//
+// So there is ONE number now: `g_atrLabelSide` says which edge the ATR block stands
+// on, and the TH block stands on the OTHER one, always. `g_thLabelSide` survives as
+// the derived read the painters use, and `LabelPairSetSide` is its ONLY writer —
+// nothing else may assign it. The shipped look is ATR top / TH bottom (side 0).
+static int g_atrLabelSide = 0;   // P-LBL-19/20: THE setting (0 = ATR top, 1 = ATR bottom)
+static int g_thLabelSide  = 1;   // P-LBL-20: DERIVED, always the opposite edge
+
+//--- P-LBL-20: the ONE writer of the pair. Every door (init, load, the panel row)
+//--- calls this, so the two blocks can never be assigned independently again.
+//--- COST: two int writes, no loop, no read of anything.
+void LabelPairSetSide(const int atrSide) {
+   g_atrLabelSide = (atrSide == 1) ? 1 : 0;
+   g_thLabelSide  = 1 - g_atrLabelSide;   // the pair is mirrored by construction
+}
 static bool g_showATRTradeLabels = true;                         // [03] inpShowATRTradeLabels
 static bool g_showATRTradeSLLabels = true;                       // [03] inpShowATRTradeSLLabels
 static bool g_showATRTradeTPLabels = true;                       // [03] inpShowATRTradeTPLabels
@@ -555,8 +570,7 @@ void RuntimeSettingsInit()
    g_showATRTargets = inpShowATRTargets;
    g_showATRSteps = false;   // P-LBL-16: the step triplet starts OFF with the rest of the label rows
    g_showTHSteps  = false;   // P-LBL-16
-   g_atrLabelSide = 0;       // P-LBL-19: the shipped edges
-   g_thLabelSide  = 1;       // P-LBL-19
+   LabelPairSetSide(0);   // P-LBL-20: the shipped look — ATR top, TH bottom
    g_showATRTradeLabels = inpShowATRTradeLabels;
    g_showATRTradeSLLabels = inpShowATRTradeSLLabels;
    g_showATRTradeTPLabels = inpShowATRTradeTPLabels;
@@ -1046,8 +1060,7 @@ void RuntimeSettingsSaveOverrides()
    RSSetNext(p + "TS2", g_showStandardTHs ? 1 : 0);
    RSSetNext(p + "TG",  g_showTHTargets ? 1 : 0);
    RSSetNext(p + "TS1", g_showTHSteps ? 1 : 0);    // P-LBL-16 (TG taken: the target row)
-   RSSetNext(p + "ASD", g_atrLabelSide);           // P-LBL-19 (the ATR block's edge)
-   RSSetNext(p + "TSD", g_thLabelSide);            // P-LBL-19 (the TH block's edge)
+   RSSetNext(p + "ASD", g_atrLabelSide);           // P-LBL-19/20: the pair's ONE key (TH is derived)
    RSSetNext(p + "TB",  g_thLabelsMarginBottom);
    RSSetNext(p + "E3",  g_enableTH3Tool ? 1 : 0);
    RSSetNext(p + "D3",  g_th3DrawingMode);
@@ -1312,8 +1325,12 @@ void RuntimeSettingsLoadOverrides()
    if(GlobalVariableCheck(p + "TS2")) g_showStandardTHs = (GlobalVariableGet(p + "TS2") > 0.5);
    if(GlobalVariableCheck(p + "TG"))  g_showTHTargets = (GlobalVariableGet(p + "TG") > 0.5);
    if(GlobalVariableCheck(p + "TS1")) g_showTHSteps = (GlobalVariableGet(p + "TS1") > 0.5);    // P-LBL-16
-   if(GlobalVariableCheck(p + "ASD")) g_atrLabelSide = (int)ClampSettingInt((int)GlobalVariableGet(p + "ASD"), 0, 1);   // P-LBL-19
-   if(GlobalVariableCheck(p + "TSD")) g_thLabelSide  = (int)ClampSettingInt((int)GlobalVariableGet(p + "TSD"), 0, 1);   // P-LBL-19
+   // P-LBL-20: ONE key owns the pair. The old `TSD` is read once so a chart that
+   // already moved a block keeps its arrangement, then swept — an orphan key that
+   // still exists is a second owner waiting to disagree with the first.
+   if(GlobalVariableCheck(p + "ASD"))      LabelPairSetSide((int)GlobalVariableGet(p + "ASD"));
+   else if(GlobalVariableCheck(p + "TSD")) LabelPairSetSide(1 - (int)GlobalVariableGet(p + "TSD"));   // migration
+   if(GlobalVariableCheck(p + "TSD")) GlobalVariableDel(p + "TSD");   // P-LBL-20: the retired spelling
    if(GlobalVariableCheck(p + "TB"))  g_thLabelsMarginBottom = ClampSettingInt((int)GlobalVariableGet(p + "TB"), 10, 200);
    // P-TH-01 retired 2026-10-08: the knob is gone, so its old spelling is
    // swept instead of read — an orphan `TPC` must not outlive the setting.
