@@ -378,7 +378,7 @@ void PaintTHTitle(const string labelPrefix, const int titleYPos, const int block
     // DOWNWARD from the same Y, so its first painted row IS the topmost one.
     // ONE OWNER: the offset is derived from `blockLineHeight` (GetLabelLineHeight), the
     // same number the row pitch and the stack slot use — never a second count.
-    int titleRowY = (blockSide == LABEL_SIDE_BOTTOM) ? (titleYPos + blockLineHeight - singleLineHeight) : titleYPos;
+    int titleRowY = LabelCaptionRowY(titleYPos, blockLineHeight, singleLineHeight);   // P-LBL-23: the SAME owner the ATR caption uses
     ObjectSetInteger(0, thTitleObjName, OBJPROP_YDISTANCE, titleRowY);
     ObjectSetInteger(0, thTitleObjName, OBJPROP_TIMEFRAMES, IsIndicatorHidden() ? OBJ_NO_PERIODS : OBJ_ALL_PERIODS);
 }

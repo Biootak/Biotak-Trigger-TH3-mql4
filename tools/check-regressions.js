@@ -14033,8 +14033,8 @@ function main() {
       // P-LBL-19: the caption follows the EDGE it stands on. A bottom block stacks
       // upward (topmost row = base + height - one line); a top block stacks downward
       // (topmost row = base). Both arms must be present, or one edge floats TH:.
-      if (!/int titleRowY = \(blockSide == LABEL_SIDE_BOTTOM\) \? \(titleYPos \+ blockLineHeight - singleLineHeight\) : titleYPos;/.test(T))
-        broken.push('the caption offset is not derived from blockLineHeight and the block edge - a switch state can float TH: off its own values');
+      if (!/int titleRowY = LabelCaptionRowY\(titleYPos, blockLineHeight, singleLineHeight\);/.test(T))
+        broken.push('the caption offset is not derived from blockLineHeight - a switch state can float TH: off its own values');
       if (!/ObjectSetInteger\(0, thTitleObjName, OBJPROP_YDISTANCE, titleRowY\);/.test(T))
         broken.push('the caption no longer writes the derived row - the Y is written somewhere else');
       // the old guess must be gone: a literal 2/1 offset cannot see the step row
@@ -14251,6 +14251,55 @@ function main() {
         " (Biotak/BiotakPanels_Apply.mqh) - the edge does not survive a timeframe switch");
     else
       console.log("[PASS] P-LBL-22 an edge door reaches the DISK: both doors that write the label pair (the LABEL EDGE row and its mirrored twin) call RuntimeSettingsSaveOverrides() inside their own block, so the edge is on disk before the next attach - a timeframe switch re-inits the indicator and loads it back instead of jumping the block to the default edge");
+  }
+  // -- 80c. P-LBL-23 (2026-12-10): A CAPTION RIDES ITS VALUE ROW ------------------
+  //
+  // User: «اینطوری میشه توی همه سناریها درستش نکردی». A block paints its rows from
+  // `titleYPos` in ONE order - targets, steps, value - so the VALUE row is always the
+  // LAST one placed, at `titleYPos + blockLineHeight - singleLineHeight`, on EITHER
+  // edge. The captions were written at `titleYPos` (the TARGETS seat), so `ATR:` stood
+  // beside the step triplet with its own numbers a line away - in every switch state.
+  // P-LBL-17 had half of it right (bottom edge) and half wrong (top edge answered the
+  // base). ONE owner now answers both blocks, so they cannot disagree again.
+  {
+    const broken = [];
+    const la = linesOf(path.join(BIOTAK, 'Labels_A.mqh'));
+    const lb = linesOf(path.join(BIOTAK, 'Labels_B.mqh'));
+    if (!la || !lb) broken.push('the label hub is missing');
+    else {
+      const A2 = la.map(stripComment).join('\n');
+      const B2 = lb.map(stripComment).join('\n');
+      if (!/int LabelCaptionRowY\(const int titleYPos, const int blockLineHeight, const int singleLineHeight\)/.test(A2))
+        broken.push('LabelCaptionRowY is gone - the caption row has no owner');
+      if (!/return titleYPos \+ blockLineHeight - singleLineHeight;/.test(A2))
+        broken.push('the owner no longer answers the LAST row placed - the caption floats off its values');
+      if (!/ObjectSetInteger\(0, titleObjName, OBJPROP_YDISTANCE, LabelCaptionRowY\(titleYPos, lineHeight, singleLineHeight\)\);/.test(A2))
+        broken.push('the ATR caption no longer writes the derived row - it stands at titleYPos, the TARGETS seat');
+      if (!/int titleRowY = LabelCaptionRowY\(titleYPos, blockLineHeight, singleLineHeight\);/.test(B2))
+        broken.push('the TH caption stopped using the shared owner - the two blocks can disagree again');
+      if (/ObjectSetInteger\(0, titleObjName, OBJPROP_YDISTANCE, titleYPos\);/.test(A2))
+        broken.push('the ATR caption is back at the raw base Y - it stands on the targets row');
+      const heights = (A2.match(/int lineHeight = GetLabelLineHeight\(inpShowATRTargets, inpShowATRSteps, rowSpacing\);/g) || []).length;
+      if (heights !== 1)
+        broken.push('expected 1 ATR block-height read through GetLabelLineHeight, found ' + heights);
+      // The caption can only BE the value row if the value row is the LAST one placed.
+      // Walk the row order in both creators (targets -> steps -> value) and require it,
+      // so the rule holds in all four switch states on both edges - not just the shipped
+      // one where both optional rows are off and every row is the value row.
+      for (const [nm, S] of [['ATR', A2], ['TH', B2]]) {
+        const mT = S.search(/if\(showT\)\s*\{\s*ObjectSetInteger\(0, targetsObjName, OBJPROP_YDISTANCE, rowY\);/);
+        const mS = S.search(/if\(showS\)\s*\{\s*ObjectSetInteger\(0, stepsObjName,\s+OBJPROP_YDISTANCE, rowY\);/);
+        const mM = S.search(/ObjectSetInteger\(0, mainObjName, OBJPROP_YDISTANCE, rowY\);/);
+        if (mT < 0 || mS < 0 || mM < 0)
+          broken.push(nm + ' row walk is not the targets -> steps -> value order - the caption rule cannot know which row is the value');
+        else if (!(mT < mS && mS < mM))
+          broken.push(nm + ' places its value row before a row that belongs above it - the caption would land on the wrong line');
+      }
+    }
+    if (broken.length)
+      failures.push('P-LBL-23: ' + broken.join('; ') + ' (Biotak/Labels_A.mqh + Labels_B.mqh) - a caption does not ride its own value row');
+    else
+      console.log('[PASS] P-LBL-23 a caption rides its VALUE row through ONE owner (LabelCaptionRowY = titleYPos + blockLineHeight - singleLineHeight): the rows are placed in one order from one base, so the value row is the LAST one placed on EITHER edge - ATR: and TH: land on their own numbers in all four switch states, on both edges');
   }
   if (failures.length) {
     for (const f of failures) console.log(`[FAIL] ${f}`);

@@ -884,6 +884,21 @@ int LabelBlockBaseY(const int side, const int stackOffset) {
    if(side == LABEL_SIDE_BOTTOM) return inpTHLabelsMarginBottom + stackOffset;
    return inpLabelsMarginTop + stackOffset;
 }
+
+//--- P-LBL-23 (2026-12-10): THE CAPTION RIDES THE VALUE ROW, on either edge, through
+//--- ONE owner. A block paints its rows from `titleYPos` in ONE order - targets,
+//--- steps, value - so the VALUE row is always the LAST one placed, at
+//--- `titleYPos + blockLineHeight - singleLineHeight`, whichever edge the block
+//--- stands on. The caption used to be written at `titleYPos` (the TARGETS seat),
+//--- so `ATR:` stood beside the step triplet with its own numbers floating a line
+//--- away - on BOTH edges, in every switch state. P-LBL-17 had half of this right
+//--- (bottom edge) and half wrong (top edge answered `titleYPos`).
+//--- The answer does not depend on the edge: rows are placed in the same order from
+//--- the same base on both, so the value row is the same offset from the base on
+//--- both. One formula, four switch states, two edges.
+int LabelCaptionRowY(const int titleYPos, const int blockLineHeight, const int singleLineHeight) {
+   return titleYPos + blockLineHeight - singleLineHeight;
+}
 void DisplayATRLabels(const string objectPrefix) {
     if(!g_atrLabelsVisible) {
         ClearAllLabels(objectPrefix);
@@ -927,6 +942,7 @@ void DisplayATRLabels(const string objectPrefix) {
     int titleYPos = LabelBlockBaseY(blockSide, stackOffset);
     int startYPos = isVerticalLayout ? (titleYPos + singleLineHeight) : titleYPos;
     int sectionGap = inpSectionGap;
+    int lineHeight = GetLabelLineHeight(inpShowATRTargets, inpShowATRSteps, rowSpacing);   // P-LBL-23: the caption needs it
     
     string titleObjName = labelPrefix + "ATR_Title";
     LblMark(titleObjName);   // P-PERF-38g
@@ -943,7 +959,7 @@ void DisplayATRLabels(const string objectPrefix) {
     ObjectSetInteger(0, titleObjName, OBJPROP_SELECTABLE, false);
     ObjectSetInteger(0, titleObjName, OBJPROP_HIDDEN, false);
     ObjectSetInteger(0, titleObjName, OBJPROP_XDISTANCE, inpLabelsMarginLeft);
-    ObjectSetInteger(0, titleObjName, OBJPROP_YDISTANCE, titleYPos);
+    ObjectSetInteger(0, titleObjName, OBJPROP_YDISTANCE, LabelCaptionRowY(titleYPos, lineHeight, singleLineHeight));   // P-LBL-23: the VALUE row, on either edge
     ObjectSetInteger(0, titleObjName, OBJPROP_TIMEFRAMES, IsIndicatorHidden() ? OBJ_NO_PERIODS : OBJ_ALL_PERIODS);
     
     int titleWidth = (int)CalculateTextWidth("ATR:");
@@ -952,7 +968,6 @@ void DisplayATRLabels(const string objectPrefix) {
     int currentYPos = startYPos;
     int xStep = horizontalPadding;
     int maxWidth = LabelRowMaxWidth(startXPos);   // P-UI-94: one owner, never negative
-    int lineHeight = GetLabelLineHeight(inpShowATRTargets, inpShowATRSteps, rowSpacing);
     
     int renderedCount = 0;
     // The loop bound is the SMALLEST of the three sibling arrays, never `timeframes`' own.

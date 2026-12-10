@@ -8312,8 +8312,8 @@ MUTATIONS = [
         "rule": "the TH caption sits on the topmost painted row of the edge it stands on",
         "what": "the caption stops deriving its row from the block height - a bottom block floats TH: a line above its values",
         "file": "Biotak/Labels_B.mqh",
-        "find": "int titleRowY = (blockSide == LABEL_SIDE_BOTTOM) ? (titleYPos + blockLineHeight - singleLineHeight) : titleYPos;",
-        "replace": "int titleRowY = titleYPos;   // MUTATION: the edge forgets its own height",
+        "find": "int titleRowY = LabelCaptionRowY(titleYPos, blockLineHeight, singleLineHeight);   // P-LBL-23: the SAME owner the ATR caption uses",
+        "replace": "int titleRowY = titleYPos;   // MUTATION: the caption forgets the block height",
         "expect": "the caption offset is not derived from blockLineHeight",
     },
     #--- P-LBL-19 (2026-12-10) — THE BLOCK THAT STANDS ON AN EDGE OPENS IT. The pass
@@ -8359,6 +8359,16 @@ MUTATIONS = [
         "find": "                            RuntimeSettingsSaveOverrides();   // P-LBL-22: same disk write as the pair row",
         "replace": "                            // MUTATION: the door never reaches the disk",
         "expect": "an edge door writes the pair but never saves it",
+    },
+    {
+        "id": "P-LBL-23",
+        "gate": "regression",
+        "rule": "a caption sits on the topmost painted row of the edge it stands on",
+        "what": "the ATR caption writes the raw base Y again - on the bottom edge that is the LOWEST row seat, so ATR: stands beside the step row while its values float above it (the reported «توی همه سناریها درستش نکردی»)",
+        "file": "Biotak/Labels_A.mqh",
+        "find": "    ObjectSetInteger(0, titleObjName, OBJPROP_YDISTANCE, LabelCaptionRowY(titleYPos, lineHeight, singleLineHeight));   // P-LBL-23: the VALUE row, on either edge",
+        "replace": "    ObjectSetInteger(0, titleObjName, OBJPROP_YDISTANCE, titleYPos);   // MUTATION: the raw base Y",
+        "expect": "the ATR caption is back at the raw base Y",
     },
     #--- P-LBL-18 (2026-12-10) — THE LIVE BAR OF THE COLUMN'S OWN TIMEFRAME. Shift 1
     #--- is the PREVIOUS bar, so a mutation that reads it prints a closed bar as if it
