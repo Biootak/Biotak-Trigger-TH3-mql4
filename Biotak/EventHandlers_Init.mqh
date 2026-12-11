@@ -1059,8 +1059,11 @@ int OnInitHandler() {
             lastWarmup = (datetime)GlobalVariableGet(warmupGvar);
         }
         if(lastWarmup <= 0 || nowWarmup <= 0 || (nowWarmup - lastWarmup) > 90) {
-            WarmupATRMultiTFCache();
-            if(nowWarmup > 0) GlobalVariableSet(warmupGvar, (double)nowWarmup);
+            // P-COLD-04: stamp ONLY when the first timeframe actually warmed
+            // up. A cold attach whose series are not built yet answers 0 -
+            // stamping anyway bought a 90 s skip on the NEXT attach too.
+            if(WarmupATRMultiTFCache() && nowWarmup > 0)
+                GlobalVariableSet(warmupGvar, (double)nowWarmup);
         }
     }
 

@@ -3,9 +3,29 @@
 
 #property strict
 
+// P-COLD-03: bars the latched extremes were measured from. At a cold attach
+// the terminal may still be downloading: UpdateHistoricalValues succeeded on
+// a PARTIAL series (usable < requested is trimmed, not refused - P-UI-57e),
+// and g_initialized then blocked every re-read for the session, so the
+// HISTORICAL_HIGH/LOW start points kept a partial-series extreme forever.
+// The latch now re-measures when the series has GROWN past the latch (more
+// than one bar: a single new bar is the live-price break check's job in
+// RedrawAllObjects, and re-copying the whole history per bar would be the
+// P-MT5-TF-SPEED cost this file exists to avoid).
+static int s_histBarsUsed = 0;
+
+bool HistoricalSeriesGrew() {
+    if(!g_initialized || s_histBarsUsed <= 0) return false;
+    if(inpHistoricalPeriods != 0) return false;   // fixed window: oldest-end growth cannot change the newest-N extremes
+    ENUM_TIMEFRAMES effTf = inpHistoricalTimeframe;
+    if(effTf == PERIOD_CURRENT) effTf = PERIOD_MN1;   // same selection as UpdateHistoricalValues (periods==0 here)
+    return (iBars(Symbol(), effTf) > s_histBarsUsed + 1);
+}
+
 bool UpdateHistoricalValues() {
-    // We fetch the full historical data ONLY ONCE during initialization
-    if (g_initialized) return true;
+    // We fetch the full historical data ONLY ONCE during initialization -
+    // P-COLD-03: unless the series grew past the latch (see above).
+    if (g_initialized && s_histBarsUsed > 0 && !HistoricalSeriesGrew()) return true;
 
     // OPTIMIZATION: Use dynamic arrays and ensure cleanup
     double highArray[], lowArray[];
@@ -101,6 +121,7 @@ bool UpdateHistoricalValues() {
     // Optimize max/min calculation
     g_highestHigh = highArray[ArrayMaximum(highArray)];
     g_lowestLow = lowArray[ArrayMinimum(lowArray)];
+    s_histBarsUsed = usable;   // P-COLD-03: the latch remembers its own depth
     
     // MEMORY CLEANUP: Free temporary arrays immediately after use
     ArrayFree(highArray);

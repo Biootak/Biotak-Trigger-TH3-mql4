@@ -1329,19 +1329,40 @@ double CalculateWeightedATRForTimeframe(const ENUM_TIMEFRAMES targetTF) {
 static int g_atrWarmupQueue[] = {1, 5, 15, 60, 240, 1440, 10080, 43200};
 static int g_atrWarmupIdx = -1;   // -1 = nothing queued
 
-void WarmupATRStep() {
-    if(g_atrWarmupIdx < 0) return;
+// P-COLD-04: returns true when THIS step computed a real ATR. The queue used
+// to advance past a failed read unconditionally, so a timeframe whose series
+// was not built yet at a cold attach (GetATRForTimeframe answers 0) was
+// marked warmed-up forever. Now a 0 leaves the index parked for the next
+// step (the BiotakKit pump), bounded: 20 failures and it advances anyway -
+// a series that never settles must not stall the queue behind it forever.
+bool WarmupATRStep() {
+    static int s_warmFailN = 0;
+    if(g_atrWarmupIdx < 0) return false;
     int total = ArraySize(g_atrWarmupQueue);
-    if(g_atrWarmupIdx >= total) { g_atrWarmupIdx = -1; return; }
-    GetATRForTimeframe(g_atrWarmupQueue[g_atrWarmupIdx]);
-    g_atrWarmupIdx++;
-    if(g_atrWarmupIdx >= total) g_atrWarmupIdx = -1;
+    if(g_atrWarmupIdx >= total) { g_atrWarmupIdx = -1; return false; }
+    if(GetATRForTimeframe(g_atrWarmupQueue[g_atrWarmupIdx]) > 0.0)
+    {
+        s_warmFailN = 0;
+        g_atrWarmupIdx++;
+        if(g_atrWarmupIdx >= total) g_atrWarmupIdx = -1;
+        return true;
+    }
+    if(++s_warmFailN >= 20)
+    {
+        s_warmFailN = 0;
+        g_atrWarmupIdx++;
+        if(g_atrWarmupIdx >= total) g_atrWarmupIdx = -1;
+    }
+    return false;
 }
 
-void WarmupATRMultiTFCache() {
-    if(!inpShowATRLabels) return;
+// P-COLD-04: true when the FIRST (visible) timeframe warmed up - the Init
+// debounce stamps only on this, so a cold attach whose first series was not
+// built yet re-warms on the next attach instead of serving the 90 s skip.
+bool WarmupATRMultiTFCache() {
+    if(!inpShowATRLabels) return false;
     g_atrWarmupIdx = 0;
-    WarmupATRStep();   // first one now — the visible labels must not wait
+    return WarmupATRStep();   // first one now — the visible labels must not wait
 }
 
 

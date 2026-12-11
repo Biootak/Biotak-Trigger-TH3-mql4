@@ -919,6 +919,7 @@ void LblDiagFlush(const string line)
 #define LblDiagEmit(_line) LblDiagFlush(_line)
 #endif
 void DisplayATRLabels(const string objectPrefix) {
+    g_atrLabelsRendered = 0;   // P-COLD-04: every early return below is a 0-render pass
     if(!g_atrLabelsVisible) {
         ClearAllLabels(objectPrefix);
         return;
@@ -1038,6 +1039,8 @@ void DisplayATRLabels(const string objectPrefix) {
                     " corner1=" + IntegerToString((int)ObjectGetInteger(0, probeNm, OBJPROP_CORNER)) +
                     " tf1=" + IntegerToString((int)ObjectGetInteger(0, probeNm, OBJPROP_TIMEFRAMES)));
     }
+
+    g_atrLabelsRendered = renderedCount;   // P-COLD-04: the Calc retry arms off this
 
     // P-LBL-19: the height goes to the offset of the SIDE this block stood on, so a
     // block that moved to the bottom feeds the bottom stack and the top stays free.

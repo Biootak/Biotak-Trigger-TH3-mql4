@@ -99,6 +99,7 @@ datetime FindCurrentSessionStart(int timeframe = PERIOD_M1)
     datetime times[];
     int got = 0;
     datetime resultServer = 0;
+    bool foundGap = false;   // P-COLD-06: only a REAL gap may be memoised (below)
 
     if(DetectFetchBarTimes(timeframe, want, times, got))
     {
@@ -114,6 +115,7 @@ datetime FindCurrentSessionStart(int timeframe = PERIOD_M1)
             if(gapMinutes > gapThresholdMinutes)
             {
                 resultServer = olderBar;
+                foundGap = true;   // P-COLD-06
                 #ifdef ENABLE_DEBUG_LOGS
                 Print("[DynamicDetector] Found gap of ", gapMinutes, " minutes at ",
                       TimeToString(olderBar, TIME_DATE|TIME_MINUTES));
@@ -146,10 +148,20 @@ datetime FindCurrentSessionStart(int timeframe = PERIOD_M1)
     if(resultServer > 0) result = DtddServerToGMT(resultServer);
     else                 result = GetStartOfTradingDay(Symbol(), gmtNow);
 
-    s_cachedSym   = sym;
-    s_cachedTf    = timeframe;
-    s_cachedDay   = today;
-    s_cachedStart = result;
+    // P-COLD-06: memoise ONLY the gap-found answer. The fallbacks above (the
+    // 24 h-window first bar, the market-type default) are computed from
+    // WHATEVER bars exist right now; at a cold attach that is a partial
+    // download with no gap in it yet, and caching the fallback latched a
+    // wrong session start for the whole GMT day - which the rebuild then
+    // SAVED as today's base history. Uncached, the next call re-scans and
+    // finds the real gap once the download covers it.
+    if(foundGap)
+    {
+        s_cachedSym   = sym;
+        s_cachedTf    = timeframe;
+        s_cachedDay   = today;
+        s_cachedStart = result;
+    }
     return result;
 }
 

@@ -65,7 +65,11 @@ static int      s_sessBodiesPainted = 0;
 //--- skipped any started window is INCOMPLETE: it declares what it can, keeps the
 //--- rest (the previous look, law 4), and skips its sweep. One warm retry follows.
 static uint     s_sessWarmAt = 0;
-static bool     s_sessWarmDone = false;
+// P-COLD-07: bounded RETRIES, not one shot. `s_sessWarmDone` spent the single
+// retry 1.2 s after the first incomplete pass and was never reset, so a cold
+// attach whose history settled later (MT5 syncs for minutes) kept the
+// partial family - and its never-swept stale boxes - until the next day.
+static int      s_sessWarmTries = 0;
 static long     s_sessHash = 0;
 static int      s_sessDay = 0;
 static bool     s_sessAlertSeeded = false;
@@ -1312,7 +1316,16 @@ void SessionsTick()
    bool want = (g_sessMaster && !IsIndicatorHidden());
    if(!want)
    {
-      if(s_sessBuilt)
+      // P-COLD-07: `s_sessBuilt` is THIS instance's claim, false at every
+      // cold attach while the previous session's boxes sit in the restored
+      // chart profile. Master-off at boot therefore never wiped them
+      // (measured on MT5: THLevelsSESS_* from 2026-10-29 still on the chart
+      // at 2026-12-11). Probe the CHART once per instance: family present
+      // and not wanted = the same wipe the in-session transition runs.
+      static bool s_sessColdProbed = false;
+      bool coldFamily = false;
+      if(!s_sessColdProbed) { s_sessColdProbed = true; coldFamily = (SessFamilyCount() > 0); }
+      if(s_sessBuilt || coldFamily)
       {
          SessWipe();
          s_sessBuilt = false;
@@ -1401,10 +1414,13 @@ void SessionsTick()
    //--- P-SESS-37: and that rebuild is NO LONGER a wipe. `SessPaintAll` declares what
    //--- it writes and sweeps only what it did not, so the switch updates the 20 boxes
    //--- in place — the same names, the new timeframe's numbers, zero deletes.
-   //--- P-SESS-40: THE ONE WARM RETRY. A pass that ran while the switched series
-   //--- was still building priced only part of the family; the series settles within
-   //--- a bar or two, so it is re-priced ONCE, 1.2 s later, and never again (the
-   //--- flag is spent). A complete pass costs nothing here.
+   //--- P-SESS-40 / P-COLD-07: THE WARM RETRIES. A pass that ran while the
+   //--- switched/cold series was still building priced only part of the
+   //--- family. One retry 1.2 s later was not enough at a terminal restart
+   //--- (history sync outlasts it by minutes), so an incomplete pass now
+   //--- re-prices every 1.5 s, up to 40 tries per campaign (~60 s); a day
+   //--- or settings change starts a fresh campaign. A complete pass costs
+   //--- nothing here.
    if(s_sessWarmAt != 0 && GetTickCount() >= s_sessWarmAt)
    {
       s_sessWarmAt = 0;
@@ -1414,11 +1430,13 @@ void SessionsTick()
    if(!s_sessBuilt || h != s_sessHash || day != s_sessDay || flippedSlot >= 0 ||
       (tfChanged && SessNeedsBars()))
    {
+      if(day != s_sessDay || h != s_sessHash) s_sessWarmTries = 0;   // P-COLD-07: new campaign (day/settings)
       bool complete = SessPaintAll(now, bkr);
-      if(!complete && !s_sessWarmDone)
+      if(complete) { s_sessWarmTries = 0; s_sessWarmAt = 0; }
+      else if(s_sessWarmTries < 40)
       {
-         s_sessWarmDone = true;
-         s_sessWarmAt = GetTickCount() + 1200;
+         s_sessWarmTries++;
+         s_sessWarmAt = GetTickCount() + 1500;
       }
       s_sessBuilt = true;
       s_sessHash = h;

@@ -573,7 +573,10 @@ void RedrawAllObjects(bool force_redraw=false)
         }
     }
     
-    bool historicalRefreshDue = (!g_initialized || priceBrokeHistoricalRange);
+    // P-COLD-03: a series that GREW past the latch (cold-download appends at
+    // the oldest end) re-measures its extremes - see HistoricalSeriesGrew.
+    bool histGrew = HistoricalSeriesGrew();
+    bool historicalRefreshDue = (!g_initialized || priceBrokeHistoricalRange || histGrew);
     
     // P-PERF-03: the 30-minute base-price boundary is an EDGE, not a whole
     // minute. "server minute == 0 or 30" was TRUE for 120 of every 1800
@@ -594,6 +597,22 @@ void RedrawAllObjects(bool force_redraw=false)
     // frame that carries the block's base-price work.
     bool boundaryCandidate = (onBoundaryMinute && boundaryBlock != s_lastBoundaryBlock);
     bool basePriceBoundary = boundaryCandidate;
+    // P-COLD-04: ATR columns that rendered ZERO rows (their TF series not
+    // built yet at a cold attach) retry the label pass on a 3 s cadence
+    // instead of waiting for a resize/toggle relayout that may never come.
+    // Bounded: 120 arms (~6 min of cold sync) covers a download; after that
+    // the columns stay honestly empty rather than rebuilding labels forever.
+    static uint s_atrRetryArmMs = 0;
+    static int  s_atrRetryArms = 0;
+    if(g_atrLabelsVisible && inpShowATRLabels && g_atrLabelsRendered <= 0)
+    {
+        if(s_atrRetryArmMs == 0 || nowMs - s_atrRetryArmMs >= 3000)
+        {
+            s_atrRetryArmMs = nowMs;
+            if(s_atrRetryArms < 120) { s_atrRetryArms++; g_labelsRelayoutNeeded = true; }
+        }
+    }
+    else if(g_atrLabelsRendered > 0) { s_atrRetryArms = 0; s_atrRetryArmMs = 0; }
     // P-PERF-06: a staging frame is pending work by definition — the next
     // family must land even when no flag says so.
     bool hasPendingWork = (force_redraw || g_labelsRelayoutNeeded || g_redrawTHLevelsNeeded || historicalRefreshDue || basePriceBoundary || g_buildStage != 0 || g_heavyFramePending); g_p3ArmMask = (force_redraw?1:0)|(g_labelsRelayoutNeeded?2:0)|(g_redrawTHLevelsNeeded?4:0)|(historicalRefreshDue?8:0)|(basePriceBoundary?16:0)|(g_buildStage!=0?32:0)|(g_heavyFramePending?64:0)|(g_renderAllNeeded?128:0)|(g_forceClearOnNextDraw?256:0);   // P-PERF-53: the same flags as a mask, ON the line that already reads them
@@ -646,20 +665,45 @@ void RedrawAllObjects(bool force_redraw=false)
     g_p3MsLastTick = GetTickCount();
     if(shouldCheckBasePrice) {
         TH3_PROF_START(BasePrice);
-        UpdateBasePrice();
+        bool baseUpdated = UpdateBasePrice();
         TH3_PROF_END(BasePrice);
 
-        MqlDateTime nextCheckDt;
-        TimeToStruct(nowServerTs, nextCheckDt);
-        if(nextCheckDt.min < 30) {
-            nextCheckDt.min = 30;
-        } else {
-            nextCheckDt.hour++;
-            nextCheckDt.min = 0;
+        if(baseUpdated)
+        {
+            MqlDateTime nextCheckDt;
+            TimeToStruct(nowServerTs, nextCheckDt);
+            if(nextCheckDt.min < 30) {
+                nextCheckDt.min = 30;
+            } else {
+                nextCheckDt.hour++;
+                nextCheckDt.min = 0;
+            }
+            nextCheckDt.sec = 0;
+            // +1 second prevents repeat runs at the exact boundary timestamp.
+            s_nextBasePriceCheckServer = StructToTime(nextCheckDt) + 1;
         }
-        nextCheckDt.sec = 0;
-        // +1 second prevents repeat runs at the exact boundary timestamp.
-        s_nextBasePriceCheckServer = StructToTime(nextCheckDt) + 1;
+        else
+        {
+            // P-COLD-02: UpdateBasePrice answers false when the minute gate
+            // is shut (not :00/:30 - the first-frame call lands there 29 of
+            // 30 minutes) or when M30 bar 1 does not exist yet. The schedule
+            // used to advance to the next boundary ANYWAY, so one cold
+            // failure cost a full 30 minutes with no base. Retry in 60 s;
+            // the minute gate makes each retry one compare until :00/:30.
+            s_nextBasePriceCheckServer = nowServerTs + 60;
+        }
+    }
+
+    // P-COLD-02: the previous-day price is read ONCE at Init. While D1 is
+    // still building at a cold attach that read answers EMPTY_VALUE, and no
+    // path ever re-read it - the historical retry below latches
+    // g_initialized without ever asking again. Re-read on this frame gate
+    // until it resolves (GetPriceForPreviousDay caches a good day itself,
+    // so the steady state is one compare).
+    if(g_dailyClosePriceForTH <= 0) {
+        double pdPrevDay = GetPriceForPreviousDay(inpTHPriceType);
+        if(pdPrevDay > 0 && pdPrevDay != EMPTY_VALUE && MathIsValidNumber(pdPrevDay))
+            g_dailyClosePriceForTH = pdPrevDay;
     }
 
     double thBasePrice = GetBasePriceForTH();
@@ -716,13 +760,13 @@ void RedrawAllObjects(bool force_redraw=false)
     }
     #endif
 
-    g_dailyClosePriceForTH = thBasePrice;
+    if(thBasePrice > 0) g_dailyClosePriceForTH = thBasePrice;   // P-COLD-02: never overwrite a resolved prev-day with 0
 
     // PERFORMANCE: Use SMART CACHING for historical values
     // We only fetch the full history ONCE (when not initialized).
     // If the price breaks the range, we don't need a full array lookup again;
     // we already dynamically updated g_highestHigh and g_lowestLow above!
-    if(!g_initialized)
+    if(!g_initialized || histGrew)
     {
         if(!UpdateHistoricalValues()) {
             // FIX: If historical data is not ready, don't return early if we already have a base price
@@ -783,7 +827,7 @@ void RedrawAllObjects(bool force_redraw=false)
     {
         if (g_dailyClosePriceForTH == EMPTY_VALUE)
         {
-            g_dailyClosePriceForTH = thBasePrice;
+            if(thBasePrice > 0) g_dailyClosePriceForTH = thBasePrice;   // P-COLD-02: never overwrite a resolved prev-day with 0
         }
         
         // CRITICAL: Reset stacking offsets and clear old labels for clean layout.
@@ -879,7 +923,7 @@ void RedrawAllObjects(bool force_redraw=false)
     LabelPushBaseNoteSlotTop();   // BKCORNER-ON: the note's slot, after the mode rows' offset is known
     g_p3MsOverlay = GetTickCount() - g_p3MsLastTick;   // DrawMainLevels + overlay reposition
 
-    g_dailyClosePriceForTH = thBasePrice;
+    if(thBasePrice > 0) g_dailyClosePriceForTH = thBasePrice;   // P-COLD-02: never overwrite a resolved prev-day with 0
 
     // P-UI-56: ONE resolver for the drawing price (this chart's placement → Input
     // seed → nothing), shared with OnInitHandler. The three-branch chain that used
@@ -1046,7 +1090,11 @@ void RedrawAllObjects(bool force_redraw=false)
         if(g_buildStage == BUILD_STAGE_LINES) {
             g_stageVpTop = vpTop;
             g_stageVpBottom = vpBottom;
-        } else if(g_buildStage > BUILD_STAGE_LINES) {
+            g_stageVpFallback = g_vpLastWasFallback;   // P-COLD-05
+        } else if(g_buildStage > BUILD_STAGE_LINES && !g_stageVpFallback) {
+            // P-COLD-05: a FALLBACK window is never frozen - the real range
+            // usually arrives one frame later, and later stages must cull
+            // against it, not against +-2% around the anchor.
             vpTop = g_stageVpTop;
             vpBottom = g_stageVpBottom;
         }
@@ -1216,8 +1264,25 @@ void RedrawAllObjects(bool force_redraw=false)
     // live there (define-before-use) and the levels block runs after needLabels.
     if(g_buildStage == BUILD_STAGE_BLOCK && (needLabels)) {
         g_buildStage = 0;
-        s_lastFrameSig = frameSig;
-        s_lastFrameCore = frameCore;   // P-PERF-25: seal both halves together
+        // P-COLD-05: a frame rendered against the FALLBACK window must not
+        // seal - the window is excluded from frameSig by design (P-VIEW-02),
+        // so sealing it would skip every later frame until unrelated
+        // geometry changed, and levels outside +-2% would never be drawn.
+        // Leave the signature empty: the next frame reads as changed and
+        // re-renders against the real range. BOUNDED: ask the chart once
+        // more - if it STILL answers no range (minimized at boot), seal
+        // anyway; the CHART_CHANGE heal (Router primed branch) owns the
+        // mapping moment, and an unsealed seal would re-render ~300 levels
+        // per gated frame for as long as the window stays unmapped.
+        if(g_stageVpFallback)
+        {
+            double freshTop = 0, freshBot = 0;
+            GetViewportBounds(freshTop, freshBot);
+            if(!g_vpLastWasFallback) { s_lastFrameSig = ""; s_lastFrameCore = ""; }
+            else { s_lastFrameSig = frameSig; s_lastFrameCore = frameCore; }
+            g_stageVpFallback = false;
+        }
+        else { s_lastFrameSig = frameSig; s_lastFrameCore = frameCore; }   // P-PERF-25: seal both halves together
         g_renderAllNeeded = false;     // P-PERF-30: consumed by this staged render
     }
 

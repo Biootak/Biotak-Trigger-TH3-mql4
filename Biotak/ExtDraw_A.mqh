@@ -120,6 +120,7 @@ void GetViewportBounds(double &vpTop, double &vpBottom) {
     double point = GetCachedPoint();
 
     if(vpChartMax > 0 && vpChartMin > 0 && vpChartMax > vpChartMin) {
+        g_vpLastWasFallback = false;   // P-COLD-05: the terminal answered a real range
         double visibleRange = vpChartMax - vpChartMin;
 
         // P-PERF-04 HYSTERESIS: the cull window is what the level render's
@@ -154,6 +155,9 @@ void GetViewportBounds(double &vpTop, double &vpBottom) {
     }
 
     if(s_vpTop > 0 && s_vpBottom > 0 && s_vpTop > s_vpBottom) {
+        // P-COLD-05: the cache may hold the FALLBACK window (the fallback branch
+        // stores it there too, with s_lastChartMax reset to 0) - propagate that.
+        g_vpLastWasFallback = (s_lastChartMax <= 0);
         vpTop = s_vpTop;
         vpBottom = s_vpBottom;
         return;
@@ -180,6 +184,7 @@ void GetViewportBounds(double &vpTop, double &vpBottom) {
     // next frame.
     double fallbackRange = MathMax(anchor * P_P4_FALLBACK_RANGE_PCT, point * 1000.0);
 
+    g_vpLastWasFallback = true;   // P-COLD-05: +-2% around the anchor, NOT the chart's window
     vpTop = anchor + fallbackRange;
     vpBottom = MathMax(anchor - fallbackRange, point);
     s_vpTop = vpTop;

@@ -377,6 +377,14 @@ void CreateMenu()
    // runs, and the click claim is gesture state - it must not cross instances.
    // Idempotent, and a no-op while the button is down.
    UIReleaseClaimReset();
+   // P-COLD-08: a hover tip left VISIBLE by the previous session (terminal
+   // closed or killed mid-hover; on MT5 the menu family is kept across a
+   // close) sits at its old pixels as a ghost - CircTipHide() can never
+   // park it because this instance's s_CircTipFeat starts at the -2
+   // "nothing shown" sentinel. Park once per attach (one ObjectFind when
+   // nothing was ever shown). A PINNED chip re-places itself on the first
+   // CircTipTick (P-UI-126), so it is left alone.
+   if(!g_UI.tipPin) CircTipPark();
    CircCreateOrb();
    CircRefreshOrbSkin();   // ORBSTATE: bow when closed, TRex when open
    // P-PERF-55: the family is (re)born here - the apply guard must pass next time.

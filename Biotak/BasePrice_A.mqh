@@ -402,6 +402,13 @@ void InitializeBasePriceSystem()
     g_stateResolveLockedCalls = 0;   // P-PERF-19 evidence, per init
     g_stateResolveLockedMs    = 0;
 
+    // P-COLD-01: NO SERVER TIME, NO INIT. At a cold attach TimeCurrent() can
+    // still be 0; every conversion below (the Server<->GMT offset at :438,
+    // the rebuild's block times) is garbage then, and iBarShift misses every
+    // bar. Leave g_systemInitialized false so the Calc 3 s retry re-runs
+    // this once the terminal answers a real time.
+    if(TimeCurrent() <= 0) return;
+
     // CHECK HISTORY FORMAT VERSION: Auto-cleanup if timezone logic changed
     if(!CheckHistoryFormatVersion(HISTORY_FORMAT_VERSION))
     {
@@ -750,7 +757,12 @@ void InitializeBasePriceSystem()
               " calls/", (int)g_stateResolveLockedMs, "ms]");
     }
 
-    g_systemInitialized = true;
+    // P-COLD-01: latch ONLY when a base was actually resolved. With Bid==0
+    // (no first tick yet at cold attach) and no usable history file every
+    // fallback above leaves g_basePriceCached at 0, and the unconditional
+    // latch made the Calc retry (`if(!g_systemInitialized)`, 3 s) unreachable
+    // for the whole session - levels priced off a 0 base until luck.
+    g_systemInitialized = (g_basePriceCached > 0.0);
 }
 
 //+------------------------------------------------------------------+

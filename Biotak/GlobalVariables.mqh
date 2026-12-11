@@ -669,6 +669,15 @@ static int g_buildStage = 0;
 // Stale at most ~1 s by construction; the next viewport-driven render heals it.
 static double g_stageVpTop = 0.0;
 static double g_stageVpBottom = 0.0;
+// P-COLD-05: was the LAST GetViewportBounds answer the +-2% fallback (chart
+// not yet mapped at cold attach)? The staged-build freeze and the frame
+// signature seal must know, or the fallback window is frozen/sealed and the
+// real range never replaces it (levels outside the fallback never drawn).
+static bool g_vpLastWasFallback = false;
+static bool g_stageVpFallback = false;
+// P-COLD-04: ATR label columns the last DisplayATRLabels pass rendered. 0 at
+// cold attach while the TF series build; the Calc retry arms off this.
+static int g_atrLabelsRendered = 0;
 
 // P-PERF-03 ALERT LEVEL CACHE: the level prices the render just put on the
 // chart, recorded ONCE while the pipeline is already iterating them.

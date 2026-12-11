@@ -1117,7 +1117,15 @@ void OnChartEventHandler(const int id, const long &lparam, const double &dparam,
         if(!s_ccPrimed)
         {
             s_ccPrimed = true;
-            viewportChanged = false;
+            // P-COLD-05: prime the snapshot from the LIVE chart (the early
+            // return below used to skip this, leaving the zero snapshot for
+            // the second event), and heal when the sealed frame was rendered
+            // against the +-2% fallback window - the initial draw then does
+            // NOT cover this viewport, which is the one case P-PERF-28's
+            // no-op must not swallow.
+            s_lastVisibleMin = visibleMin;
+            s_lastVisibleMax = visibleMax;
+            viewportChanged = g_vpLastWasFallback;
         }
         
         if(!sizeChanged && !viewportChanged) return;
