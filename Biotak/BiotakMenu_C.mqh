@@ -777,6 +777,11 @@ void CircHomesRefresh()
       CircTipHomeSet(x, y);
       CircTipPinnedTouch();   // the banner re-places itself on the next tick
    }
+   // P-COLD-11 (both trees): the STRIP home re-derives like orb/chip. At a
+   // cold attach the load can only SEED (frac x 1920 fallback) because the
+   // box is not measurable yet, and nothing ever re-derived it.
+   if(GVHomeFracRead("STRIP", x, y))
+      DrawStripHomeSet(x, y);
 }
 
 static bool g_PnlForegroundWasOn = false;

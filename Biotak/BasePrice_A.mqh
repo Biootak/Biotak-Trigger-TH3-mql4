@@ -234,6 +234,26 @@ int GetCachedSymbolStateIndex()
     _g_cachedStateIdx = GetSymbolStateIndex();
     g_stateResolveLockedCalls++;
     g_stateResolveLockedMs += GetTickCount() - t0;
+    // P-BPM-01 (2026-12-11) - NEVER ANSWER -1 INTO A HOT-PATH INDEX.
+    // GetSymbolStateIndex() returns -1 on every failure path it has: a
+    // corrupted count, MAX_SYMBOL_STATES reached, and a failed ArrayResize.
+    // The seven macros below index g_symbolStates[GetCachedSymbolStateIndex()]
+    // DIRECTLY, and the five accessors bound-check 'index' but never
+    // 'stateIdx' - so a -1 is g_symbolStates[-1], an array-out-of-range
+    // runtime error that halts the indicator. Clamp to a guaranteed slot
+    // instead: the macros then read a valid (possibly empty) state, which is
+    // what every caller already handles. The clamp costs nothing on the hot
+    // path - it runs only on the first read per symbol, or on a real failure.
+    if(_g_cachedStateIdx < 0)
+    {
+        if(ArraySize(g_symbolStates) < 1)
+        {
+            if(ArrayResize(g_symbolStates, 1) != 1) return -1;
+            g_symbolStates[0].historyCount = 0;
+            g_symbolStates[0].basePriceCached = 0.0;
+        }
+        _g_cachedStateIdx = 0;
+    }
     _g_cachedStateSymbol = sym;
     return _g_cachedStateIdx;
 }

@@ -422,21 +422,30 @@ void SnapshotOpenSurfaces()
 // (box-bound mini strip) is never reopened blind; an already-open card wins.
 void PnlRestoreSaved()
 {
-   static bool done = false;
-   if(done) return;
-   done = true;
-   if(g_PnlOpen >= 0) return;
+   // P-UI-227 (2026-12-11) - DO NOT RETIRE YOURSELF BEFORE DOING THE WORK.
+   // 'done = true' used to be set on the FIRST call, before anything was read,
+   // so one early frame - a cold attach where the saved global was not there
+   // yet, or g_PnlOpen still -1 because the kit had not seated the panel -
+   // settled the restore for the whole life of the chart and the panel stayed
+   // shut. The strip's twin (DrawStripStateRestore) was rewritten for exactly
+   // this reason and retries five times; both are driven from the same
+   // RefreshKitOnBar, so the asymmetry was the bug. Retry the same five times,
+   // then settle: a panel the user never had must not be waited on forever.
+   static int tries = 0;
+   if(tries >= 5) return;
+   if(g_PnlOpen >= 0) { tries = 5; return; }          // already open: nothing to restore
    string vn = GetGVName("PNLOPN");
-   if(!GlobalVariableCheck(vn)) return;
+   if(!GlobalVariableCheck(vn)) { tries++; return; }   // not written yet: ask again next bar
    int want = (int)GlobalVariableGet(vn);
-   if(want < 0 || want >= PNL_COUNT || want == 13) return;
+   if(want < 0 || want >= PNL_COUNT || want == 13) { tries = 5; return; }
    string stamp = "Biotak_LastTFSwitch_" + GetCachedChartIdStr();
    datetime nowT = TimeCurrent();
    if(nowT > 0 && GlobalVariableCheck(stamp))
    {
       datetime lastSw = (datetime)GlobalVariableGet(stamp);
-      if(lastSw > 0 && (nowT - lastSw) <= 20) return;   // a switch just closed these: stay closed
+      if(lastSw > 0 && (nowT - lastSw) <= 20) { tries = 5; return; }   // a switch just closed these: stay closed
    }
+   tries = 5;
    PnlOpen(want);
 }
 

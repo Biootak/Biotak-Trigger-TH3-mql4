@@ -533,6 +533,13 @@ void OnTimer()
     // CHART_CHANGE branch calls the same function first, so this line is the
     // safety net behind a missed notification — the exact shape of the line above.
     CircHomesRefresh();
+    // P-COLD-12 (both trees): the panel/palette reclamps ride the same
+    // safety net - their only call sites were the CHART_CHANGE branch, so a
+    // panel restored against the 1920 fallback at a cold attach (box still
+    // 0) stayed off-chart if the window mapped without a further event.
+    // Both answer false without a write when nothing is open or unmoved.
+    if(PnlClampOpenPanel()) ChartRedraw();
+    if(PalReclampOpen()) ChartRedraw();
 
     // FIX: If indicator is not yet fully initialized (e.g. waiting for history),
     // retry drawing periodically even without new ticks.
