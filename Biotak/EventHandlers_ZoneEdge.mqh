@@ -23,6 +23,13 @@ void ZBWitness(const string line)
 // question without a second guess.
 string ZBSelectedProbe()
 {
+   // P-COLD-20 (both trees): sampled at most once per 2 s - the full-chart
+   // walk cost 8.12% of all profiler samples on MT5 for a witness string.
+   static uint s_zbProbeMs = 0;
+   static string s_zbProbeCache = "";
+   const uint zbNow = GetTickCount();
+   if(s_zbProbeCache != "" && zbNow >= s_zbProbeMs && zbNow - s_zbProbeMs < 2000)
+      return s_zbProbeCache;
    int n = 0, first = -1;
    string name = "";
    for(int i = ObjectsTotal(0, 0, -1) - 1; i >= 0; i--)
@@ -36,7 +43,9 @@ string ZBSelectedProbe()
       }
    }
    string fn = (first >= 0 ? ObjectName(0, first, 0, 0) : "");
-   return " seln=" + IntegerToString(n) + " selfirst=\"" + fn + "\"";
+   s_zbProbeCache = " seln=" + IntegerToString(n) + " selfirst=\"" + fn + "\"";
+   s_zbProbeMs = zbNow;
+   return s_zbProbeCache;
 }
 
 // P-UI-230 (2026-11-19) — ONE ANSWER: DOES ANOTHER TOOL OWN THIS PRESS?

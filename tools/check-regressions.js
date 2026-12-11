@@ -14389,6 +14389,12 @@ function main() {
       'the leg carry re-asserts SELECTABLE per step again - one sync read per move (P-COLD-18)');
     has('EventHandlers_Tail.mqh', 'BaseKnotLazyInit();',
       'the knot preview wipe waits for the first tool call again - a killed session\'s rubber-band ghost survives the cold attach (P-COLD-19)');
+    has('EventHandlers_ZoneEdge.mqh', 's_zbProbeCache',
+      'the selected-objects witness walks the whole chart per press again - 8% of profiler samples for a diagnostic string (P-COLD-20)');
+    has('Sessions_Draw.mqh', 's_sessFirstBodyNm',
+      'the sessions absence probe walks the whole chart again instead of one ObjectFind (P-COLD-20)');
+    has('TH3Tool_B.mqh', 's_lgRdW',
+      'the leg ride walks every leg per call again - no still-chart key on MT4 (P-COLD-20)');
     if (broken.length)
       failures.push('P-COLD: ' + broken.join('; ') + ' (BasePrice_A / EventHandlers_Calc / HistoricalDataFunctions / ATR_A / EventHandlers_Router / DynamicTradingDayDetector / Sessions_Draw / HTFCandles_Draw / BiotakMenu_C / Util_A) - a cold-start latch regressed');
     else

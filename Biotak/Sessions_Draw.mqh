@@ -55,6 +55,9 @@ static bool     s_sessBuilt = false;
 //--- bodies on it: a chart past its history (or a holiday window) legitimately paints
 //--- zero, and a probe that cannot tell those apart would repaint it every 3 s.
 static int      s_sessBodiesPainted = 0;
+// P-COLD-20 (both trees): first body name the last paint declared - the
+// absence probe's witness (one ObjectFind instead of a full-chart walk).
+static string   s_sessFirstBodyNm = "";
 //--- P-SESS-40 (2026-10-31) — A COLD PASS IS NOT A RETIRED WINDOW.
 //--- A timeframe switch reloads the series, and `SessHiLoFor` answers false for a
 //--- window whose end is older than the deepest READABLE bar (P-SESS-31). The
@@ -660,7 +663,14 @@ bool SessPaintAll(const datetime now, const int bkr)
    //--- about to re-paint — which is the whole defect (see the block above).
    s_sessCollect = true;
    s_sessDeclaredN = 0;
-   int preexist = SessFamilyCount();   // P-SESS-38: what the chart still held on arrival
+   // P-COLD-20 (both trees): preexist is DIAG-only (P-SESS-38) - in the
+   // shipped build the emits compile away (P-PERF-181) but the walk ran on.
+#ifdef DEBUG_BUILD
+   int preexist = SessFamilyCount();
+#else
+   int preexist = 0;   // diag-only below; the emits compile away in release
+#endif
+   s_sessFirstBodyNm = "";   // P-COLD-20: captured at the first body below
    s_sessStripN = 0;
    s_sessStripDirty = true;  // the tick below re-lays it against the current view
    s_sessCdNext = 0;
@@ -781,6 +791,7 @@ bool SessPaintAll(const datetime now, const int bkr)
          if(SessBoxBodiesWanted())   // P-SESS-27: with the strip on there is no body (the tag stays)
          {
             SessRect(nmB, wins[w].sU, wins[w].hi, wins[w].eU, wins[w].lo, ink, fillC, bW, STYLE_SOLID, tip);
+            if(s_sessFirstBodyNm == "") s_sessFirstBodyNm = nmB;   // P-COLD-20: the absence probe's one-name witness
             bDecl++;
          }
          if(SessBoxBodiesWanted())   // P-SESS-27b: the name IS the box's caption — «توی حالت استریپ این نوشته‌ها هم نباشه»
@@ -1379,7 +1390,10 @@ void SessionsTick()
       if(abNow - s_sessAbsenceMs >= 3000)   // 1 walk / 3 s, only while bodies are on the chart
       {
          s_sessAbsenceMs = abNow;
-         if(SessFamilyCount() <= 0)
+         // P-COLD-20: one ObjectFind of the first painted body replaces the
+         // full-chart SessFamilyCount walk (ObjectName topped the profiler).
+         if((s_sessFirstBodyNm != "" && ObjectFind(0, s_sessFirstBodyNm) < 0) ||
+            (s_sessFirstBodyNm == "" && SessFamilyCount() <= 0))
          {
             s_sessBuilt = false;   // the paint below re-declares every name
             DrawStripDiagEmit("[P-SESS] absence family=0 painted=" + IntegerToString(s_sessBodiesPainted) + " -> repaint");

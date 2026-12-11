@@ -195,6 +195,42 @@ void CustomPriceMarkerSync()
 // resurrected handle over a mode that no longer owns a ladder is the bug).
 void HandsetMarkersRide()
 {
+    // P-COLD-20 (both trees): the still-frame key the MT5 ride has carried
+    // since P-PERF-157e. MT4's ride re-ran its whole body (marker sync +
+    // handle parks) on every mouse move; the profiler's MT5 twin charged
+    // the key's own chart reads 28% of samples, so the key is the price of
+    // the guard - still cheaper than the body it skips.
+    {
+        static bool s_rPrimed = false;
+        static bool s_rHidden = false, s_rLines = false, s_rArmed = false;
+        static bool s_rCpShown = false, s_rS1Shown = false, s_rCreated = false;
+        static int s_rType = -1, s_rW = 0, s_rH = 0;
+        static double s_rMin = 0.0, s_rMax = 0.0, s_rCp = 0.0, s_rA = 0.0, s_rB = 0.0;
+        const bool   rHidden  = IsIndicatorHidden();
+        const bool   rLines   = g_linesVisible;
+        const bool   rArmed   = g_s1LinesArmed;
+        const bool   rCpShown = g_cpHandleShown;
+        const bool   rS1Shown = g_s1HandleShown;
+        const bool   rCreated = g_customPriceLineCreated;
+        const int    rType    = (int)g_thStartPointType;
+        const int    rW       = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS);
+        const int    rH       = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS);
+        const double rMin     = ChartGetDouble(0, CHART_PRICE_MIN);
+        const double rMax     = ChartGetDouble(0, CHART_PRICE_MAX);
+        const double rCp      = (rCreated ? ObjectGetDouble(0, g_customPriceHorizontalLineName, OBJPROP_PRICE, 0) : 0.0);
+        const double rA       = g_s1MarkAbovePrice;
+        const double rB       = g_s1MarkBelowPrice;
+        if(s_rPrimed && rHidden == s_rHidden && rLines == s_rLines && rArmed == s_rArmed &&
+           rCpShown == s_rCpShown && rS1Shown == s_rS1Shown && rCreated == s_rCreated &&
+           rType == s_rType && rW == s_rW && rH == s_rH &&
+           rMin == s_rMin && rMax == s_rMax && rCp == s_rCp && rA == s_rA && rB == s_rB)
+            return;
+        s_rPrimed = true;
+        s_rHidden = rHidden; s_rLines = rLines; s_rArmed = rArmed;
+        s_rCpShown = rCpShown; s_rS1Shown = rS1Shown; s_rCreated = rCreated;
+        s_rType = rType; s_rW = rW; s_rH = rH;
+        s_rMin = rMin; s_rMax = rMax; s_rCp = rCp; s_rA = rA; s_rB = rB;
+    }
     CustomPriceMarkerSync();
     if(g_thStartPointType != TH_START_POINT_CUSTOM_PRICE)
     {

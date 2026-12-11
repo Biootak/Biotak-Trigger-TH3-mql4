@@ -663,6 +663,25 @@ void LegMeasureRideChart()
     // timer that shares the thread with the move stream. The release
     // repaints the face (LegMeasurePressFlagOn), so nothing is lost.
     if(s_legDragMode != 0) return;
+    // P-COLD-20: the still-chart key the MT5 ride has carried since
+    // P-PERF-216/217, ported. MT4's ride walked every leg (ObjectFind +
+    // ~7 reads each) on every call - timer AND every mouse move via
+    // LegMeasureEditMouse's head. A still chart now pays the 4-read key,
+    // and the 2 s net asks only the selection bool per leg.
+    const int    rdW = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS, 0);
+    const int    rdH = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS, 0);
+    const double rdMin = ChartGetDouble(0, CHART_PRICE_MIN, 0);
+    const double rdMax = ChartGetDouble(0, CHART_PRICE_MAX, 0);
+    static int    s_lgRdW = -1, s_lgRdH = -1;
+    static double s_lgRdMin = 0, s_lgRdMax = 0;
+    static uint   s_lgRdFullMs = 0;
+    const uint rdNow = GetTickCount();
+    const bool viewMoved = (rdW != s_lgRdW || rdH != s_lgRdH ||
+                            rdMin != s_lgRdMin || rdMax != s_lgRdMax);
+    const bool netDue    = ((uint)(rdNow - s_lgRdFullMs) >= 2000);
+    if(!viewMoved && !netDue) return;
+    if(viewMoved) { s_lgRdW = rdW; s_lgRdH = rdH; s_lgRdMin = rdMin; s_lgRdMax = rdMax; }
+    s_lgRdFullMs = rdNow;
     for(int i = 0; i < g_legCount; i++)
     {
         string ln = g_legBase[i] + "_Line";
@@ -680,6 +699,7 @@ void LegMeasureRideChart()
             LegMeasureSelectionRepaint(g_legBase[i]);
             continue;                 // the repaint re-projected the dots already
         }
+        if(!viewMoved) continue;      // P-COLD-20: the net asks the selection, nothing else (MT5 P-PERF-217)
         int w = LegMeasureLineWidth(g_legBase[i]);
         if((int)ObjectGetInteger(0, ln, OBJPROP_WIDTH) != w)
             ObjectSetInteger(0, ln, OBJPROP_WIDTH, w);
