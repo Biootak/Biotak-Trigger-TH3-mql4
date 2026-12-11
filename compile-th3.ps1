@@ -1876,6 +1876,9 @@ function Invoke-ProjectGate {
         [string]$Name,
         [string]$Script,
         [string]$Runner = "node",
+        #--- P-TOOL-01: the launcher needs `-3` in front of the script path, and a
+        #--- gate runner that cannot pass it cannot run the gate at all.
+        [string[]]$RunnerArgs = @(),
         $Cache,
         [string[]]$ExtraArgs = @(),
         #--- exit 2 is only meaningful for the gate that defines it (P-DRAW-119's
@@ -1892,7 +1895,7 @@ function Invoke-ProjectGate {
         Write-Host "  [SKIP] $Name (inputs unchanged since the last PASS)" -ForegroundColor DarkGray
         return
     }
-    & $Runner $Script @ExtraArgs
+    & $Runner @RunnerArgs $Script @ExtraArgs
     if ($WarnOnExit2 -and $LASTEXITCODE -eq 2) {
         #--- P-DRAW-119: A GATE THAT RAN AND SAID "NOT CURRENT" IS NOT A PASS.
         #--- check-shot-freshness.js returns 2 when the terminal's own PNGs are
@@ -2229,11 +2232,32 @@ if (Test-Path $regGate) {
 #--- colour cell opens the CARDS' palette, which has its own catalogue and its own
 #--- byte order — so the gate had nothing left to read and was removed with it.
 
+#--- P-TOOL-01 (2026-12-10): A GATE THAT CANNOT FIND ITS INTERPRETER IS NOT A PASS.
+#--- Every python gate below was guarded by `Get-Command python`, and on a box with
+#--- only the Windows launcher (`py`) that guard is FALSE - so the gear panel gate and
+#--- the UI parity gate were skipped, and the build printed no line about them at all.
+#--- A silent skip reads exactly like a gate that ran and passed, which is the
+#--- P-DRAW-120 failure this build keeps paying for. Resolve once, here, and let the
+#--- guards ask THIS: python, then python3, then `py -3`.
+$pyExe = $null
+$pyPre = @()
+foreach ($cand in @('python', 'python3')) {
+    $c = Get-Command $cand -ErrorAction SilentlyContinue
+    if ($c) { $pyExe = $c.Source; break }
+}
+if (-not $pyExe) {
+    $l = Get-Command py -ErrorAction SilentlyContinue
+    if ($l) { $pyExe = $l.Source; $pyPre = @('-3') }
+}
+if (-not $pyExe) {
+    Write-Host "  [WARN] no python interpreter found (python / python3 / py) - the python gates CANNOT run" -ForegroundColor Yellow
+}
+
 $gearGate = Join-Path $SCRIPT_ROOT "tools\check-gear-panel.py"
-if ((Test-Path $gearGate) -and (Get-Command python -ErrorAction SilentlyContinue)) {
+if ((Test-Path $gearGate) -and $pyExe) {
     Write-Host ""
     Write-Host "  Gear panel gate (every tab on the cards' baked-card law):" -ForegroundColor Cyan
-    Invoke-ProjectGate -Name "gear panel gate" -Script $gearGate -Runner "python" -Cache $gateCache
+    Invoke-ProjectGate -Name "gear panel gate" -Script $gearGate -Runner $pyExe -RunnerArgs $pyPre -Cache $gateCache
 }
 
 #--- P-DRAW-93 (2026-09-30): THE ORDER GATE IS PART OF THE BUILD. A per-pass value
@@ -2351,10 +2375,10 @@ if (Test-Path $skinGate) {
 #--- an agreeing one: that is the P-DRAW-120 failure this build keeps paying for. Wired
 #--- here or nowhere.
 $parityGate = Join-Path $SCRIPT_ROOT "tools\ui_parity_audit.py"
-if ((Test-Path $parityGate) -and (Get-Command python -ErrorAction SilentlyContinue)) {
+if ((Test-Path $parityGate) -and $pyExe) {
     Write-Host ""
     Write-Host "  UI parity gate (panel chrome vs card chrome, seat by seat):" -ForegroundColor Cyan
-    Invoke-ProjectGate -Name "ui parity gate" -Script $parityGate -Runner "python" -Cache $gateCache
+    Invoke-ProjectGate -Name "ui parity gate" -Script $parityGate -Runner $pyExe -RunnerArgs $pyPre -Cache $gateCache
 }
 
 #--- P-DRAW-119 (2026-10-01): THE MIRROR IS NOT THE EVIDENCE.
@@ -2501,10 +2525,10 @@ if ($Shot -and -not $Stress) {
         if ($shotLaunch -and $shotOk) {
             Invoke-ProjectGate -Name "real pixels gate (strict)" -Script $shotGate -Runner "node" -Cache @{} -ExtraArgs @("--strict")
         }
-        $baPage = Join-Path $SCRIPT_ROOT "toolsefore-after.py"
-        if ((Test-Path -LiteralPath $baPage) -and (Get-Command python -ErrorAction SilentlyContinue)) {
-            & python $baPage
-            Write-Host "  page: $(Join-Path $SCRIPT_ROOT 'toolsefore-after.html')" -ForegroundColor Green
+        $baPage = Join-Path $SCRIPT_ROOT "tools\before-after.py"
+        if ((Test-Path -LiteralPath $baPage) -and $pyExe) {
+            & $pyExe @pyPre $baPage
+            Write-Host "  page: $(Join-Path $SCRIPT_ROOT 'tools\before-after.html')" -ForegroundColor Green
         }
     }
 }
