@@ -1211,6 +1211,7 @@ void LegMeasureFollowAll()
 static string s_legDragBase   = "";    // the measurement being dragged ("LM_<ts>")
 static int    s_legDragMode   = 0;     // 0 none · 1 anchor A (_H1) · 2 anchor B (_H2) · 3 whole leg
 static bool   s_legDragMoved  = false; // the press became a drag (a still press is a CLICK)
+static string s_legLineOkBase = "";    // P-COLD-18: base whose line existence this carry proved (DragApply's per-step ObjectFind)
 static datetime s_legSnapT1, s_legSnapT2;           // the anchors as the press found them —
 static double   s_legSnapP1, s_legSnapP2;           // ... what a cancel puts back
 static datetime s_legPressT;                        // the cursor, in chart space, at the press
@@ -1345,16 +1346,20 @@ void LegMeasureDragApply(const datetime curT, const double curP)
 {
     string base = s_legDragBase;
     if(s_legDragMode == 0) return;
-    if(ObjectFind(0, base + "_Line") < 0)
+    // P-COLD-18 (both trees): existence proved ONCE per carry (keyed by
+    // base), not per step - and the SELECTABLE re-assert moved to
+    // LegMeasureEditMouse's first-move block (the MT5 P-PERF-215 shape).
+    // A mid-carry deletion still lands safely: writes fail silently and
+    // the release paths re-check and let go.
+    if(s_legLineOkBase != base)
     {
-        LegMeasureDragAbort();     // the line vanished under us (object list): let go
-        return;
+        if(ObjectFind(0, base + "_Line") < 0)
+        {
+            LegMeasureDragAbort();     // the line vanished under us (object list): let go
+            return;
+        }
+        s_legLineOkBase = base;
     }
-    // P-LM-21: armed from the FIRST held move by LegMeasureEditMouse (the
-    // gesture's own entry), so the drag owns the flag before any anchor is
-    // written here. Idempotent and guarded: a move that did not change the flag
-    // costs one read.
-    LegMeasureDragSelectable(base, false);
     datetime nt1 = s_legSnapT1, nt2 = s_legSnapT2;
     double   np1 = s_legSnapP1, np2 = s_legSnapP2;
     if(s_legDragMode == 1)      { nt1 = curT; np1 = curP; }

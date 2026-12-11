@@ -90,7 +90,8 @@ bool LegMeasureEditMouse(const int mx, const int my, const string buttons)
         // writer of the line's anchors, so line and discs land together every
         // event. A STILL press never reaches here, so a click never borrows the
         // flag — the terminal's own selection (P-LM-20) answers it untouched.
-        LegMeasureDragSelectable(s_legDragBase, false);
+        // P-COLD-18: the flag-off moved to the first-move block below (once
+        // per carry) - per step it was one sync read for a parked flag.
         int subWin; datetime curT; double curP;
         if(ChartXYToTimePrice(0, mx, my, subWin, curT, curP))
         {
@@ -98,6 +99,7 @@ bool LegMeasureEditMouse(const int mx, const int my, const string buttons)
                (MathAbs(mx - s_legPressX) > 2 || MathAbs(my - s_legPressY) > 2))
             {
                 s_legDragMoved = true;   // pixels, not ticks: a still hand is a click
+                LegMeasureDragSelectable(s_legDragBase, false);   // P-COLD-18: once per carry (was per step)
                 // P-TH3-LEG-01f: the hold owns nothing but the ink — the
                 // pattern's dependents leave HERE, on the first real move, in
                 // ONE sweep; the release's one full pass brings them back at

@@ -676,6 +676,11 @@ void CoopPump()
             // objects only; no UI reads, so Lite runs it too). Idle ticks
             // compare a hash and one high/low per open session - no writes.
             SessionsTick();
+            // P-COLD-19 (both trees): the knot registry rebuild + dead-session
+            // preview wipe, once per instance (self-guarded). It used to wait
+            // for the first tool call / chart change, so a preview or hint
+            // saved by a killed session sat on the chart until then.
+            BaseKnotLazyInit();
             s_coopOwed[job] = false;
             break;
          case COOP_JOB_HEAVY_FRAME:

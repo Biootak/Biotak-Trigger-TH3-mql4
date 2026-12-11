@@ -1032,7 +1032,8 @@ void OnChartEventHandler(const int id, const long &lparam, const double &dparam,
     // family in screen pixels, and every held move rewrites the whole drawing
     // from the same anchors in the same event. Nothing follows anything, so
     // nothing can lag behind (the report P-LM-10 could only chase).
-    if(id == CHARTEVENT_MOUSE_MOVE && LegMeasureEditMouse((int)lparam, (int)dparam, sparam))
+    bool _legHit = (id == CHARTEVENT_MOUSE_MOVE && LegMeasureEditMouse((int)lparam, (int)dparam, sparam));   // P-COLD-18: captured for the ABCD gate below
+    if(_legHit)
         ThrottledChartRedraw();
 
     // P-LM-08/P-LM-11: the object list is the one native delete the family still
@@ -1073,7 +1074,7 @@ void OnChartEventHandler(const int id, const long &lparam, const double &dparam,
        TH3BaseMarkArmed() ||
        id == CHARTEVENT_OBJECT_DRAG ||
        id == CHARTEVENT_OBJECT_DELETE ||
-       id == CHARTEVENT_MOUSE_MOVE) {
+       (id == CHARTEVENT_MOUSE_MOVE && !_legHit)) {   // P-COLD-18: the leg owns this move - ABCD hover stands down
         OnABCDMouseEvent(id, lparam, dparam, sparam);
         if((TH3SessionActive() || TH3BaseMarkArmed()) && id == CHARTEVENT_CLICK) {
             return;

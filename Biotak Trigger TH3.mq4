@@ -385,11 +385,16 @@ void OnChartEvent(const int id,
   uint p4a = GetTickCount() - p4t;
   p4t = GetTickCount();
   // P-UI-114: the strip opens on a LEFT hold inside DrawStripOnEvent below.
+  // P-COLD-18 (both trees): while the LEG owns the move stream, the other
+  // two move owners stand down (measured on MT5: strip avg 5.3ms/max 264 and
+  // ui spikes 190ms inside leg drags whose own handler averages 4.3ms).
+  // Evaluated AFTER OnChartEventHandler so a release settles first.
+  const bool legOwnsMove = (id == CHARTEVENT_MOUSE_MOVE && LegMeasureViewOwned());
   // --- Circular menu / settings panels / palette ---
-  HandleUIChartEvent(id,lparam,dparam,sparam);
+  if(!legOwnsMove) HandleUIChartEvent(id,lparam,dparam,sparam);
   // P-DRAW-08: the drawing strip's own buttons and its dismiss clicks. Its own
   // owner, its own objects — it shares no state with the panels.
-  DrawStripOnEvent(id,lparam,dparam,sparam);
+  if(!legOwnsMove) DrawStripOnEvent(id,lparam,dparam,sparam);
   // P-PAL-19 (2026-10-02) — THE ONE BRIDGE. DrawStrip is include 99 and the panels
   // are 124, and MQL4 needs a definition before its use, so the strip cannot call
   // `PalOpenDraw` itself: it leaves a REQUEST (DrawStripPalAsk) and this line — the
