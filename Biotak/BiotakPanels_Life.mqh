@@ -302,7 +302,7 @@ void HandleUIChartEvent(const int id, const long &lparam, const double &dparam, 
       // above on purpose: the rebuild re-derives the ring's geometry itself, and
       // the metrics invalidation is the contract this branch already declares
       // (probe-budget-audit's `chart change stops invalidating` seed anchors on it).
-      if(PnlDpiPoll()) UIRebuildForMetrics();
+      if(PnlDpiPoll() || PnlDpiRebuildOwed()) UIRebuildForMetrics();   // P-COLD-13: owed spends on the first drag-free frame
       if(PnlClampOpenPanel()) ChartRedraw();   // shrunken chart: keep header grabbable
       // P-UI-222: the palette is a POPUP of a surface, and the window that moved is
       // its window too. It was placed at open and never re-derived, so a shrink left
@@ -433,6 +433,10 @@ void PnlRestoreSaved()
    // then settle: a panel the user never had must not be waited on forever.
    static int tries = 0;
    if(tries >= 5) return;
+   // P-COLD-16 (both trees): retries are not spent against an unmeasurable
+   // box - at a cold attach five tries burn while the window is still 0,
+   // and PnlOpen then clamps the place against the 1920 fallback.
+   { int rcw = 0, rch = 0; if(!HomeChartSizeRaw(rcw, rch)) return; }
    if(g_PnlOpen >= 0) { tries = 5; return; }          // already open: nothing to restore
    string vn = GetGVName("PNLOPN");
    if(!GlobalVariableCheck(vn)) { tries++; return; }   // not written yet: ask again next bar
@@ -612,6 +616,7 @@ void RefreshKitOnBar()
 {
    // Called from OnCalculate AND OnTimer — i.e. on every tick twice.
    PnlRestoreSaved();   // P-UI-142: once — reopens the teardown snapshot's panel, if any
+   LegMeasureUpgradeRetry();   // P-COLD-15: normalise legs deferred at a cold attach (one bool test when nothing is owed)
    DrawStripStateRestore();   // P-UI-146: once — the strip, its gear tab and its pin, same gate
    // RefreshUIPerTick() already self-throttles (500ms + change guards), so
    // this is a straight pass-through; kept as a seam for future bar-only work.
@@ -634,7 +639,7 @@ void RefreshKitOnBar()
    // DPI change that emits NO chart event is still caught (a Windows scale
    // change with the window in place); the probe is 2 s-gated, and the rebuild
    // happens only when the value really moved.
-   if(PnlDpiPoll()) UIRebuildForMetrics();
+   if(PnlDpiPoll() || PnlDpiRebuildOwed()) UIRebuildForMetrics();   // P-COLD-13: owed spends on the first drag-free frame
    // P-ANCHOR-LAST-MOVE: the strip's LAST OBJECT cell is the ONE seat whose state
    // is not an object property, so its tap can only ASK (`DrawStripRefreshAsk`) —
    // and nothing took the ask, so a leg's strip kept reading `read` at its tip and

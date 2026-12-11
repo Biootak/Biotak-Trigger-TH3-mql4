@@ -417,6 +417,31 @@ void SaveUISupport()
    SavePalRecent();
 }
 
+// P-COLD-16 (both trees): panel manual places re-derive from their stored
+// fractions when the chart box becomes REAL. The init derivation above
+// multiplies by HomeChartSize (1920x1080 fallback while the cold window is
+// unmapped), baking fallback pixels into g_PnlX/Y for the session; the
+// orb/chip healed this via CircHomesRefresh, the panels never did. Called
+// from CircHomesRefresh (box-change gated there, and here).
+void PnlHomesRefresh()
+{
+   int cw = 0, ch = 0;
+   if(!HomeChartSizeRaw(cw, ch)) return;
+   static int s_phCw = 0, s_phCh = 0;
+   if(cw == s_phCw && ch == s_phCh) return;
+   s_phCw = cw; s_phCh = ch;
+   for(int i = 0; i < PNL_COUNT; i++)
+   {
+      if(!g_PnlManualPos[i]) continue;
+      const string cfk = PnlFracKey(i);
+      if(!GlobalVariableCheck(cfk)) continue;
+      double fx = 0, fy = 0;
+      PnlFracUnpack(GlobalVariableGet(cfk), fx, fy);
+      g_PnlX[i] = (int)MathRound(fx * cw);
+      g_PnlY[i] = (int)MathRound(fy * ch);
+   }
+}
+
 //--- per-tick UI refresh: live update of the forming HTF candle (cheap)
 //     + throttled menu sync so hotkey toggles (T/L/A/S keys) and any state
 //     change made outside the menu are reflected in the icons/badges.

@@ -14337,6 +14337,55 @@ function main() {
     else
       console.log('[PASS] P-LBL-23 a caption rides its VALUE row through ONE owner (LabelCaptionRowY = titleYPos + blockLineHeight - singleLineHeight): the rows are placed in one order from one base, so the value row is the LAST one placed on EITHER edge - ATR: and TH: land on their own numbers in all four switch states, on both edges');
   }
+  // -- 78. P-COLD (2026-12-11): COLD-ATTACH LATCHES THAT NEVER RE-TRIED -------
+  // A terminal restart attaches while history/time/DPI are still arriving.
+  // Each rule below was a one-way latch taken on that first incomplete read:
+  // the base-price system marked itself initialized with no base resolved,
+  // the 30-min schedule advanced past a failed/minute-gated update, the
+  // previous-day price was read once at Init and never again, historical
+  // extremes latched from a partial download, the ATR warmup queue advanced
+  // past unread series, the +-2% viewport fallback froze and SEALED into the
+  // frame signature, the session-start memo cached a fallback answer for the
+  // GMT day, the sessions family kept a one-shot warm retry + no cold wipe,
+  // HTF interior holes latched as drawn, and a hover tip could not be parked
+  // by a fresh instance. Each literal is the retry/guard that replaced it.
+  {
+    const broken = [];
+    const rd = (f) => fs.readFileSync(path.join(BIOTAK, f), 'utf8');
+    const has = (f, lit, msg) => { if (!rd(f).includes(lit)) broken.push(msg); };
+    has('BasePrice_A.mqh', 'g_systemInitialized = (g_basePriceCached > 0.0);',
+      'the base-price latch is unconditional again - a Bid==0 cold attach resolves nothing and never retries (P-COLD-01)');
+    has('EventHandlers_Calc.mqh', 's_nextBasePriceCheckServer = nowServerTs + 60;',
+      'the 30-min base-price schedule advances past a failed update again - one cold failure costs 30 min (P-COLD-02)');
+    has('EventHandlers_Calc.mqh', 'GetPriceForPreviousDay(inpTHPriceType)',
+      'the previous-day price is read at Init only again - a D1 still building at cold attach zeroes the TH base all session (P-COLD-02)');
+    has('HistoricalDataFunctions.mqh', 's_histBarsUsed = usable;',
+      'historical extremes latch from the first partial download again (P-COLD-03)');
+    has('ATR_A.mqh', 'if(GetATRForTimeframe(g_atrWarmupQueue[g_atrWarmupIdx]) > 0.0)',
+      'the ATR warmup queue advances past an unread series again (P-COLD-04)');
+    has('EventHandlers_Calc.mqh', 'g_stageVpFallback',
+      'the staging freeze/seal lost its fallback-window guard - levels outside +-2% never draw after a cold attach (P-COLD-05)');
+    has('EventHandlers_Router.mqh', 'viewportChanged = g_vpLastWasFallback;',
+      'the primed CHART_CHANGE swallows the fallback heal again (P-COLD-05)');
+    has('DynamicTradingDayDetector.mqh', 'if(foundGap)',
+      'the session-start memo caches fallback answers again - a partial-download start is latched (and saved) for the GMT day (P-COLD-06)');
+    has('Sessions_Draw.mqh', 'coldFamily',
+      'sessions-off at a cold attach no longer wipes the restored family (P-COLD-07)');
+    has('Sessions_Draw.mqh', 's_sessWarmTries',
+      'the sessions warm retry is one-shot again (P-COLD-07)');
+    has('HTFCandles_Draw.mqh', 'skipped++;',
+      'HTF interior holes latch as drawn again (P-COLD-09)');
+    has('BiotakMenu_C.mqh', 'if(!g_UI.tipPin) CircTipPark();',
+      'a previous session\'s hover tip ghosts through a cold attach again (P-COLD-08)');
+    has('BiotakMenu_C.mqh', 'PnlHomesRefresh();',
+      'panel places are never re-derived from their fractions on a real box (P-COLD-16)');
+    has('Util_A.mqh', 's_pnlDpiRebuildOwed = true;',
+      'a DPI rebuild deferred by a drag is consumed-and-lost again (P-COLD-13)');
+    if (broken.length)
+      failures.push('P-COLD: ' + broken.join('; ') + ' (BasePrice_A / EventHandlers_Calc / HistoricalDataFunctions / ATR_A / EventHandlers_Router / DynamicTradingDayDetector / Sessions_Draw / HTFCandles_Draw / BiotakMenu_C / Util_A) - a cold-start latch regressed');
+    else
+      console.log('[PASS] P-COLD cold-attach retries: base latch resolves first, the 30-min schedule only advances on success, prev-day re-reads, historical extremes re-measure on growth, the ATR queue parks on unread series, the fallback viewport never freezes or seals, the day memo caches gap answers only, sessions wipe+retry bounded on a cold chart, HTF holes answer -1, the tip parks at attach, panel places re-derive on a real box, and a drag-deferred DPI rebuild stays owed');
+  }
   if (failures.length) {
     for (const f of failures) console.log(`[FAIL] ${f}`);
     console.log('');

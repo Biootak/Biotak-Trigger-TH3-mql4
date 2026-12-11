@@ -585,7 +585,7 @@ bool UpdateHTFFormingCandle()
    {
       op = iOpen(_Symbol, tf, 0); cl = iClose(_Symbol, tf, 0);
       hi = iHigh(_Symbol, tf, 0); lo = iLow(_Symbol, tf, 0);
-      if(hi <= 0 || lo <= 0) return false;
+      if(hi <= 0 || lo <= 0 || op <= 0 || cl <= 0) return false;   // P-COLD-09: a 0 open/close drew a body to price 0
    }
 
    if(!formNewBar &&
@@ -721,6 +721,11 @@ int DrawHTFCandles()
    // only the next HTF bar healed it.
    g_HTFDrawnCount = count;
 
+   // P-COLD-09 (both trees): interior holes. A `continue` past an unreadable
+   // bar drew a holed family, returned `count`, and HTFEnsureDrawn latched
+   // the TF - the holes never healed (its probe only looks at indices 0..2).
+   // A holed pass answers -1 so the 1 s retry re-runs it; drawn boxes stay.
+   int skipped = 0;
    for(int i = 0; i < count; i++)
    {
       datetime ot = syn ? HTFSynBarOpen(tf, i) : iTime(_Symbol, tf, i);
@@ -730,6 +735,7 @@ int DrawHTFCandles()
       if(ot <= 0 || nt <= ot)
       {
          if(i == 0) return -1;
+         skipped++;
          continue;
       }
       double hi = 0.0, lo = 0.0, op = 0.0, cl = 0.0;
@@ -738,6 +744,7 @@ int DrawHTFCandles()
          if(!HTFSynOHLC(tf, ot, op, hi, lo, cl))
          {
             if(i == 0) return -1;
+            skipped++;
             continue;
          }
       }
@@ -745,9 +752,11 @@ int DrawHTFCandles()
       {
          hi = iHigh(_Symbol, tf, i); lo = iLow(_Symbol, tf, i);
          op = iOpen(_Symbol, tf, i); cl = iClose(_Symbol, tf, i);
-         if(hi <= 0 || lo <= 0)
+         // P-COLD-09: op/cl join the guard - a 0 open/close drew a body to price 0.
+         if(hi <= 0 || lo <= 0 || op <= 0 || cl <= 0)
          {
             if(i == 0) return -1;
+            skipped++;
             continue;
          }
       }
@@ -759,6 +768,13 @@ int DrawHTFCandles()
          g_HTFLastFormO = op; g_HTFLastFormH = hi;
          g_HTFLastFormL = lo; g_HTFLastFormC = cl;
       }
+   }
+   if(skipped > 0)
+   {
+      // P-COLD-09: incomplete pass - no prune, no drawn-count claim, -1 so
+      // HTFEnsureDrawn retries instead of latching the TF.
+      g_HTFDrawnCount = 0;
+      return -1;
    }
    HTFDeleteIndices(count, s_prevCount);
    s_prevCount = count;

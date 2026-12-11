@@ -8424,6 +8424,39 @@ MUTATIONS = [
         "find": "   double hi = iHigh(Symbol(), tf, 0);",
         "replace": "   double hi = iHigh(Symbol(), tf, 1);",
         "expect": "the live range is not shift 0 of the column timeframe",
+    },
+    #--- P-COLD (2026-12-11) - COLD-ATTACH LATCHES. A restart attaches while
+    #--- time/history/DPI are still arriving; each inverse below puts one
+    #--- one-way latch back and must fail the regression register.
+    {
+        "id": "P-COLD-01",
+        "gate": "regression",
+        "rule": "the base-price system latches initialized only when a base resolved",
+        "what": "the latch is unconditional again - a Bid==0 cold attach resolves nothing and never retries",
+        "file": "Biotak/BasePrice_A.mqh",
+        "find": "g_systemInitialized = (g_basePriceCached > 0.0);",
+        "replace": "g_systemInitialized = true;   // MUTATION: unconditional latch",
+        "expect": "[FAIL] P-COLD",
+    },
+    {
+        "id": "P-COLD-02",
+        "gate": "regression",
+        "rule": "the 30-min base-price schedule advances only on a successful update",
+        "what": "a failed/minute-gated update advances the schedule 30 min again - one cold failure costs half an hour",
+        "file": "Biotak/EventHandlers_Calc.mqh",
+        "find": "s_nextBasePriceCheckServer = nowServerTs + 60;",
+        "replace": "s_nextBasePriceCheckServer = nowServerTs + 1800;   // MUTATION: schedule advances past failure",
+        "expect": "[FAIL] P-COLD",
+    },
+    {
+        "id": "P-COLD-05",
+        "gate": "regression",
+        "rule": "the primed CHART_CHANGE heals a fallback-sealed frame",
+        "what": "the first chart-change is primed to a no-op again - the +-2% fallback window keeps the cull all session",
+        "file": "Biotak/EventHandlers_Router.mqh",
+        "find": "viewportChanged = g_vpLastWasFallback;",
+        "replace": "viewportChanged = false;   // MUTATION: primed swallow",
+        "expect": "[FAIL] P-COLD",
     },]
 
 #--- the register's own entries, so "no mutation yet" is a NUMBER and not a feeling.

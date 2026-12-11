@@ -748,6 +748,12 @@ int OnInitHandler() {
     // it. The branch's own cost is one prefix test per foreign create, which is
     // exactly what the flag limits it to — our own objects never reach it.
     ChartSetInteger(0, CHART_EVENT_OBJECT_CREATE, true);
+    // P-COLD-14 (ported from the MT5 tree, P-ZB-15): the band-edge drag disc
+    // is a FIXED name no prefix sweep owns. A kill mid-drag saves it at the
+    // drag pixel; the next session restored it and nothing deleted it.
+    // At attach this instance has painted nothing, so any such disc is a
+    // ghost by construction. One delete, once per attach.
+    ObjectDelete(0, "BiotakZoneBandDot");
     // P-EXT-02 (2026-12-10, ported from the MT5 tree): A CHART PROPERTY WE TURN
     // OFF IS HANDED BACK. The ladder wants no grid, and the line below is how it
     // gets one - but a REMOVE never put the user's grid back, so the chart kept

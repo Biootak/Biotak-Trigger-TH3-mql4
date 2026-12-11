@@ -1360,6 +1360,7 @@ void UIRebuildForMetrics()
    //    so the ATR/TH columns and the trade-plan card must re-lay-out too.
    g_labelsRelayoutNeeded = true;
    RepaintForDiscreteAction();   // P-PERF-24's owner: a discrete event paints now
+   PnlDpiRebuildDone();          // P-COLD-13: the rebuild RAN - the debt is spent (the drag branch above leaves it owed)
 }
 
 #endif // BIOTAK_PANELS_ROUTE_MQH

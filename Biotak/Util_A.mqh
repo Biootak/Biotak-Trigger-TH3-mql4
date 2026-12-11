@@ -83,6 +83,13 @@
 #define PNL_DPI_PROBE_MS 2000   // P-UI-93: how often the display may be asked
 static int  s_pnlDpi        = 0;   // the LATEST measurement (PnlDpi's answer)
 static uint s_pnlDpiProbeMs = 0;   // the last time the terminal was asked
+// P-COLD-13 (both trees): a DPI change landing DURING a drag is deferred by
+// UIRebuildForMetrics - but the poll had already committed s_pnlDpi, so
+// every later poll answered "unchanged" and the rebuild was lost. The owed
+// flag survives until a rebuild actually runs.
+static bool s_pnlDpiRebuildOwed = false;
+bool PnlDpiRebuildOwed() { return s_pnlDpiRebuildOwed; }
+void PnlDpiRebuildDone() { s_pnlDpiRebuildOwed = false; }
 
 //--- the terminal's screen DPI as of RIGHT NOW. 96 = the DPI the design assumes.
 int PnlDpiRead()
@@ -110,6 +117,7 @@ bool PnlDpiPoll()
    int dpi = PnlDpiRead();
    if(dpi == PnlDpi()) return false;
    s_pnlDpi = dpi;
+   s_pnlDpiRebuildOwed = true;   // P-COLD-13: spent only by a rebuild that RUNS
    return true;
 }
 // ══════════════════════════════════════════════════════════════════════════

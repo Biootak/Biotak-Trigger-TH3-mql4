@@ -24,9 +24,26 @@ bool HTFHasKeys(const string pfx)
 //+------------------------------------------------------------------+
 //| Initialize HTF Candles                                           |
 //+------------------------------------------------------------------+
+// P-COLD-10 (both trees): foreign-ChartID sweep for the HTF family - the
+// menu got BiotakMenuGhostSweep for this class; HTF boxes restored from the
+// profile under a dead session's id were unreachable by every deleter.
+// One walk per attach; the live prefix is untouched by construction.
+void HTFForeignSweep()
+{
+   const int total = ObjectsTotal(0, -1, -1);
+   for(int i = total - 1; i >= 0; i--)
+   {
+      const string nm = ObjectName(0, i, -1, -1);
+      if(StringFind(nm, HTF_PREFIX_BASE) != 0) continue;
+      if(StringFind(nm, g_HTFPrefix) == 0) continue;
+      ObjectDelete(0, nm);
+   }
+}
+
 void InitializeHTFCandles()
 {
    g_HTFPrefix = HTF_PREFIX_BASE + IntegerToString(ChartID()) + "_";
+   HTFForeignSweep();   // P-COLD-10
    // P-HTF-AUDIT-4: publish the namespace to the F walks (VisibilityManager,
    // included BEFORE this module — it cannot call in here, and the Lite build
    // carries it without any HTF module). The value stays `g_HTFPrefix`; this

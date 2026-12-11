@@ -211,7 +211,13 @@ void LegPreviewClear()
 // a TF whose history is not loaded yet yields no ATR, and a box built on a guessed
 // one would carry that guess for the rest of its life (P-LM-07).
 #define LEG_MIGRATE_MAX 64
-void LegMeasureUpgradeLegacy()
+// P-COLD-15: returns the DEFERRED count. A cold attach whose owner-TF
+// history is unbuilt defers the untrusted families; the retry below (from
+// RefreshKitOnBar, 2 s gated) re-runs the pass once ATR reads trusted -
+// the pass is idempotent on already-normalised families.
+static bool s_legUpgradePending = false;
+static uint s_legUpgradeRetryMs = 0;
+int LegMeasureUpgradeLegacy()
 {
     // pass 1 — COLLECT FIRST, WRITE SECOND: the walk must not run while the family
     // it is walking is being created and deleted underneath it.
@@ -294,7 +300,23 @@ void LegMeasureUpgradeLegacy()
         Print("TH3: leg measures normalised (P-LM-04/06): boxed=", boxed,
               " re-inked=", reinked);
     if(deferred > 0)
+    {
+        s_legUpgradePending = true;   // P-COLD-15: retry from the kit pump
         Print("TH3: leg measure normalise deferred, no ATR yet (P-LM-07): ", deferred);
+    }
+    return deferred;
+}
+
+// P-COLD-15: the deferred pass's retry. One bool test while nothing is
+// owed; otherwise at most one re-walk per 2 s until every family reads
+// trusted (or forever on a dead series - the walk is the attach pass).
+void LegMeasureUpgradeRetry()
+{
+    if(!s_legUpgradePending) return;
+    uint now = GetTickCount();
+    if(s_legUpgradeRetryMs != 0 && now - s_legUpgradeRetryMs < 2000) return;
+    s_legUpgradeRetryMs = now;
+    if(LegMeasureUpgradeLegacy() <= 0) s_legUpgradePending = false;
 }
 
 bool LegMeasureSessionActive() { return g_legSess.active; }

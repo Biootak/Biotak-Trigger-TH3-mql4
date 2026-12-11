@@ -155,6 +155,10 @@ void DeleteAllIndicatorObjects(bool deepCleanup = false) {
     // so a remove-and-re-add deploy (the only deploy) leaves no orphan behind.
     ObjectDelete(0, "Biotak_FreeSym_Label");
     ObjectDelete(0, "Biotak_FreeMark_Label");
+    // P-COLD-14 (ported from the MT5 tree, P-ZB-14): the band handle is a
+    // fixed name, so no prefix sweep ever sees it - delete it with the
+    // other fixed names (the drag path re-creates it on demand).
+    ObjectDelete(0, "BiotakZoneBandDot");
 
     g_suppressDeleteEventsUntilMs = GetTickCount() + 250;
     g_suppressDeleteEvents = false;

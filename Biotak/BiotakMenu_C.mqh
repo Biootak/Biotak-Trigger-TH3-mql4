@@ -782,6 +782,7 @@ void CircHomesRefresh()
    // box is not measurable yet, and nothing ever re-derived it.
    if(GVHomeFracRead("STRIP", x, y))
       DrawStripHomeSet(x, y);
+   PnlHomesRefresh();   // P-COLD-16: panel places re-derive from their fractions on the same box change
 }
 
 static bool g_PnlForegroundWasOn = false;
