@@ -503,6 +503,14 @@ void OnChartEvent(const int id,
 //+------------------------------------------------------------------+
 void OnTimer()
 {
+    // P-COLD-17 (both trees): while a gesture owns the move stream, the
+    // deferrable timer nets (caption heal, HTF card cull) stand down - their
+    // 250 ms bodies queue the hand's moves behind them (measured on MT5:
+    // [TMRP] tot=129ms mid-drag while the leg handler itself averages 5-8ms).
+    // CoopPump stays (budget-sliced by design). First timer after the
+    // release pays everything owed.
+    const bool gestureLive = (LegMeasureViewOwned() || g_DragOwner != DRAG_NONE ||
+                              g_PnlDragItem >= 0 || g_OrbDragging);
     // P-UI-113-OFF (2026-09-23): no fast window — every tick is housekeeping.
 
     // P-TH3-REC-04 (2026-10-05): age out the recorder's one-second receipt. The
@@ -596,7 +604,7 @@ void OnTimer()
     // P-TH3-INFO-11 (2026-09-22): the caption heal net - the active family's
     // one question every 250 ms (reads-only while healthy; one TH3CAP line
     // per action). Full entry only: Lite owns no caption UI (P-BUILD-01).
-    TH3InfoCaptionHeal();
+    if(!gestureLive) TH3InfoCaptionHeal();   // P-COLD-17: deferred during a gesture
     // P-TH3-LEG-01c: no TH3LegRide — the leg's rings ride LegMeasureRideChart
     // above through the registry (foreign entries included).
 
@@ -604,7 +612,7 @@ void OnTimer()
     // draw) - zoom, resize and forming-candle drift converge here within one
     // tick of the 250 ms clock. Closed / HTF-off / nothing drawn: three bool
     // reads and out.
-    HTFCardCullRefresh();
+    if(!gestureLive) HTFCardCullRefresh();   // P-COLD-17: deferred during a gesture
 
     // P-TH3-PB-DRAG-LOCK (2026-09-22): the band's drag heartbeat - a stuck
     // terminal or an off-chart release leaves OBJECT_DRAG silent, and the

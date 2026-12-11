@@ -658,6 +658,11 @@ void LegMeasureSelectionRepaint(const string base)
 // re-swaps the handle icons and re-widths the line; a deselection undoes both.
 void LegMeasureRideChart()
 {
+    // P-COLD-17 (both trees): during a leg CARRY the drag itself places the
+    // rings every step - riding here too pays per-leg sync reads on the
+    // timer that shares the thread with the move stream. The release
+    // repaints the face (LegMeasurePressFlagOn), so nothing is lost.
+    if(s_legDragMode != 0) return;
     for(int i = 0; i < g_legCount; i++)
     {
         string ln = g_legBase[i] + "_Line";

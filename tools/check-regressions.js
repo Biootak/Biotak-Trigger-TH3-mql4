@@ -14381,6 +14381,10 @@ function main() {
       'panel places are never re-derived from their fractions on a real box (P-COLD-16)');
     has('Util_A.mqh', 's_pnlDpiRebuildOwed = true;',
       'a DPI rebuild deferred by a drag is consumed-and-lost again (P-COLD-13)');
+    has('TH3Tool_B.mqh', 'if(s_legDragMode != 0) return;',
+      'the leg ride runs during the carry again - per-leg sync reads on the timer that shares the thread with the move stream (P-COLD-17)');
+    if (!fs.readFileSync(path.join(ROOT, 'Biotak Trigger TH3.mq4'), 'utf8').includes('const bool gestureLive = (LegMeasureViewOwned()'))
+      broken.push('the timer nets no longer stand down during a live gesture - a 129ms timer body queues the hand\'s moves (P-COLD-17)');
     if (broken.length)
       failures.push('P-COLD: ' + broken.join('; ') + ' (BasePrice_A / EventHandlers_Calc / HistoricalDataFunctions / ATR_A / EventHandlers_Router / DynamicTradingDayDetector / Sessions_Draw / HTFCandles_Draw / BiotakMenu_C / Util_A) - a cold-start latch regressed');
     else
