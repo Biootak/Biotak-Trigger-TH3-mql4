@@ -174,7 +174,7 @@ bool CreateTHLabel(const string objectPrefix, const string timeframeName, const 
     double longStepPips = NormalizeDouble(thValuePips * LS_MULTIPLIER, 1);
     double midStepPips = NormalizeDouble((shortStepPips + longStepPips) / 2.0, 1);
     double target3x = MathFloor(thValuePips * 3.0);
-    double target5x = MathFloor(thValuePips * 5.0);
+    double target7x = MathFloor(thValuePips * 7.0);   // professor GPR row: [3, 7, 15] x Eng (was 5x, dumps 2026-12-12)
     double target15x = MathFloor(thValuePips * 15.0);
     
     string mainObjName = objectPrefix + "TH_" + timeframeName;
@@ -214,7 +214,7 @@ bool CreateTHLabel(const string objectPrefix, const string timeframeName, const 
 
     string mainText = StringFormat("%s: %.1f", GetBaseTimeframeName(timeframeName), thValuePips);
     string stepsText = StringFormat("(%.1f - %.1f - %.1f)", shortStepPips, midStepPips, longStepPips);
-    string targetsText = StringFormat("%.0f - %.0f - %.0f", target3x, target5x, target15x);
+    string targetsText = StringFormat("%.0f - %.0f - %.0f", target3x, target7x, target15x);
     
     // PERF: Only update text/color if changed (using Cache)
     string cachedText;
@@ -446,7 +446,7 @@ void DisplayFractalTHs(const string objectPrefix, const double dailyPriceForTH, 
         color labelColor = FRACTAL_COLORS[i];
         string mainText = inpShowTimeframeInLabels ? StringFormat("%s: %.1f", GetBaseTimeframeName(timeframeName), thPips10) : DoubleToString(thPips10, 1);
         string stepsText = StringFormat("(%.1f - %.1f - %.1f)", thPips10 * 1.5, thPips10 * 1.75, thPips10 * 2.0);
-        string targetsText = StringFormat("%.0f - %.0f - %.0f", MathFloor(thPips10 * 3.0), MathFloor(thPips10 * 5.0), MathFloor(thPips10 * 15.0));
+        string targetsText = StringFormat("%.0f - %.0f - %.0f", MathFloor(thPips10 * 3.0), MathFloor(thPips10 * 7.0), MathFloor(thPips10 * 15.0));
         int labelWidth = GetLabelBlockWidth(mainText, stepsText, targetsText, inpShowTHTargets, inpShowTHSteps);
 
         if(isVerticalLayout) {
@@ -559,7 +559,7 @@ void DisplayStandardTHs(const string objectPrefix, const double dailyPriceForTH,
         color labelColor = STANDARD_COLORS[i];
         string mainText = inpShowTimeframeInLabels ? StringFormat("%s: %.1f", timeframeName, thPips10) : DoubleToString(thPips10, 1);
         string stepsText = StringFormat("(%.1f - %.1f - %.1f)", thPips10 * 1.5, thPips10 * 1.75, thPips10 * 2.0);
-        string targetsText = StringFormat("%.0f - %.0f - %.0f", MathFloor(thPips10 * 3.0), MathFloor(thPips10 * 5.0), MathFloor(thPips10 * 15.0));
+        string targetsText = StringFormat("%.0f - %.0f - %.0f", MathFloor(thPips10 * 3.0), MathFloor(thPips10 * 7.0), MathFloor(thPips10 * 15.0));
         int labelWidth = GetLabelBlockWidth(mainText, stepsText, targetsText, inpShowTHTargets, inpShowTHSteps);
 
         if(isVerticalLayout) {
