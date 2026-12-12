@@ -1038,6 +1038,10 @@ void OnABCDMouseEvent(int id, long lparam, double dparam, string sparam) {
         // fails off the anchor), and CHARTEVENT_OBJECT_DRAG stops firing too.
         // The first MOUSE_MOVE with no button-down ends the gesture.
         if(s_bandDragLockHeld && !leftButtonDown) {
+            // P-TH3-BAND-17: settle here only when the OBJECT_DRAG stream has
+            // gone quiet (>300 ms), so a stray no-button move mid-drag can
+            // never settle early and cancel the resize. Heartbeat backstops.
+            if(GetTickCount() - s_bandDragMs > 300) TH3BaseBandDragSettleCommit();
             s_bandDragLockHeld = false;
             s_bandDragLive = false;
             s_bandDragName = "";

@@ -471,18 +471,12 @@ void TH3BaseEditorOnDrag()
     }
     double a = ObjectGetDouble(0, TH3_BASE_EDITOR, OBJPROP_PRICE, 0);
     double b = ObjectGetDouble(0, TH3_BASE_EDITOR, OBJPROP_PRICE, 1);
-    // P-TH3-BAND-09 (2026-11-20): THE MAGNET SETTLES HERE, because THIS event is
-    // the mouse-UP (P-TH3-BAND-07, measured) — the one moment the native drag is
-    // finished and the band can be written without cancelling it. It names the
-    // edge from the press snapshot, so a whole-body move is never bent. Placed
-    // BEFORE the ladder render: the rungs must read the SETTLED anchors, not the
-    // pixels the hand let go of.
-    bool magnetSettled = TH3BaseBandMagnetSettle();
-    if(magnetSettled)
-    {
-        a = ObjectGetDouble(0, TH3_BASE_EDITOR, OBJPROP_PRICE, 0);
-        b = ObjectGetDouble(0, TH3_BASE_EDITOR, OBJPROP_PRICE, 1);
-    }
+    // P-TH3-BAND-17 (MT4 port, 2026-12-12): NO SETTLE HERE. Measured on MT4
+    // too: OBJECT_DRAG fires DURING the resize (the lock comment above), and
+    // the settle writes the band via TH3BaseEditorShow - writing the object
+    // the terminal is dragging cancels that drag, so the moved edge snapped
+    // back to its press OHLC. TH3BaseBandDragSettleCommit runs the settle at
+    // the release funnels instead, when the band is writable again.
     // P-TH3-BAND-04: the ladder follows the LIVE anchors, before the dust gate
     // below — a half-pip resize is still a resize, and the render reads the band
     // itself (its own memo keeps a still frame at zero writes).
@@ -493,9 +487,33 @@ void TH3BaseEditorOnDrag()
     if(bpips <= 0) return;
     // A magnet that moved an anchor OWES the number even through the dust gate:
     // the box now wears an OHLC the saved pips do not describe.
-    if(!magnetSettled && MathAbs(bpips - g_th3BaseRangePips) < 0.5) return;   // dust
+    if(MathAbs(bpips - g_th3BaseRangePips) < 0.5) return;   // dust (magnet number commits on release, BAND-17)
     g_th3BaseRangePips = bpips;
     RuntimeSettingsSaveOverridesThrottled();   // OV_PBP now
+    UpdateAllTH3Objects();
+}
+
+// P-TH3-BAND-17 (MT4 port, 2026-12-12) — THE SETTLE RIDES THE RELEASE.
+// Port of MT5 9a9d72c: runs the press-snapshot magnet settle (which writes
+// the band, so it is only legal once the native drag is over) and commits
+// its number: the settled anchors owe BASE PIPS + a re-step. No snapshot
+// armed (no press edge on this gesture) = one compare and out. MT4 differs
+// from the MT5 twin in one tail call: there is no SeedAnchors step here —
+// TH3BaseLadderRender reads the band itself.
+void TH3BaseBandDragSettleCommit()
+{
+    if(!s_bandPressSnap) return;
+    if(!TH3BaseBandMagnetSettle()) return;   // consumes the snapshot either way
+    if(ObjectFind(0, TH3_BASE_EDITOR) < 0) return;
+    double a = ObjectGetDouble(0, TH3_BASE_EDITOR, OBJPROP_PRICE, 0);
+    double b = ObjectGetDouble(0, TH3_BASE_EDITOR, OBJPROP_PRICE, 1);
+    double pip = GetCachedPipSize();
+    if(pip <= 0) pip = Point;
+    double bpips = TH3BasePipsFromPrices(a, b, pip);
+    if(bpips <= 0) return;
+    g_th3BaseRangePips = bpips;              // the magnet owes the number, dust or not
+    RuntimeSettingsSaveOverridesThrottled();
+    TH3BaseLadderRender();
     UpdateAllTH3Objects();
 }
 
@@ -508,6 +526,7 @@ void TH3BaseEditorOnDrag()
 void TH3BaseBandDragViewRelease()
 {
     if(!s_bandDragLockHeld) return;
+    TH3BaseBandDragSettleCommit();   // P-TH3-BAND-17: settle on the release, never mid-drag
     s_bandDragLockHeld = false;
     s_bandDragLive = false;
     s_bandDragName = "";
@@ -560,6 +579,7 @@ void TH3BaseEditorOnDelete()
     // P-TH3-PB-DRAG-LOCK: the band is gone, so any in-flight drag is too —
     // hand the view back the moment we see its absence, or the lock leaks
     // until the 250 ms reconcile runs.
+    s_bandPressSnap = false;   // P-TH3-BAND-17: no band, no settle owed
     if(s_bandDragLockHeld) {
         s_bandDragLockHeld = false;
         s_bandDragLive = false;
@@ -583,11 +603,20 @@ void TH3BaseEditorOnDelete()
 // only thing that can heal it. Called from OnTimer (Full entry only).
 void TH3BaseBandDragHeartbeat()
 {
-    if(!s_bandDragLockHeld) return;
+    // P-TH3-BAND-17: the settle net outlives the lock - if the button-up
+    // branch already handed the view back, a quiet OBJECT_DRAG stream for
+    // 1.5 s still owes the owed settle (writing the band is safe by then).
+    if(!s_bandDragLockHeld)
+    {
+        if(s_bandPressSnap && GetTickCount() - s_bandDragMs > 1500)
+            TH3BaseBandDragSettleCommit();
+        return;
+    }
     uint nowMs = GetTickCount();
     // 1.5 s of idle = dead drag. The custom-price and step-1 heals use the
     // same window (P-UI-98e / P-UI-98k precedent).
     if(nowMs - s_bandDragMs > 1500) {
+        TH3BaseBandDragSettleCommit();   // P-TH3-BAND-17: the idle net is a release too
         s_bandDragLockHeld = false;
         s_bandDragLive = false;
         s_bandDragName = "";
