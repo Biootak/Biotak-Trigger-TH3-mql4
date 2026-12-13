@@ -898,21 +898,24 @@ void CalculateATRBatchWilders(double &results[], const ENUM_TIMEFRAMES tf) {
 //| Wilder smoothing — with the original's quirk: the newest window   |
 //| bar uses its OWN close as prev-close (no gap term on bar 0).      |
 //| Used for M1–D1 (matches his strip within ~5% live).               |
-//| W1/MN OVERRIDES (single-sample calibration 2026-09-10, pending    |
-//| multi-day proof — do NOT remove or "simplify" without fresh       |
-//| same-minute pairs): W1 = iATR(W1,55,1) (-3%), MN1 = iATR(MN1,30,1)|
-//| (+0.7% on exact same windows). Rationale: short-period Wilders    |
-//| are history-robust (seed ~e^-10..e^-21 ≈ 0), so these reproduce   |
-//| on ANY terminal sharing recent bars — unlike long-leg composites  |
-//| whose seed lottery swings ±30% with history depth (the rejected   |
-//| MN→SMA-55 branch died exactly there: -16% on identical windows).  |
+//| W1/MN OVERRIDES (date-cut fit 2026-12-12, tools/research/             |
+//| w1_mn_find.js - 4 clean same-window pairs + the Sep-10 exact pair;    |
+//| do NOT refit without fresh same-minute pairs): W1 = iATR(W1,46,1)    |
+//| (mean |err| 2.2%, max 4.4% - was 55: 3.3%/5.5%), MN1 = TrexSMALeg     |
+//| (MN1,43,1), an SMA-of-TR single leg (mean 1.8%, max 2.7% on the fit   |
+//| set; -4.1% on the Sep-10 pair where Wilder-30 was +0.7%, but max-err  |
+//| across all five pairs still wins: 4.1% vs 7.0%). Rationale: single-   |
+//| period legs reproduce on ANY terminal sharing recent bars - unlike   |
+//| long-leg composites whose seed lottery swings +/-30% with history    |
+//| depth (the rejected MN->SMA-55 branch died exactly there: -16% on    |
+//| identical windows; SMA-43 sees only the last 43 TRs, seed-free).     |
 //| Results slot [0]; the caller's dynamic denominator reduces to it. |
 //| TradePlanEngTrue FEEDS OFF this composite (R-ENGPARITY,           |
 //| 2026-09-10: Eng(TF) = composite(TF)/TRADEPLAN_ENG_DIVISOR). The   |
 //| old single-iATR Eng path is deleted (R-ENGONE, user decision).    |
 //+------------------------------------------------------------------+
-#define TREX_W1_PERIOD 55
-#define TREX_MN_PERIOD 30
+#define TREX_W1_PERIOD 46
+#define TREX_MN_PERIOD 43
 // P-PERF-05 (2026-09-12): THE COMPOSITE NO LONGER READS THE SERIES BAR BY BAR.
 //
 // The live MT4 log names this path twice: every `[W][PERF] chart event id=9`
@@ -1093,8 +1096,8 @@ void CalculateATRBatchTrex(double &results[], const ENUM_TIMEFRAMES tf,
     if(tf == PERIOD_MN1)
     {
         if(nb <= TREX_MN_PERIOD + sh) return;
-        double v = iATR(Symbol(), tf, TREX_MN_PERIOD, sh);
-        results[0] = (v != EMPTY_VALUE && v > 0.0) ? v : 0.0;
+        double v = TrexSMALeg(tf, TREX_MN_PERIOD, sh);   // MN override is SMA-of-TR (w1_mn_find.js), not Wilder
+        results[0] = (v > 0.0) ? v : 0.0;
         return;
     }
     if(tf == PERIOD_W1)
