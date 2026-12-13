@@ -222,11 +222,19 @@ double CompositeTR(const int tfMin)
       double m = iATR(Symbol(), tf, 30, 1);
       return (m == EMPTY_VALUE || m <= 0.0) ? 0.0 : m;
    }
-   if(tfMin == 10080)   // W1 override: iATR(W1,46,1) (was 55)
+   if(tfMin == 10080)   // W1 formula: 5-leg SMA composite, no 264 leg (w1mn_formula_search.js)
    {
-      if(nb <= 47) return 0.0;
-      double w = iATR(Symbol(), tf, 46, 1);
-      return (w == EMPTY_VALUE || w <= 0.0) ? 0.0 : w;
+      double sum5 = 0.0;
+      int    tw5  = 0;
+      for(int i = 0; i < 5; i++)
+      {
+         if(nb <= g_legPeriod[i] + 1) continue;
+         double v = SmaLeg(tfMin, g_legPeriod[i]);
+         if(v <= 0.0) continue;
+         sum5 += v * g_legWeight[i];
+         tw5  += g_legWeight[i];
+      }
+      return (tw5 > 0) ? sum5 / (double)tw5 : 0.0;
    }
 
    // per-TF blend mirror (trex_allfit.js): M5/M15 geometric, H4 drops the 264 leg

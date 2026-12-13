@@ -900,8 +900,9 @@ void CalculateATRBatchWilders(double &results[], const ENUM_TIMEFRAMES tf) {
 //| Used for M1–D1 (matches his strip within ~5% live).               |
 //| W1/MN OVERRIDES (date-cut fit 2026-12-12, tools/research/             |
 //| w1_mn_find.js - 4 clean same-window pairs + the Sep-10 exact pair;    |
-//| do NOT refit without fresh same-minute pairs): W1 = iATR(W1,46,1)    |
-//| (mean |err| 2.2%, max 4.4% - was 55: 3.3%/5.5%), MN1 = iATR(MN1,30,1)    |
+//| do NOT refit without fresh same-minute pairs): W1 = 5-leg SMA       |
+//| composite (no 264 leg; mean 1.1% max 1.8% on 4 clean pairs, BRENT    |
+//| live pair -0.4% - w1mn_formula_search.js), MN1 = iATR(MN1,30,1)    |
 //| (Wilder single leg again: across ALL five pairs incl. BRENT Dec-11    |
 //| (wil30 -4.5% vs SMA43 -15.9% same-anchor) its max-err 7.0% beats      |
 //| SMA43 15.9%; SMA43 won the 4-pair EUR/NZD/XAU fit - see w1_mn_find.js |
@@ -915,7 +916,6 @@ void CalculateATRBatchWilders(double &results[], const ENUM_TIMEFRAMES tf) {
 //| 2026-09-10: Eng(TF) = composite(TF)/TRADEPLAN_ENG_DIVISOR). The   |
 //| old single-iATR Eng path is deleted (R-ENGONE, user decision).    |
 //+------------------------------------------------------------------+
-#define TREX_W1_PERIOD 46
 #define TREX_MN_PERIOD 30
 // P-PERF-05 (2026-09-12): THE COMPOSITE NO LONGER READS THE SERIES BAR BY BAR.
 //
@@ -1103,9 +1103,14 @@ void CalculateATRBatchTrex(double &results[], const ENUM_TIMEFRAMES tf,
     }
     if(tf == PERIOD_W1)
     {
-        if(nb <= TREX_W1_PERIOD + sh) return;
-        double w = iATR(Symbol(), tf, TREX_W1_PERIOD, sh);
-        results[0] = (w != EMPTY_VALUE && w > 0.0) ? w : 0.0;
+        // W1 formula (w1mn_formula_search.js): 5-leg SMA composite WITHOUT the
+        // 264 leg - mean 1.1% max 1.8% on the four clean pairs, -0.4% on the
+        // BRENT live pair. Slot 5 stays 0; the composite skips it (same shape
+        // as the H4 drop-264 rule).
+        int p5[] = {ATR_PERIOD_1, ATR_PERIOD_2, ATR_PERIOD_3, ATR_PERIOD_4, ATR_PERIOD_5};
+        double legs5[];
+        TrexSMALegsBatch(tf, p5, legs5, sh);
+        for(int i = 0; i < ArraySize(legs5) && i < 5; i++) results[i] = legs5[i];
         return;
     }
 
