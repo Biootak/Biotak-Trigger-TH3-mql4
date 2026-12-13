@@ -901,21 +901,22 @@ void CalculateATRBatchWilders(double &results[], const ENUM_TIMEFRAMES tf) {
 //| W1/MN OVERRIDES (date-cut fit 2026-12-12, tools/research/             |
 //| w1_mn_find.js - 4 clean same-window pairs + the Sep-10 exact pair;    |
 //| do NOT refit without fresh same-minute pairs): W1 = iATR(W1,46,1)    |
-//| (mean |err| 2.2%, max 4.4% - was 55: 3.3%/5.5%), MN1 = TrexSMALeg     |
-//| (MN1,43,1), an SMA-of-TR single leg (mean 1.8%, max 2.7% on the fit   |
-//| set; -4.1% on the Sep-10 pair where Wilder-30 was +0.7%, but max-err  |
-//| across all five pairs still wins: 4.1% vs 7.0%). Rationale: single-   |
+//| (mean |err| 2.2%, max 4.4% - was 55: 3.3%/5.5%), MN1 = iATR(MN1,30,1)    |
+//| (Wilder single leg again: across ALL five pairs incl. BRENT Dec-11    |
+//| (wil30 -4.5% vs SMA43 -15.9% same-anchor) its max-err 7.0% beats      |
+//| SMA43 15.9%; SMA43 won the 4-pair EUR/NZD/XAU fit - see w1_mn_find.js |
+//| + trex_reality_check.js. Rationale: single-                           |
 //| period legs reproduce on ANY terminal sharing recent bars - unlike   |
 //| long-leg composites whose seed lottery swings +/-30% with history    |
 //| depth (the rejected MN->SMA-55 branch died exactly there: -16% on    |
-//| identical windows; SMA-43 sees only the last 43 TRs, seed-free).     |
+//| identical windows; short Wilder periods are seed-robust).          |
 //| Results slot [0]; the caller's dynamic denominator reduces to it. |
 //| TradePlanEngTrue FEEDS OFF this composite (R-ENGPARITY,           |
 //| 2026-09-10: Eng(TF) = composite(TF)/TRADEPLAN_ENG_DIVISOR). The   |
 //| old single-iATR Eng path is deleted (R-ENGONE, user decision).    |
 //+------------------------------------------------------------------+
 #define TREX_W1_PERIOD 46
-#define TREX_MN_PERIOD 43
+#define TREX_MN_PERIOD 30
 // P-PERF-05 (2026-09-12): THE COMPOSITE NO LONGER READS THE SERIES BAR BY BAR.
 //
 // The live MT4 log names this path twice: every `[W][PERF] chart event id=9`
@@ -1096,8 +1097,8 @@ void CalculateATRBatchTrex(double &results[], const ENUM_TIMEFRAMES tf,
     if(tf == PERIOD_MN1)
     {
         if(nb <= TREX_MN_PERIOD + sh) return;
-        double v = TrexSMALeg(tf, TREX_MN_PERIOD, sh);   // MN override is SMA-of-TR (w1_mn_find.js), not Wilder
-        results[0] = (v > 0.0) ? v : 0.0;
+        double v = iATR(Symbol(), tf, TREX_MN_PERIOD, sh);
+        results[0] = (v != EMPTY_VALUE && v > 0.0) ? v : 0.0;
         return;
     }
     if(tf == PERIOD_W1)

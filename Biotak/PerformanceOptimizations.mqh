@@ -178,6 +178,9 @@ double GetCachedPipSize() {
         // For XAUUSD: Point=0.01, Pip should be 0.1 (10 points)
         if(StringFind(symbol, "XAU") >= 0 || StringFind(symbol, "GOLD") >= 0 ||
            StringFind(symbol, "XAG") >= 0 || StringFind(symbol, "SILVER") >= 0 ||
+           StringFind(symbol, "PLATINUM") >= 0 || StringFind(symbol, "PALLADIUM") >= 0 ||
+           StringFind(symbol, "COPPER") >= 0 || StringFind(symbol, "XPT") >= 0 ||
+           StringFind(symbol, "XPD") >= 0 || StringFind(symbol, "XCU") >= 0 ||
            StringFind(symbol, "BRENT") >= 0 || StringFind(symbol, "WTI") >= 0) {
             g_cachedPipSize = p * 10.0;  // 1 pip = 10 points for metals and oil (BRENT/WTI: professor's unit, measured 2026-12-13)
         }

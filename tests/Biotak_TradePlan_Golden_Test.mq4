@@ -216,11 +216,11 @@ double CompositeTR(const int tfMin)
    int nb = iBars(Symbol(), tf);
    if(nb <= 10) return 0.0;
 
-   if(tfMin == 43200)   // MN override: SMA-of-TR leg 43 (w1_mn_find.js; was iATR(MN,30,1))
+   if(tfMin == 43200)   // MN override: iATR(MN,30,1) (Wilder; SMA43 reverted - BRENT minimax, trex_reality_check.js)
    {
-      if(nb <= 44) return 0.0;
-      double m = SmaLeg(tfMin, 43);
-      return (m <= 0.0) ? 0.0 : m;
+      if(nb <= 31) return 0.0;
+      double m = iATR(Symbol(), tf, 30, 1);
+      return (m == EMPTY_VALUE || m <= 0.0) ? 0.0 : m;
    }
    if(tfMin == 10080)   // W1 override: iATR(W1,46,1) (was 55)
    {
