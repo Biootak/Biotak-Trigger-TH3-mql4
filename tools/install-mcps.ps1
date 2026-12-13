@@ -114,10 +114,22 @@ rules:
     message: "Delete tools are disabled by policy. Ask the user to do the deletion manually."
 '@ | Set-Content "$GuardDir\policy.yaml" -Encoding UTF8
 
+  # Gate the rewire on a live handshake: guardrails' .NET client cannot negotiate
+  # the 2026-07-28 protocol windows-mcp serves (measured 2026-12-13, incl. pin 0.8.8).
+  # If list-upstream fails, windows-mcp stays direct and the proxy is left ready to wire.
+  $env:GUARDRAILS_SERVERS = "$GuardDir\servers.yaml"
+  $env:GUARDRAILS_POLICY  = "$GuardDir\policy.yaml"
+  & $GuardExe list-upstream *> $null
+  $guardHandshake = ($LASTEXITCODE -eq 0)
+  Remove-Item Env:GUARDRAILS_SERVERS, Env:GUARDRAILS_POLICY -ErrorAction SilentlyContinue
+  if (-not $guardHandshake) {
+    Write-Host "[guardrails] downstream handshake failed (protocol) - windows-mcp stays DIRECT; proxy built and ready at $GuardExe"
+  }
+
   # rewire: windows-mcp entry -> guardrails proxy (downstream defined in servers.yaml)
   $raw = Read-Cfg
   $esc = [regex]::Escape($GuardExe)
-  if ($raw -notmatch $esc) {
+  if ($guardHandshake -and $raw -notmatch $esc) {
     $newBlock = @"
 "windows-mcp": {
         "type": "local",
@@ -130,9 +142,14 @@ rules:
         }
       }
 "@
-    $raw = $raw -replace '"windows-mcp"\s*:\s*\{.*?\}\s*(?=[,}])', $newBlock.TrimEnd()
+    # (?s): the entry spans lines; without dotall the pattern silently matches nothing.
+    $raw = $raw -replace '(?s)"windows-mcp"\s*:\s*\{.*?\}\s*(?=[,}])', $newBlock.TrimEnd()
     Set-Content $Cfg -Value $raw -Encoding UTF8 -NoNewline
-    Write-Host "[guardrails] windows-mcp now runs behind the proxy (policy: $GuardDir\policy.yaml)"
+    if ((Read-Cfg) -match [regex]::Escape($GuardExe)) {
+      Write-Host "[guardrails] windows-mcp now runs behind the proxy (policy: $GuardDir\policy.yaml)"
+    } else {
+      Write-Host "[guardrails] WARNING: rewire did not apply - windows-mcp is still direct. Check the config block shape."
+    }
   }
 }
 
