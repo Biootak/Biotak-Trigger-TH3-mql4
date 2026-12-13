@@ -172,44 +172,16 @@ double GetCachedPipSize() {
     double p = GetCachedPoint();
     string symbol = GetCachedSymbol();
     
-    // Detect asset type and calculate appropriate pip size
-    if(d == 2) {
-        // Gold, Silver, or 2-digit instruments
-        // For XAUUSD: Point=0.01, Pip should be 0.1 (10 points)
-        if(StringFind(symbol, "XAU") >= 0 || StringFind(symbol, "GOLD") >= 0 ||
-           StringFind(symbol, "XAG") >= 0 || StringFind(symbol, "SILVER") >= 0 ||
-           StringFind(symbol, "PLATINUM") >= 0 || StringFind(symbol, "PALLADIUM") >= 0 ||
-           StringFind(symbol, "COPPER") >= 0 || StringFind(symbol, "XPT") >= 0 ||
-           StringFind(symbol, "XPD") >= 0 || StringFind(symbol, "XCU") >= 0 ||
-           StringFind(symbol, "BRENT") >= 0 || StringFind(symbol, "WTI") >= 0) {
-            g_cachedPipSize = p * 10.0;  // 1 pip = 10 points for metals and oil (BRENT/WTI: professor's unit, measured 2026-12-13)
-        }
-        else {
-            g_cachedPipSize = p;  // Standard 2-digit instrument
-        }
-    }
-    else if(d == 3) {
-        // JPY pairs or 3-digit instruments
-        // Point=0.001, Pip=0.01 (10 points)
+    // Universal pip rule (2026-12-13): 1 pip = 10 points, except 4-digit
+    // forex where 1 pip = 1 point. No symbol-name exceptions: the pip comes
+    // from the symbol own Digits/Point, so exotics, indices and crypto take
+    // the same rule as majors with nothing to maintain per symbol.
+    // (Digits 5 -> 0.0001, 3 -> 0.01 JPY-style, 2 -> 0.1 metals/oil/indices,
+    // 1 -> 10 points; the professor measured units match this rule.)
+    if(d == 4) {
+        g_cachedPipSize = p;  // 4-digit forex: 1 pip = 1 point
+    } else {
         g_cachedPipSize = p * 10.0;
-    }
-    else if(d == 5) {
-        // Standard 5-digit forex pairs
-        // Point=0.00001, Pip=0.0001 (10 points)
-        g_cachedPipSize = p * 10.0;
-    }
-    else if(d == 4) {
-        // 4-digit forex pairs
-        // Point=0.0001, Pip=0.0001 (1 point)
-        g_cachedPipSize = p;
-    }
-    else if(d == 1) {
-        // 1-digit instruments (rare, but possible)
-        g_cachedPipSize = p * 10.0;
-    }
-    else {
-        // Fallback for unknown digits
-        g_cachedPipSize = p;
     }
     
     // P-UI-57: THE ZERO-DIVIDE FENCE, AT THE OWNER INSTEAD OF AT ~30 CALL SITES.
