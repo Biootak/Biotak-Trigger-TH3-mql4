@@ -49,6 +49,8 @@
 string s_th3BxlKey = "";   // the render's memo: geometry + span + ink, "" = nothing on the chart
 string s_th3BxlInk = "";   // P-TH3-BAND-07: the ink half alone — unchanged ink skips six writes per rung
 bool   s_blTextsClear = false;
+double s_th3BxlTxtBox = -1.0;   // P-TH3-BAND-19: box the LEVELTEXTs were written for (-1 = none)
+string s_th3BxlCapTxt = "";     // P-TH3-BAND-19: caption text already on the object
 // P-TH3-BAND-07: the band's own anchors as the last pass READ them. The move
 // stream asks this pair of the memo, never the memo itself: a held move must cost
 // four property reads and four compares, not two DoubleToString/TimeToString
@@ -181,6 +183,7 @@ void TH3BaseLadderSweep()
    s_th3BxlT1 = 0; s_th3BxlT2 = 0;         // ...and the probe has no anchors to compare
    s_th3BxlP1 = 0.0; s_th3BxlP2 = 0.0;
    s_blTextsClear = false;
+   s_th3BxlTxtBox = -1.0; s_th3BxlCapTxt = "";   // P-TH3-BAND-19: a rebuilt family rewrites its texts
 }
 
 void TH3BaseLadderRender()
@@ -244,6 +247,10 @@ void TH3BaseLadderRender()
    color rowInk   = TH3InkForChart((inpTH3ZoneColor == clrNONE) ? inpTH3Color : inpTH3ZoneColor);
    int   rungN = 0, bandN = 0;   // the witness' own count: what this pass really put on the chart
 
+   // P-TH3-BAND-19: LEVELTEXT depends only on box/step — a body MOVE (box
+   // unchanged) skips 18 read-backs a step; a resize re-arms the writes.
+   bool  txtSkip = (box == s_th3BxlTxtBox);
+
    bool  labelsVisible = TH3LabelsVisible();
    if(labelsVisible)
       s_blTextsClear = false;
@@ -258,6 +265,7 @@ void TH3BaseLadderRender()
             ObjectSetString(0, labelRung, OBJPROP_LEVELTEXT, 0, "");
       }
       s_blTextsClear = true;
+      s_th3BxlTxtBox = -1.0;   // P-TH3-BAND-19: cleared texts must be rewritten when labels return
    }
 
    for(int k = -TH3_BXL_SIDE; k <= TH3_BXL_SIDE; k++)
@@ -296,7 +304,7 @@ void TH3BaseLadderRender()
          CreateZone(req);                        // the level family's own band (one ratio, one painter)
          bandN++;
       }
-      else
+      else if(!inkSame)   // P-TH3-BAND-19: swept on the ink-changing pass; same-ink passes cannot recreate it
       {
          // An older build banded every rung: the mid rung sweeps its own
          // family, so the chart matches the law and not the previous frame.
@@ -343,7 +351,7 @@ void TH3BaseLadderRender()
          ObjectSetInteger(0, ln, OBJPROP_STYLE, rungStyle);
          ObjectSetInteger(0, ln, OBJPROP_LEVELSTYLE, rungStyle);
       }
-      if(labelsVisible)
+      if(labelsVisible && !txtSkip)
       {
          if(ObjectGetString(0, ln, OBJPROP_LEVELTEXT, 0) != txt)
             ObjectSetString(0, ln, OBJPROP_LEVELTEXT, 0, txt);
@@ -356,6 +364,7 @@ void TH3BaseLadderRender()
    if(!g_showTH3BaseLabel)
    {
       ObjectDelete(0, lab);
+      s_th3BxlCapTxt = "";   // P-TH3-BAND-19: a reborn caption rewrites its text
    }
    else
    {
@@ -368,20 +377,25 @@ void TH3BaseLadderRender()
             ObjectSetInteger(0, lab, OBJPROP_COLOR, lineInk);
             ObjectSetInteger(0, lab, OBJPROP_FONTSIZE, 8);
             ObjectSetInteger(0, lab, OBJPROP_SELECTABLE, false);
+            ObjectSetInteger(0, lab, OBJPROP_ANCHOR, ANCHOR_LEFT_LOWER);   // P-TH3-BAND-19: once, at birth
          }
       }
       else
          ObjectMove(0, lab, 0, tBR, top);
       if(labHere)
       {
-         ObjectSetInteger(0, lab, OBJPROP_ANCHOR, ANCHOR_LEFT_LOWER);
-         ObjectSetString(0, lab, OBJPROP_TEXT,
-                         StringFormat("P=%.1fp  S=%.1fp", box / pip, step / pip));
+         string capTxt = StringFormat("P=%.1fp  S=%.1fp", box / pip, step / pip);
+         if(capTxt != s_th3BxlCapTxt)   // P-TH3-BAND-19: a body MOVE keeps P/S — no rewrite
+         {
+            ObjectSetString(0, lab, OBJPROP_TEXT, capTxt);
+            s_th3BxlCapTxt = capTxt;
+         }
       }
    }
 
    s_th3BxlKey = key;
    s_th3BxlInk = ink;      // P-TH3-BAND-07: the ink this family now wears
+   if(labelsVisible) s_th3BxlTxtBox = box;   // P-TH3-BAND-19: texts now wear this box
 #ifndef BUILD_LITE
    // The witness is the FLUSHED channel (P-LOG-3), and it is emitted once per
    // CHANGED frame - a still frame returns above and pays nothing for it. It

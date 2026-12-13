@@ -13852,6 +13852,23 @@ function main() {
     const sp = linesOf(path.join(BIOTAK, 'BiotakPanels_PalSpec.mqh'));
     if (!sp || !sp.map(stripComment).join('\n').includes('PnlSpecAdd(5, PNL_K_LEGACY, 10, 1, "crosshair");'))
       broken.push('the card spec lost row 10 - the MAGNET row is not laid out');
+    // P-TH3-BAND-19 (2026-12-13): a held body MOVE pays no text read-backs —
+    // LEVELTEXTs and the caption are functions of the box alone, and the
+    // mid-band sweep rides the ink-changing pass only.
+    const bl = linesOf(path.join(BIOTAK, 'TH3Tool_BandLadder.mqh'));
+    if (!bl) {
+      broken.push('Biotak/TH3Tool_BandLadder.mqh is missing');
+    } else {
+      const bt = bl.map(stripComment).join('\n');
+      if (!bt.includes('bool  txtSkip = (box == s_th3BxlTxtBox);'))
+        broken.push('the ladder lost the LEVELTEXT skip - a body move reads back 18 texts a step again (P-TH3-BAND-19)');
+      if (!bt.includes('if(labelsVisible && !txtSkip)'))
+        broken.push('the rung text write is no longer gated by txtSkip (P-TH3-BAND-19)');
+      if (!bt.includes('else if(!inkSame)'))
+        broken.push('the mid-band sweep runs on every pass again - 8 finds a step for a band that cannot exist (P-TH3-BAND-19)');
+      if (!bt.includes('if(capTxt != s_th3BxlCapTxt)'))
+        broken.push('the caption text is rewritten every pass again (P-TH3-BAND-19)');
+    }
     // ONE OWNER: a second magnet switch would let the two surfaces disagree.
     for (const f of fs.readdirSync(BIOTAK).filter((n) => n.endsWith('.mqh'))) {
       const src = fs.readFileSync(path.join(BIOTAK, f), 'utf8');
