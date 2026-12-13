@@ -9553,6 +9553,13 @@ function main() {
       broken.push('the ABCD dispatcher is commented - the leg meter (P-LM-17) and the caption delete (P-TH3-DEL4) ride it and would go dark');
     if (!live(router, /LegMeasureToggle\(\)/).length)
       broken.push('the leg meter\'s P key is gone - the user kept it («فقط ABCD، لگ‌متر بماند»)');
+    // P-BASEMARK-02 (2026-12-13): both click tails flush AFTER the icon write
+    // for the two momentary arms whose owners never flush — without it the
+    // light waits for the next tick's frame («روشن شدنش طول میکشه»).
+    if (!live(menuD, /if\(feat == CIR_BASEMARK \|\| feat == CIR_LEG\) RepaintForDiscreteAction\(\);/).length)
+      broken.push('the ring tail lost the basemark/leg flush - the Step (B) light waits for a tick (P-BASEMARK-02)');
+    if (!live(menuD, /if\(tfeat == CIR_BASEMARK \|\| tfeat == CIR_LEG\) RepaintForDiscreteAction\(\);/).length)
+      broken.push('the Tools tail lost the basemark/leg flush - same wait through the second door (P-BASEMARK-02)');
     if (broken.length)
       failures.push('P-TH3-PARK-01 / P-BASEMARK-01: ' + broken.join('; ') + ' (BiotakMenu_Ring / BiotakMenu_A/B/C/D / EventHandlers_Router / TH3Tool_C)');
     else
@@ -13735,8 +13742,9 @@ function main() {
   // asserted here:
   //   1. one owner (`MagnetSnap.mqh`) with the four printed prices and a PIXEL
   //      reach — a pip gate narrower than the eye reads as a dead magnet (P-BK-64),
-  //   2. the release is the band's only write window (OBJECT_DRAG is the mouse-UP,
-  //      P-TH3-BAND-07), and it names the moved edge from the PRESS snapshot so a
+  //   2. the release is the band's only write window (P-TH3-BAND-17: OBJECT_DRAG
+  //      fires DURING the resize, so the settle rides the release funnels, never
+  //      TH3BaseEditorOnDrag), and it names the moved edge from the PRESS snapshot so a
   //      whole-body move is never bent,
   //   3. the two-click base mark asks the SAME function on both of its doors,
   //   4. the switch is the box's own panel row (TH3 Tool 10) and it is the SAME
@@ -13796,16 +13804,20 @@ function main() {
         broken.push('a snap that collapses the box no longer degrades to the hand\'s prices - the mark is lost');
       if (!t.includes('cp = TH3BaseMagnetPrice(ct, cp);'))
         broken.push('the press-drag preview no longer snaps - the box only lands after the release');
-      const settleAt = code.findIndex((l) => l.includes('bool magnetSettled = TH3BaseBandMagnetSettle();'));
+      // P-TH3-BAND-17 (MT4 port d538b1a, 2026-12-12): NO settle inside the drag —
+      // OBJECT_DRAG fires during the resize and writing the dragged band cancels
+      // it. The settle rides the release funnels via TH3BaseBandDragSettleCommit.
       const dragFn = band.findIndex((l) => l.includes('void TH3BaseEditorOnDrag()'));
       const dragBody = dragFn >= 0 ? blockAfter(band, dragFn) : null;
       const dragCode = dragBody ? code.slice(dragBody.from, dragBody.to + 1) : [];
-      const settleIn = dragCode.findIndex((l) => l.includes('bool magnetSettled = TH3BaseBandMagnetSettle();'));
-      const renderIn = dragCode.findIndex((l) => l.trim().startsWith('TH3BaseLadderRender();'));
-      if (settleAt < 0 || settleIn < 0)
-        broken.push('TH3BaseEditorOnDrag never settles - the release does not snap');
-      else if (renderIn >= 0 && renderIn < settleIn)
-        broken.push('the ladder renders before the settle - the rungs describe the pixels the hand let go of');
+      if (dragCode.some((l) => l.includes('TH3BaseBandMagnetSettle()')))
+        broken.push('TH3BaseEditorOnDrag settles MID-DRAG again - writing the dragged band cancels the resize (P-TH3-BAND-17)');
+      if (!code.some((l) => l.includes('void TH3BaseBandDragSettleCommit()')))
+        broken.push('TH3BaseBandDragSettleCommit is gone - the release settle has no owner (P-TH3-BAND-17)');
+      if (!code.some((l) => l.includes('if(!TH3BaseBandMagnetSettle()) return;')))
+        broken.push('the release settle no longer asks the magnet - the snapped number never commits (P-TH3-BAND-17)');
+      if (!code.some((l) => l.includes('TH3BaseBandDragViewRelease()')))
+        broken.push('the view-release funnel is gone - the settle has no release door (P-TH3-BAND-17)');
     }
     const cLines = linesOf(path.join(BIOTAK, 'TH3Tool_C.mqh'));
     if (!cLines) {

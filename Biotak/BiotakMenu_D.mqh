@@ -521,6 +521,7 @@ int HandleButtonClick(const string clickedObject)
       //   tflags = REFRESH_ALL;
       //}
       ToolsUpdateItemState(tidx);
+      if(tfeat == CIR_BASEMARK || tfeat == CIR_LEG) RepaintForDiscreteAction();   // P-BASEMARK-02: same flush, Tools door
       UpdateCircularBadges();
       SaveUIStates();
       }
@@ -564,6 +565,11 @@ int HandleButtonClick(const string clickedObject)
    {
       CircUpdateItemState(idx);
       UpdateCircularBadges();
+      // P-BASEMARK-02 (2026-12-13): the two momentary arms whose owners never
+      // flush (TH3BaseMarkToggle / LegMeasureToggle) — every sibling arm ends
+      // in ChartRedraw, so these lights waited for the next tick's frame
+      // («روشن شدنش طول میکشه», P-PERF-24's shape). Flush AFTER the icon write.
+      if(feat == CIR_BASEMARK || feat == CIR_LEG) RepaintForDiscreteAction();
    }
    SaveUIStates();
    return refreshFlags;
