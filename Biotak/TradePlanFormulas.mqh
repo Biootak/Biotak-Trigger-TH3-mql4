@@ -281,7 +281,8 @@ int TradePlanLegRunBars(const int tfMinutes)
 // Composite ATR of a specific TF in symbol pips. Returns 0 when not ready.
 // Calls CalculateWeightedATR (ATRCalculations.mqh) — the Trex SMA composite
 // (weights 1/1/2/3/5/8 over periods 5/10/21/66/132/264, W1/MN overrides;
-// P-ATR-02), shift=1 on every leg. Same source the strip display uses.
+// P-ATR-02; per-TF blend since 2026-12-13: M5/M15 geometric, H4 drops the
+// 264 leg — trex_allfit.js), shift=1 on every leg. Same source the strip uses.
 //
 // P-BK-79 (2026-09-17): `anchor` IS THE BAR THE PLAN IS READ AT. 0 (the default, and
 // every caller that does not pass one) = the LIVE read, byte-identical to before. A

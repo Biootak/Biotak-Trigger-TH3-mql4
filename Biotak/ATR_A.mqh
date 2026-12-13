@@ -1150,19 +1150,29 @@ double ATRWeightedComposite(const ENUM_TIMEFRAMES tf, const int shift)
 
     if(ArraySize(atrValues) < 6) return 0.0;
 
+    // P-ATR-02 per-TF blend (date-cut fit 2026-12-13, tools/research/trex_allfit.js,
+    // 4 clean pairs per TF, minimax on rounding-adjusted error): M5/M15 blend
+    // GEOMETRICALLY (max eff-err 4.3%/1.4% vs arithmetic 7.4%/3.9%); H4 drops the
+    // 264 leg (1.1% vs 7.5% - his H4 row does not carry it). M1/D1 arithmetic as
+    // before. Dynamic denominator unchanged: zero legs are skipped.
+    int legs = (tf == PERIOD_H4) ? 5 : 6;
+    bool geom = (tf == PERIOD_M5 || tf == PERIOD_M15);
+
     double weightedSum = 0.0;
     int totalWeight = 0;
     int weights[] = {ATR_WEIGHT_1, ATR_WEIGHT_2, ATR_WEIGHT_3,
                      ATR_WEIGHT_4, ATR_WEIGHT_5, ATR_WEIGHT_6};
 
-    for(int i = 0; i < 6; i++) {
+    for(int i = 0; i < legs; i++) {
         if(!IsZero(atrValues[i], EPSILON_PRICE)) {
-            weightedSum += atrValues[i] * weights[i];
+            weightedSum += (geom ? MathLog(atrValues[i]) : atrValues[i]) * weights[i];
             totalWeight += weights[i];
         }
     }
 
-    return SafeDivide(weightedSum, (double)totalWeight, 0.0, EPSILON_GENERAL);
+    if(totalWeight <= 0) return 0.0;
+    double r = SafeDivide(weightedSum, (double)totalWeight, 0.0, EPSILON_GENERAL);
+    return geom ? MathExp(r) : r;
 }
 
 double CalculateWeightedATRLive(ENUM_TIMEFRAMES tf = PERIOD_CURRENT) {

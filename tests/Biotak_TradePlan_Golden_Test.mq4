@@ -229,17 +229,22 @@ double CompositeTR(const int tfMin)
       return (w == EMPTY_VALUE || w <= 0.0) ? 0.0 : w;
    }
 
+   // per-TF blend mirror (trex_allfit.js): M5/M15 geometric, H4 drops the 264 leg
+   bool geom = (tfMin == 5 || tfMin == 15);
+   int  legs = (tfMin == 240) ? 5 : 6;
    double sum = 0.0;
    int    tw  = 0;
-   for(int i = 0; i < ATR_LEGS; i++)
+   for(int i = 0; i < legs; i++)
    {
       if(nb <= g_legPeriod[i] + 1) continue;
       double v = SmaLeg(tfMin, g_legPeriod[i]);
       if(v <= 0.0) continue;
-      sum += v * g_legWeight[i];
+      sum += (geom ? MathLog(v) : v) * g_legWeight[i];
       tw  += g_legWeight[i];
    }
-   return (tw > 0) ? sum / (double)tw : 0.0;
+   if(tw <= 0) return 0.0;
+   double r = sum / (double)tw;
+   return geom ? MathExp(r) : r;
 }
 
 //+------------------------------------------------------------------+
