@@ -43,12 +43,20 @@ if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) {
 if (-not (Has-Server 'windows-mcp')) {
   opencode mcp add windows-mcp --global -- uvx windows-mcp serve
 }
-# protocol patch: windows-mcp serves the 2026-07-28 protocol
+# protocol patch: windows-mcp serves the 2026-07-28 protocol.
+# Mouse safety (2026-12-13, user: the cursor must not jump while they work):
+# --control-idle-timeout 3600 - the AI may only take the desktop after 1 h of
+# user idle; screenshots stay available any time (read-only).
 $raw = Read-Cfg
-if ($raw -match '"windows-mcp"' -and $raw -notmatch '"protocol"\s*:\s*"2026-07-28"') {
-  $raw = $raw -replace '("windows-mcp"\s*:\s*\{[^}]*?"serve"\s*\]\s*)', "`$1,`r`n        `"protocol`": `"2026-07-28`"`r`n      "
+if ($raw -match '"windows-mcp"') {
+  if ($raw -notmatch '--control-idle-timeout') {
+    $raw = $raw -replace '("windows-mcp"\s*:\s*\{[^}]*?"serve"\s*)(\])', '$1, "--control-idle-timeout", "3600" ]'
+  }
+  if ($raw -notmatch '"protocol"\s*:\s*"2026-07-28"') {
+    $raw = $raw -replace '("windows-mcp"\s*:\s*\{[^}]*?"serve"[^}]*?\]\s*)', "`$1,`r`n        `"protocol`": `"2026-07-28`"`r`n      "
+  }
   Set-Content $Cfg -Value $raw -Encoding UTF8 -NoNewline
-  Write-Host "[windows-mcp] protocol 2026-07-28 set"
+  Write-Host "[windows-mcp] protocol 2026-07-28 + control-idle-timeout 3600 set"
 }
 
 # --- mcp-guardrails (build with .NET 10 SDK) -----------------------------
