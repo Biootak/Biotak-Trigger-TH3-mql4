@@ -85,6 +85,17 @@ int GetCachedDigits() {
     if(!g_globalCacheInitialized) {
         return Digits;  // Fallback if not initialized
     }
+    // P-UI-57b twin (2026-12-13): Digits is 0 until the terminal loads the
+    // symbol's contract - exactly the weekend/fresh-symbol attach state.
+    // InitializeGlobalCache froze that 0 for the chart's life, and
+    // DisplayATRLabels' `digits == 0` fence then blanked the whole ATR row
+    // on symbols added that day (DowJones30/BTCUSD/PLATINUM measured),
+    // while older charts (cached after their contract loaded) rendered.
+    // Re-derive while unusable, exactly like GetCachedPoint/GetCachedPeriod.
+    if(g_cachedDigits <= 0) {
+        int live = Digits;
+        if(live > 0) g_cachedDigits = live;
+    }
     return g_cachedDigits;
 }
 
