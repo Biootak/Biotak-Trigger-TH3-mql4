@@ -604,7 +604,12 @@ void RedrawAllObjects(bool force_redraw=false)
     // the columns stay honestly empty rather than rebuilding labels forever.
     static uint s_atrRetryArmMs = 0;
     static int  s_atrRetryArms = 0;
-    if(g_atrLabelsVisible && inpShowATRLabels && g_atrLabelsRendered <= 0)
+    // 2026-12-13: the arm reads the RUNTIME switch, not the input - a fresh
+    // chart carries inpShowATRLabels=false (default) while the runtime state
+    // restored from GV is ON, and the input gate then starved the retry
+    // forever (DowJones30 measured: passes ran, rendered stayed 0, no retry).
+    // Partial rows (rendered < 8, W1/MN1 still syncing) retry too, as MT5.
+    if(g_atrLabelsVisible && g_atrLabelsRendered < 8)
     {
         if(s_atrRetryArmMs == 0 || nowMs - s_atrRetryArmMs >= 3000)
         {
@@ -612,7 +617,7 @@ void RedrawAllObjects(bool force_redraw=false)
             if(s_atrRetryArms < 120) { s_atrRetryArms++; g_labelsRelayoutNeeded = true; }
         }
     }
-    else if(g_atrLabelsRendered > 0) { s_atrRetryArms = 0; s_atrRetryArmMs = 0; }
+    else if(g_atrLabelsRendered >= 8) { s_atrRetryArms = 0; s_atrRetryArmMs = 0; }
     // P-PERF-06: a staging frame is pending work by definition — the next
     // family must land even when no flag says so.
     bool hasPendingWork = (force_redraw || g_labelsRelayoutNeeded || g_redrawTHLevelsNeeded || historicalRefreshDue || basePriceBoundary || g_buildStage != 0 || g_heavyFramePending); g_p3ArmMask = (force_redraw?1:0)|(g_labelsRelayoutNeeded?2:0)|(g_redrawTHLevelsNeeded?4:0)|(historicalRefreshDue?8:0)|(basePriceBoundary?16:0)|(g_buildStage!=0?32:0)|(g_heavyFramePending?64:0)|(g_renderAllNeeded?128:0)|(g_forceClearOnNextDraw?256:0);   // P-PERF-53: the same flags as a mask, ON the line that already reads them

@@ -1383,7 +1383,7 @@ bool WarmupATRStep() {
 // debounce stamps only on this, so a cold attach whose first series was not
 // built yet re-warms on the next attach instead of serving the 90 s skip.
 bool WarmupATRMultiTFCache() {
-    if(!inpShowATRLabels) return false;
+    if(!inpShowATRLabels && !g_atrLabelsVisible) return false;   // 2026-12-13: runtime ON (toggle/GV) warms up even when the input default is off
     g_atrWarmupIdx = 0;
     return WarmupATRStep();   // first one now — the visible labels must not wait
 }
