@@ -605,7 +605,11 @@ double GetATRForTimeframe(const int targetMinutes) {
                 }
             }
         }
-        return 0.0;
+        // No cached row: fall through and COMPUTE (2026-12-13). Returning 0
+        // here blanked the whole ATR row on symbols that had not ticked yet
+        // this session (TimeCurrent()==0 on a weekend attach, e.g. a freshly
+        // added DowJones30) while the trade card - which reads the live path
+        // directly - showed values. The compute path below needs no wall time.
     }
     
     // AUDIT FIX: Check multi-TF cache first
