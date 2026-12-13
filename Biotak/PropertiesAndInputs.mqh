@@ -39,7 +39,7 @@ input ENUM_TH_START_POINT_TYPE inpTHStartPointType = TH_START_POINT_PREVIOUS_CLO
 input double inpCustomTHStartPrice = 0.0;          // Custom Start Price
 input color inpCustomPriceLevelColor = clrDodgerBlue; // Custom Line Color
 input int inpCustomPriceLevelWidth = 1;            // Custom Line Width
-input bool inpEnableMagnet = true;                 // Enable Magnet
+input bool inpEnableMagnet = false;                // Enable Magnet (default OFF, 2026-12-13)
 input int inpMagnetSensitivityPips = 10;           // Magnet Sensitivity (pips)
 
 input group "03) DISPLAY - VISIBILITY"

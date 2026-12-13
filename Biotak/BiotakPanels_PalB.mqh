@@ -943,8 +943,9 @@ void PnlSetDef(const int item,const int row,int &kind,string &label,
        // before this knob). Same bound the load clamp reads, so the slider can
        // always reproduce what it saved.
        else if(row==9)  { label="BASE PIPS"; minV=0; maxV=2000; step=1; unit="p"; }
-       // P-TH3-BAND-09 (2026-11-20): THE B BOX'S OHLC MAGNET — ON by default
-       // («پیشفرض فعال باشه»). It is a SWITCH, not a slider: the reach itself is
+       // P-TH3-BAND-09 (2026-11-20): THE B BOX'S OHLC MAGNET — OFF by default
+       // (2026-12-13, user order; reversed the earlier «پیشفرض فعال باشه»).
+       // It is a SWITCH, not a slider: the reach itself is
        // the shared MAGNET SENS (card 8's address 3), converted to pixels by the
        // one owner (MagnetSnap.mqh), and the switch is the same `inpEnableMagnet`
        // the knot's Shift-drag reads — one magnet, one reach, one switch.

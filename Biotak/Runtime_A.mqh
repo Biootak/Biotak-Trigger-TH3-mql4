@@ -214,7 +214,7 @@ static bool g_showNestedBaseZone = false;                       // [14] inpShowN
 static int g_customPriceLevelWidth = 1;                          // [02] inpCustomPriceLevelWidth
 static color g_customPriceLevelColor = clrDodgerBlue;            // [02] inpCustomPriceLevelColor
 static int g_customPriceTransparency = 0;                        // palette TR (default solid)
-static bool g_enableMagnet = true;                               // [02] inpEnableMagnet
+static bool g_enableMagnet = false;                              // [02] inpEnableMagnet (default OFF, 2026-12-13)
 static int g_magnetSensitivityPips = 10;                         // [02] inpMagnetSensitivityPips
 // P-UI-101 (2026-09-22): THE CUSTOM PRICE PLACEMENT'S OWN LOCK.
 //

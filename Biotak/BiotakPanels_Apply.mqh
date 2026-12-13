@@ -186,7 +186,7 @@ double PnlDefValSet(const int item,const int row)
                if(row==7) return (FactoryDefault(FF_TH3_SHOW_LABELS)>0.5)?1.0:0.0;
                if(row==8) return (FactoryDefault(FF_TH3_BASE_LABEL)>0.5)?1.0:0.0;
                if(row==9) return FactoryDefault(FF_TH3_PIVOT_BASE);   // P-TH3-PB-MAN (0 = OFF, the pattern TF's own ATR)
-               if(row==10) return FactoryDefault(FF_ENABLE_MAGNET);    // P-TH3-BAND-09 (the B box's OHLC magnet, ON — one magnet, one switch)
+               if(row==10) return FactoryDefault(FF_ENABLE_MAGNET);    // P-TH3-BAND-09 (the B box's OHLC magnet, OFF by default 2026-12-13 — one magnet, one switch)
                return 3;
        case 6: if(row==0) return 0.0;                   // HTF off by default
               if(row==1)
